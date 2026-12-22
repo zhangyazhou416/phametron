@@ -583,6 +583,34 @@ CLI 侧格式化。这一特性同时是**最好的调试器**——残差异常
 
 ---
 
+## 16. 插件机制的选择：三层扩展模型（不用 dlopen）
+
+TEMPO2 的插件机制实证分析（tempo2.C:310-610）：`dlopen("<名>_<机器>_plug.t2",
+RTLD_GLOBAL)` → `dlsym("plugVersionCheck")` 字符串比对版本 → 入口
+`graphicalInterface`/`tempoOutput` 拿到**整个 pulsar 结构体数组**。
+
+| TEMPO2 dlopen 的优点 | TEMPO2 dlopen 的缺点 |
+|----------------------|----------------------|
+| 运行期扩展、核心不重编译；15 年 68 个插件生态 | 结构体布局即 ABI：tempo2.h 任何变更全量重编译，**上帝对象被焊死在插件 API 上**——核心重构被生态冻结 |
+| 零限制灵活（plk 交互拟合 GUI 即证） | 零封装：插件写任意字段/全局变量，不变量无法维护；`RTLD_GLOBAL` 符号互染 |
+| GUI 共享内存态零拷贝 | 版本偏斜静默破坏；插件不进 CI、质量不可控；崩溃无隔离 |
+
+**Phametron 的选择：编译期注册表 + 库 API + 绑定层，不保留 dlopen ABI。**
+
+| 层 | 扩展什么 | 机制 | 落点 |
+|----|----------|------|------|
+| L1 编译期注册表 | 新参数/二元模型/噪声/约束 | 各 Registry + 实现文件一行注册，类型安全，框架零改动 | 已落地（参数/二元模型注册表） |
+| L2 库 API | 分析工具（谱估计、模拟、批处理） | 直接链接 phametron_* 目标 + 公共头；跨语言加稳定 C API | M4 起充实 |
+| L3 CLI + Python 绑定 | 交互 GUI（plk 用例）、脚本、可视化 | pybind11（与 phasar 同款）；PGPLOT 绘图为库内 plot 模块（用 phasar vendored 副本） | M5 |
+
+TEMPO2 插件迁移路线：general2→`--resid`/JSON 输出；cholesky/spectralModel→fit API；
+glitch/autoDM→L1 注册项；plk→Python 绑定 GUI；splug→Session TOA 选择器。
+
+放弃 dlopen 的理由一句话：其历史效果是把上帝对象焊死在 API 上；本项目的扩展点
+设计目标相反——**扩展不影响核心结构**。
+
+---
+
 ## 附：与 Phasotron 共享的约定清单
 
 - 日志宏/错误宏的形态与实现直接移植（改前缀）。
