@@ -24,6 +24,7 @@ if(CMAKE_EXPORT_COMPILE_COMMANDS)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_BINARY_DIR}/compile_commands.json"
             "${CMAKE_SOURCE_DIR}/build/compile_commands.json"
+        ERROR_QUIET # first configure pass: the file only exists after generate
     )
 endif()
 

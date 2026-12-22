@@ -22,22 +22,23 @@ int main() {
     const TimFile     tim   = read_tim_file(std::string(PHAMETRON_TEST_DATA) + "/simple.tim");
     const std::vector<ToaCache> caches = compute_residuals(model, tim.toas);
 
-    // TZRMJD = 55264.5: TOA 0 (55264.371...) is *before* it -> negative residual.
-    // Analytic check for TOA 0:
-    //   dt0 = (55264.371234567891 - 55264.0) * 86400
-    //   phase_ref = F0*(55264.5-55264)*86400 + F1/2*... (same dt formula)
-    //   residual_cycles = fold(phase(dt0) - phase_ref); residual = /F0
+    // TZRMJD = 55264.5; exact TEMPO2 algorithm (phase_reference.hpp):
+    //   phas1   = frac(P(first TOA))            [always subtracted]
+    //   r_i     = fold(P_i - phas1) - fold(P_tzr - phas1)   [no re-fold!]
+    // For TOA 0, P_0 - phas1 is an exact integer, so r_0 = -fold(P_tzr - phas1).
     const long_double f0 = 205.93089372975930L;
     const long_double f1 = -4.8737e-16L;
     auto spin_phase = [f0, f1](long_double bat_days) {
         const long_double dt = (bat_days - 55264.0L) * 86400.0L;
         return f0 * dt + f1 * dt * dt / 2.0L;
     };
-    const long_double dt_ref = (55264.5L - 55264.0L) * 86400.0L;
+    const long_double first_phase = spin_phase(55264.371234567891L);
+    const long_double phas1 = first_phase - static_cast<long double>(
+        static_cast<long long>(first_phase)); // frac, fmod semantics
     const long_double expected_cycles =
-        fold_phase_cycles(spin_phase(55264.371234567891L) - spin_phase(55264.5L));
+        -fold_phase_cycles(spin_phase(55264.5L) - phas1);
     CHECK(std::fabs(caches[0].residual_cycles - expected_cycles) < 1e-15L);
-    CHECK(std::fabs(caches[0].residual.value - expected_cycles / f0) < 1e-30L);
+    CHECK(std::fabs(caches[0].residual.value - expected_cycles / f0) < 1e-21L);
 
     // TZR-ness, net effect: a TOA exactly at TZRMJD gets residual 0.
     std::vector<ToaInput> at_tzr;

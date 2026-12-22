@@ -73,22 +73,41 @@ Mjd parse_tim_sat(const std::string& token, const std::string& path, int line_nu
 }
 
 /// Parse one FORMAT 1 TOA line:
-///   freq SAT err site [obsfreq]
+///   archive freq SAT err site [-flag value ...]
 /// ('!' deletion markers are handled before tokenization — see
 /// strip_comment_and_deletion.)
 ToaInput parse_format1_line(const std::vector<std::string>& tokens,
                             const std::string& path, int line_number, bool is_deleted) {
     ToaInput toa;
     toa.is_deleted = is_deleted;
-    if (tokens.size() < 4) {
+    if (tokens.size() < 5) {
         PHAMETRON_THROW(TimFileError,
-                        "FORMAT 1 TOA line needs at least 4 fields (freq SAT err site), got {} at {}:{}",
+                        "FORMAT 1 TOA line needs at least 5 fields (archive freq SAT err site), "
+                        "got {} at {}:{}",
                         tokens.size(), path, line_number);
     }
-    toa.observing_frequency_mhz = std::strtod(tokens[0].c_str(), nullptr);
-    toa.site_arrival_time       = parse_tim_sat(tokens[1], path, line_number);
-    toa.toa_uncertainty_us      = std::strtod(tokens[2].c_str(), nullptr);
-    toa.observatory_id          = tokens[3];
+    toa.source_archive          = tokens[0];
+    toa.observing_frequency_mhz = std::strtod(tokens[1].c_str(), nullptr);
+    toa.site_arrival_time       = parse_tim_sat(tokens[2], path, line_number);
+    toa.toa_uncertainty_us      = std::strtod(tokens[3].c_str(), nullptr);
+    toa.observatory_id          = tokens[4];
+
+    // Optional trailing `-flag value` pairs (same grammar as FORMAT 2).
+    std::size_t next = 5;
+    while (next < tokens.size()) {
+        std::string flag_name = tokens[next];
+        if (!flag_name.empty() && flag_name[0] == '-') {
+            flag_name = flag_name.substr(1);
+        }
+        std::string flag_value;
+        if (next + 1 < tokens.size() && tokens[next + 1][0] != '-') {
+            flag_value = tokens[next + 1];
+            next += 2;
+        } else {
+            next += 1;
+        }
+        toa.flags.push_back({flag_name, flag_value});
+    }
     return toa;
 }
 

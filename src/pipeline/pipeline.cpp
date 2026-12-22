@@ -87,26 +87,22 @@ void stage_residual_formation(const TimingModel&           model,
     const Clock::time_point start = Clock::now();
 
     const ReferencePolicy policy = model.config().reference_policy;
-    const long_double reference_phase =
-        reference_phase_cycles(model, policy, toas, caches);
-
     const long_double f0 = model.numeric_or("F0", 0.0L);
     if (f0 == 0.0L) {
         PHAMETRON_THROW(ParFileError, "F0 must be set to convert phase to time residuals");
     }
 
-    for (std::size_t i = 0; i < toas.size(); ++i) {
-        // TEMPO2 convention: (phase - reference) folded to the nearest cycle,
-        // then residual_seconds = residual_cycles / F0 (formResiduals.C).
-        caches[i].residual_cycles =
-            fold_phase_cycles(caches[i].model_phase_cycles - reference_phase);
-        caches[i].residual = Seconds(caches[i].residual_cycles / f0);
+    // Exact TEMPO2 algorithm (phas1 -> fold -> TZR shift without refold):
+    // see phase_reference.hpp for the four-step derivation.
+    form_residuals_cycles(model, policy, toas, caches);
 
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        caches[i].residual = Seconds(caches[i].residual_cycles / f0);
         if (static_cast<long long>(i) == traced_index) {
             trace_add(caches[i], "residual_formation",
                       policy == ReferencePolicy::Tzr
-                          ? "residual = (phase - phase@TZRMJD) folded, /F0"
-                          : "residual = (phase - frac(phase@first TOA)) folded, /F0");
+                          ? "r = fold(P - frac(P0)) - fold(P_tzr - frac(P0)); residual = r/F0"
+                          : "r = fold(P - frac(P0)); residual = r/F0");
         }
     }
     PHAMETRON_LOG_DEBUG("pipeline", "residual_formation completed ({:.2f} ms)",

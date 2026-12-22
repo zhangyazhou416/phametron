@@ -3,31 +3,30 @@
 // Phase reference: "zero phase happens when?" — the convention that turns a
 // phase model into residuals.
 //
-// TEMPO2 offers two policies (readParfile.C, formResiduals.C):
+// TEMPO2's exact algorithm (formResiduals.C, replicated bit-for-bit here):
 //
-//   MEAN (default)  — residuals are relative to the first non-deleted
-//                     observation: that observation's residual is ~0 cycles.
-//                     Implemented as: subtract frac(phase(first obs)) from
-//                     every phase, then fold to the nearest integer.
+//   1. phas1 = frac(model_phase(first non-deleted TOA))     [ALWAYS, both
+//      policies — it keeps the pre-fold phase small for huge pulse numbers]
+//   2. r_i = (P_i - phas1) - nlong(P_i - phas1)             [fold to
+//      [-0.5, 0.5] with round-half-away-from-zero]
+//   3. REFPHS TZR policy: r_i -= r_tzr — where r_tzr is the folded residual
+//      of the synthetic TZR observation at (TZRMJD, TZRSITE, TZRFREQ).
+//      NOTE: this shift happens AFTER folding and is NOT re-folded, so TZR
+//      residuals live in [-1, 1] cycles, not [-0.5, 0.5]. Replicating this
+//      exactly matters at fold boundaries: re-folding after the shift lands
+//      individual TOAs on the opposite side of the boundary from TEMPO2
+//      (observed live while building golden group G1 — DEVIATIONS #5).
+//   4. residual_seconds = r_i / F0   (F0, NOT the instantaneous frequency).
 //
-//   TZR             — a synthetic observation at (TZRMJD, TZRFREQ, TZRSITE)
-//                     is appended to the TOA list; its model phase defines
-//                     zero. Implemented in TEMPO2 as: append TZR obs, compute
-//                     all residuals (first-obs referenced), then subtract the
-//                     TZR obs's residual from every residual — net effect:
-//                     residual(t) = [phase(t) - phase(TZRMJD)] folded.
-//
-// TEMPO2 folds residuals to the nearest integer cycle (fortran_nlong:
-// round-half-away-from-zero), keeping them in [-0.5, 0.5] cycles, then
-// converts to seconds by dividing by F0 (NOT the instantaneous frequency).
-// Phametron replicates both conventions exactly — see ResidualConventions.
+// MEAN policy stops after step 2: the first non-deleted TOA has r = 0.
 
 #include "phametron/core/long_double.hpp"
 #include "phametron/core/time.hpp"
-#include "phametron/model/component.hpp"
 #include "phametron/model/parameter.hpp"
+#include "phametron/model/toa.hpp"
 
 #include <string>
+#include <vector>
 
 namespace phametron {
 
@@ -36,7 +35,7 @@ class TimingModel; // forward
 /// Which observation defines zero phase.
 enum class ReferencePolicy {
     Mean, ///< first non-deleted TOA (TEMPO2 default, REFPHS MEAN)
-    Tzr,  ///< synthetic TOA at TZRMJD (TEMPO2 REFSUB... REFPHS TZR)
+    Tzr,  ///< synthetic TOA at TZRMJD (TEMPO2 REFSUB/REFPHS TZR)
 };
 
 /// Parse the REFPHS par keyword ("MEAN" | "TZR", case-insensitive).
@@ -48,18 +47,22 @@ ReferencePolicy parse_reference_policy(const std::string& text, int line_number)
 long long round_half_away(long_double x);
 
 /// Fold a phase (cycles) into [-0.5, 0.5] by subtracting the nearest integer
-/// cycle — TEMPO2's residual convention (formResiduals.C line ~2214).
+/// cycle — TEMPO2's per-observation fold (algorithm step 2).
 long_double fold_phase_cycles(long_double phase_cycles);
 
-/// Resolve the reference phase (cycles) for a TOA sequence under `policy`.
-///  - Tzr:  model phase evaluated at a synthetic TOA (TZRMJD, TZRSITE,
-///          TZRFREQ) — throws ParFileError if TZRMJD is not set.
-///  - Mean: fractional part of the first non-deleted TOA's model phase.
-///          Throws InvalidState when every TOA is deleted.
-long_double reference_phase_cycles(const TimingModel&         model,
-                                   ReferencePolicy            policy,
-                                   const std::vector<ToaInput>& toas,
-                                   const std::vector<ToaCache>& caches);
+/// Fractional part with fmod semantics (sign follows the argument):
+/// frac(x) = x - trunc(x). TEMPO2's fortran_mod(phase, 1.0) for phas1.
+long_double fractional_part_cycles(long_double phase_cycles);
+
+/// Fill `caches[i].residual_cycles` for the whole sequence using the exact
+/// TEMPO2 algorithm described in the file header. Assumes the spin phase
+/// (P_i, caches[i].model_phase_cycles) is already computed.
+/// Throws InvalidState when every TOA is deleted (phas1 undefined);
+/// ParFileError when TZR policy lacks TZRMJD.
+void form_residuals_cycles(const TimingModel&           model,
+                           ReferencePolicy              policy,
+                           const std::vector<ToaInput>& toas,
+                           std::vector<ToaCache>&       caches);
 
 /// Parameter descriptors owned here: TZRMJD, TZRFRQ, TZRSITE, REFPHS.
 /// Registered into the global registry by parameter_registry().

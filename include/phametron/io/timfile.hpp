@@ -2,22 +2,28 @@
 
 // .tim (TOA) file reading.
 //
-// Two formats, TEMPO2-compatible:
+// TEMPO2-compatible formats (verified against readTimfile.C and the shipped
+// example_data):
 //
-//   FORMAT 1 (legacy TEMPO, one line per TOA):
-//     1403.000 55264.371234567891 13.48 PKS
-//     ^freq    ^SAT(MJD)          ^err  ^site
-//     optional trailing 'obsfreq' token; leading '!' marks a deleted TOA;
-//     everything after '!' at end of line is a comment.
+//   FORMAT 1 (TEMPO2 default; `archive freq SAT err site [flags...]`):
+//     fake.rf 1400.000 55264.371234567891 13.48 PKS -f 1400 -fe L-wide
+//     ^archive ^freq    ^SAT(MJD)          ^err  ^site  ^-flag value pairs
 //
-//   FORMAT 2 (TEMPO2, richer):
-//     site freq SAT err [D] [-flag value ...]
-//     ^PKS  ^1403.0 ^55264.37... ^13.48  [D=deleted] [-f 1369.0 ...]
+//   FORMAT 2 (site-first; `site freq SAT err [D] [flags...]`):
+//     PKS 1400.000 55264.371234567891 13.48 D -f 1400
+//     ^PKS ^1403.0 ^55264.37...       ^13.48 ^D=deleted ^flags
 //
-// Directives: FORMAT n, MODE n, TIME s, EPOCH mjd, TRACK, TOFFSET, JUMP,
-// SKIP/NO SKIP. M1 implements FORMAT/MODE; the TOA-modifying directives
-// (TIME/EPOCH/JUMP/TOFFSET/TRACK) throw TimFileError(NotImplemented-style)
-// with the offending line number — they arrive with the fit milestones.
+//   No FORMAT directive: parsed as FORMAT 1 (TEMPO2's detection loop does the
+//   same; the fixed-column Parkes/Princeton/ITOA layouts of legacy TEMPO are
+//   not supported in M1 — see docs/DEVIATIONS.md).
+//
+// Comments: lines starting with 'C' or '#' (TEMPO2); leading '!' marks a
+// deleted TOA (TEMPO1/psrchive convention — a deliberate superset: TEMPO2
+// itself does not honor '!', see docs/DEVIATIONS.md).
+//
+// Directives: FORMAT n, MODE n implemented; TIME/EPOCH/TRACK/TOFFSET/JUMP/
+// SKIP throw TimFileError(NotImplemented) with the line number — they arrive
+// with the fit milestones (M4).
 
 #include "phametron/model/toa.hpp"
 
@@ -29,7 +35,7 @@ namespace phametron {
 /// TOA-list-level settings read from .tim directives.
 struct TimFileHeader {
     std::string source_path;
-    int  format   = 1;    ///< FORMAT directive (1 or 2); default TEMPO style
+    int  format   = 1;    ///< FORMAT directive (1 or 2); default 1
     int  mode     = 1;    ///< MODE 1 = SAT epoch, 2 = EPOCH directive epoch
     Mjd  epoch{};         ///< MODE 2 reference epoch
 };

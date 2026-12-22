@@ -182,7 +182,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 
 | TEMPO2 功能 | Phametron 决策 |
 |-------------|----------------|
-| PGPLOT GUI 插件（plk、general2、splk、quickplot 等） | **不做 C 版**；残差/设计矩阵以文件+JSON 暴露，交互查看由 Python（或后续专用前端）承担 |
+| PGPLOT 绘图（plk 的残差图等） | **保留 PGPLOT 绘图能力**：使用 Phasar vendored 的 PGPLOT（`../phasar/third_party/pgplot`，与姊妹项目同一份依赖）。绘图作为库内 `plot` 模块（残差-时间/频率、直方图），不做 dlopen 插件壳；plk 式交互 GUI 延后 |
 | 68 个一次性分析插件（GW 探测族、simulDM、fake 等） | 计算核心（谱估计、cholesky、模拟）以库 API 提供；壳层不再做插件系统，扩展走库 + Python |
 | dlopen 插件 ABI | 不保留——历史包袱（全结构暴露）。Phametron 的扩展点是注册表，编译期即类型安全 |
 | CVS `$Id` / displayVersion 机制 | 删除 |

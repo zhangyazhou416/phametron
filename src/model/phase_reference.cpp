@@ -40,20 +40,48 @@ long_double fold_phase_cycles(long_double phase_cycles) {
     return phase_cycles - static_cast<long double>(round_half_away(phase_cycles));
 }
 
-long_double reference_phase_cycles(const TimingModel&           model,
-                                   ReferencePolicy              policy,
-                                   const std::vector<ToaInput>& toas,
-                                   const std::vector<ToaCache>& caches) {
+long_double fractional_part_cycles(long_double phase_cycles) {
+    return phase_cycles - static_cast<long double>(static_cast<long long>(phase_cycles));
+}
+
+void form_residuals_cycles(const TimingModel&           model,
+                           ReferencePolicy              policy,
+                           const std::vector<ToaInput>& toas,
+                           std::vector<ToaCache>&       caches) {
+    // Step 1 — phas1: fractional part of the first non-deleted TOA's phase.
+    // TEMPO2 computes this in BOTH policies (formResiduals.C, two-pass loop).
+    bool have_first = false;
+    long_double first_phase = 0;
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        if (!toas[i].is_deleted) {
+            first_phase = caches[i].model_phase_cycles;
+            have_first  = true;
+            break;
+        }
+    }
+    if (!have_first) {
+        PHAMETRON_THROW(InvalidState,
+                        "every TOA is deleted; reference phase undefined");
+    }
+    const long_double phas1 = fractional_part_cycles(first_phase);
+
+    // Step 2 — per-observation fold.
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        caches[i].residual_cycles =
+            fold_phase_cycles(caches[i].model_phase_cycles - phas1);
+    }
+
+    // Step 3 — REFPHS TZR: subtract the folded residual of the synthetic TZR
+    // observation. Deliberately NOT re-folded afterwards (TEMPO2 formResiduals.C
+    // line ~2404: "SHIFT RESIDUALS BY ..."), so results may reach ±1 cycle.
     if (policy == ReferencePolicy::Tzr) {
         const ParameterValue* tzrmjd = model.find_parameter("TZRMJD");
         if (tzrmjd == nullptr || !tzrmjd->is_set) {
             PHAMETRON_THROW(ParFileError,
                             "REFPHS TZR requires TZRMJD in the .par file");
         }
-        // A synthetic TZR observation: TEMPO2 appends it to the TOA list and
-        // subtracts its residual afterwards — net effect is a reference phase
-        // at (TZRMJD, TZRSITE, TZRFREQ). Phametron evaluates the model phase
-        // at that point directly (same numbers, no spare slot in the list).
+        // Synthetic TZR observation (TEMPO2 appends it to the list; we
+        // evaluate the model phase at its point directly — DEVIATIONS #5).
         const std::string tzr_site = [&model]() {
             const ParameterValue* site = model.find_parameter("TZRSITE");
             return (site != nullptr && site->is_set) ? site->text : std::string("@");
@@ -64,23 +92,14 @@ long_double reference_phase_cycles(const TimingModel&           model,
                        ? static_cast<double>(freq->value)
                        : 0.0; // TZRFRQ unset: only matters for dispersion (M2)
         }();
-        return model.phase_at(Mjd(tzrmjd->value), tzr_site, tzr_freq);
-    }
+        const long_double tzr_phase = model.phase_at(Mjd(tzrmjd->value), tzr_site, tzr_freq);
+        const long_double tzr_residual = fold_phase_cycles(tzr_phase - phas1);
 
-    // MEAN policy: fractional part of the first non-deleted observation's
-    // model phase (TEMPO2: phas1 = fortran_mod(phase5[first], 1.0)).
-    for (std::size_t i = 0; i < toas.size(); ++i) {
-        if (toas[i].is_deleted) {
-            continue;
+        for (std::size_t i = 0; i < toas.size(); ++i) {
+            caches[i].residual_cycles -= tzr_residual;
         }
-        return caches[i].model_phase_cycles -
-               static_cast<long double>(static_cast<long long>(caches[i].model_phase_cycles));
-        // Note: static_cast<long long> truncates toward zero, matching
-        // fortran_mod's fractional part for negative phases too — TEMPO2
-        // defines the MEAN reference through the same truncation.
     }
-    PHAMETRON_THROW(InvalidState,
-                    "every TOA is deleted; MEAN reference phase undefined");
+    // Step 4 (seconds conversion) lives in the pipeline stage: /F0.
 }
 
 void register_phase_reference_descriptors(ParameterRegistry& registry) {

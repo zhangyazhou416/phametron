@@ -1,6 +1,8 @@
 // Time helpers: strict MJD parsing and long-double-safe formatting.
 
 #include "phametron/core/time.hpp"
+
+#include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
 
 #include <cctype>
