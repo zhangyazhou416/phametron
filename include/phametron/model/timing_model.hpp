@@ -86,10 +86,10 @@ public:
 
     // --- components -----------------------------------------------------------
 
-    /// Accumulated model phase (cycles) at `bat`, sum over phase components.
-    /// `site`/`freq` describe the synthetic observation when the caller
-    /// evaluates the phase off-sequence (the TZR reference observation).
-    long_double phase_at(Mjd bat_mjd, std::string site, double frequency_mhz) const;
+    /// Accumulated model phase (cycles) at a barycentric arrival time,
+    /// sum over phase components. The pipeline calls this after computing
+    /// the BAT (including for the synthetic TZR reference observation).
+    long_double phase_at_bat(MJD bat) const;
 
     /// Frequency derivatives F0..Fk as a vector, unset ones 0 (order kept for
     /// the spin kernel); callers check set_flags rather than comparing to 0.
@@ -99,7 +99,12 @@ public:
     /// Epoch the spin expansion references: PEPOCH when set, else the first
     /// TOA epoch is expected to be supplied by the pipeline (TEMPO2 errors
     /// without PEPOCH for a spin fit — we throw ParFileError here).
-    Mjd spin_reference_epoch() const;
+    MJD spin_reference_epoch() const;
+
+    /// Epoch the astrometric chain references: POSEPOCH, defaulting to
+    /// PEPOCH (TEMPO2 readParfile.C: "Have not set a position epoch. The
+    /// period epoch will be used instead.").
+    MJD position_reference_epoch() const;
 
 private:
     std::map<std::string, ParameterValue> parameters_;

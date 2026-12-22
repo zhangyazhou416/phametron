@@ -54,13 +54,13 @@ Phametron 结构：
 
 ```
 ClockCorrection {                 // 一段改正：区间 + 多项式/插值 + 目标标度
-    Mjd valid_start, valid_end;
+    MJD valid_start, valid_end;
     std::string corrects_to;      // 保留字符串目标（文件格式如此）
     Polynomial interpolant;       // 或分段线性
 };
 class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → TAI → TT → TDB/TEPH
     std::vector<ClockCorrection> segments;
-    Seconds evaluate(Mjd at_time) const;      // 报错时指出缺哪一段、缺多久
+    Seconds evaluate(MJD at_time) const;      // 报错时指出缺哪一段、缺多久
 };
 ```
 
@@ -71,7 +71,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 
 ## 4. 历表与太阳系（TEMPO2：jpleph.c / readEphemeris.C / tt2tb.C / eop.C）
 
-- `Ephemeris` 接口：`state_vector(Body, Mjd) → position/velocity (光秒, 光秒/天)`。
+- `Ephemeris` 接口：`state_vector(Body, MJD) → position/velocity (光秒, 光秒/天)`。
   实现：`JplEphemeris`（直读 DE200/405/421/430/440 二进制块，替代 jpleph.c 的全局句柄式 API）、
   可选 `CalcephEphemeris`。
 - **废除算两遍 hack**：TEMPO2 在 `ephemeris_routines` 里先用未定 TB 再重算一遍；

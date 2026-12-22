@@ -71,9 +71,13 @@ const ParameterDescriptor* ParameterRegistry::lookup(const std::string& name) co
     return nullptr;
 }
 
-namespace {
+// Forward declaration of the per-component registration hook defined in
+// astrometry.cpp (namespace phametron, not anonymous).
+void register_astrometry_descriptors(ParameterRegistry& registry);
 
+namespace {
 // Forward declarations of the per-component registration hooks.
+// (register_astrometry_descriptors lives in astrometry.cpp, namespace phametron.)
 void register_core_descriptors(ParameterRegistry& registry);
 void register_spindown_descriptors(ParameterRegistry& registry);
 
@@ -83,6 +87,7 @@ const ParameterRegistry& global_registry() {
         register_core_descriptors(registry);
         register_spindown_descriptors(registry);
         register_phase_reference_descriptors(registry);
+        register_astrometry_descriptors(registry);
         return registry;
     }();
     return instance;
@@ -197,29 +202,8 @@ void register_core_descriptors(ParameterRegistry& registry) {
         d.apply       = &apply_t2c;
         registry.add(std::move(d));
     }
-    // RAJ/DECJ arrive with astrometry in M2; registering them now with a
-    // storing apply keeps existing .par files parsing without warnings. They
-    // live as plain numeric parameters (no physics wired until M2).
-    for (const char* astrometry_name : {"RAJ", "DECJ"}) {
-        ParameterDescriptor d;
-        d.name        = astrometry_name;
-        d.units       = astrometry_name == std::string("RAJ") ? "h:m:s" : "d:m:s";
-        d.description = std::string("Pulsar ") +
-                        (std::string(astrometry_name) == "RAJ" ? "right ascension (J2000)"
-                                                               : "declination (J2000)");
-        d.reference   = "Edwards et al. 2006, Section 2.2";
-        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
-            // Stored verbatim (sexagesimal text) — M2 parses angles.
-            ParameterValue value;
-            value.name    = line.name;
-            value.text    = line.value_text;
-            value.is_set    = true;
-            value.is_fitted = line.fit_flag > 0;
-            model.set_parameter(std::move(value));
-        };
-        registry.add(std::move(d));
-    }
-    // DM likewise: parsed and stored from M1 (dispersion physics lands in M2).
+    // DM: parsed and stored from M1 (dispersion physics lands with the DM
+    // work; the value is available to components from here on).
     {
         ParameterDescriptor d;
         d.name        = "DM";

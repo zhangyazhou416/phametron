@@ -56,7 +56,7 @@ long_double SpindownComponent::phase(const TimingContext& ctx) const {
                         ctx.observation_index);
     }
 
-    const Seconds delta_t = (ctx.cache.barycentric_arrival_time - Mjd(pepoch->value));
+    const Seconds delta_t = (ctx.cache.barycentric_arrival_time - MJD(pepoch->value));
     return spin_phase_cycles(ctx.model.spin_frequencies(),
                              ctx.model.spin_frequency_set(),
                              delta_t);

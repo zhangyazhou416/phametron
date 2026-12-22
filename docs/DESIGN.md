@@ -49,7 +49,7 @@ phametron/
 │   ├── core/
 │   │   ├── error.hpp           # Error + ErrorCode + to_string
 │   │   ├── log.hpp             # 日志公共接口（仅依赖 <string>，不含 spdlog）
-│   │   ├── time.hpp            # Mjd / Seconds 强类型与历法转换
+│   │   ├── time.hpp            # MJD / Seconds 强类型与历法转换
 │   │   ├── units.hpp           # 单位常数与换算（TSUN、KPC/S、MASYR2RAD…）
 │   │   ├── long_double.hpp     # using long_double = long double;（预留 __float128）
 │   │   └── config.hpp          # RuntimeConfig（历表选择、单位制、坐标框架…）
@@ -233,7 +233,7 @@ dmx(DM 阶跃), wave(正弦波噪声)`。
 using long_double = long double;   // 全库高精度实数；预留 __float128 后端切换点
 
 // core/time.hpp —— 包装 struct 而非 alias，编译期阻止天/秒混用
-struct Mjd      { long_double days; };      // 简化儒略日（天）
+struct MJD      { long_double days; };      // 简化儒略日（天）
 struct Seconds  { long_double value; };     // 相对某纪元的秒
 struct JulianYearYears { long_double value; };
 ```
@@ -247,7 +247,7 @@ struct JulianYearYears { long_double value; };
 // timing/toa.hpp
 /// 一条 TOA 的不可变输入。只含观测者提供的数据，不含任何派生量。
 struct ToaInput {
-    Mjd          site_arrival_time;          // 观测台站钟面到达时间 (UTC 标度记法)
+    MJD          site_arrival_time;          // 观测台站钟面到达时间 (UTC 标度记法)
     double       observing_frequency_mhz;    // 观测中心频率
     double       toa_uncertainty_us;         // TOA 误差
     std::string  observatory_id;             // 观测台站代码（obsys 表主键）
@@ -260,7 +260,7 @@ struct ToaInput {
 /// 一条 TOA 的计算缓存。由流水线各阶段按序填充，可整体丢弃重建；
 /// 结构变更不影响 ToaInput，重启计算零成本。
 struct ToaCache {
-    Mjd        barycentric_arrival_time;     // 无限频率质心到达时间
+    MJD        barycentric_arrival_time;     // 无限频率质心到达时间
     Seconds    roemer_delay;
     Seconds    dispersion_delay;
     Seconds    binary_delay;
@@ -562,7 +562,7 @@ CLI 侧格式化。这一特性同时是**最好的调试器**——残差异常
 ### 15.3 循序渐进阅读顺序（写进 docs/LEARNING_PATH.md）
 
 ```
-第 1 步  core/time.hpp        强类型时间与历法——读懂 Mjd/Seconds 与转换链
+第 1 步  core/time.hpp        强类型时间与历法——读懂 MJD/Seconds 与转换链
 第 2 步  io/parfile           一行 .par 如何变成 ParameterValue
 第 3 步  model/spindown       最简单的组件：F0..Fn 相位——组件接口的模板
 第 4 步  pipeline             8 个阶段的顺序与依赖（对着 --trace 输出读）

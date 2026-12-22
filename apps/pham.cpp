@@ -6,9 +6,12 @@
 
 #include "phametron/core/error.hpp"
 #include "phametron/core/log.hpp"
+#include "phametron/ephemeris/ephemeris.hpp"
 #include "phametron/io/parfile.hpp"
 #include "phametron/io/timfile.hpp"
 #include "phametron/pipeline/pipeline.hpp"
+
+#include <memory>
 
 #include <CLI/CLI.hpp>
 
@@ -93,8 +96,20 @@ int main(int argc, char** argv) {
         const phametron::TimingModel model = phametron::read_par_file(par_path);
         const phametron::TimFile     tim   = phametron::read_tim_file(tim_path);
 
+        // Solar system ephemeris: EPHEM par keyword -> $TEMPO2 path; optional
+        // for '@'-only datasets (TEMPO2 opens it unconditionally, we warn).
+        std::unique_ptr<phametron::Ephemeris> ephemeris;
+        try {
+            const std::string ephem_name =
+                model.config().ephem.empty() ? std::string("DE405") : model.config().ephem;
+            ephemeris = phametron::Ephemeris::open(phametron::resolve_ephemeris_path(ephem_name));
+        } catch (const phametron::Error& error) {
+            PHAMETRON_LOG_WARN("cli", "ephemeris unavailable ({}); '@'-only datasets "
+                              "still work without it", error.what());
+        }
+
         const std::vector<phametron::ToaCache> caches =
-            phametron::compute_residuals(model, tim.toas, trace_index);
+            phametron::compute_residuals(model, tim.toas, ephemeris.get(), trace_index);
 
         if (trace_index >= 0) {
             const std::size_t index = static_cast<std::size_t>(trace_index);

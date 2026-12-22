@@ -1,0 +1,58 @@
+// TT->TDB implementation — faithful port of TEMPO2 tt2tdb.C, SI_UNITS +
+// TIMEEPH IF99 path. Constants from ifteph.h, verbatim.
+
+#include "phametron/clock/tt_tdb.hpp"
+#include "phametron/clock/time_ephemeris.hpp"
+
+#include <cmath>
+
+namespace phametron {
+
+namespace {
+// ifteph.h constants (verbatim).
+constexpr long_double kIfteJd0   = 2443144.5003725L;   // Epoch of TCB/TCG/TT
+constexpr long_double kIfteMjd0  = 43144.0003725L;
+constexpr long_double kIfteTeph0 = -65.564518e-6L;
+constexpr long_double kIfteLc    = 1.48082686742e-8L;
+constexpr long_double kIfteKm1   = 1.55051979176e-8L;
+constexpr long_double kIfteK     = 1.0L + kIfteKm1;
+} // namespace
+
+TtTdbResult compute_tt_tdb(const TtTdbInput& input, const TimeEphemeris& time_ephemeris) {
+    // TEMPO2 IF_deltaT: evaluate at a two-part JD built by truncating mjd_tt.
+    const long_double mjd_tt = input.mjd_tt.days;
+    const double delta_t = time_ephemeris.delta_t_seconds(
+        2400000.0 + static_cast<int>(mjd_tt),
+        0.5 + static_cast<double>(mjd_tt - static_cast<int>(mjd_tt))) * 86400.0;
+
+    // Observatory term — TEMPO2:
+    //   obsTerm = dot(earthVel, observatory_earth) / (1-IFTE_LC)
+    //   SI_UNITS: obsTerm /= IFTE_K^2  (both vectors already in SI)
+    // For '@'/'coe' observatory_earth is zero, so this vanishes; the earth
+    // velocity is still consumed exactly as the original does.
+    double obs_term = 0.0;
+    {
+        const double* earth_vel = input.earth_velocity_lts_per_day;
+        const double* obs_pos   = input.observatory_position_lts;
+        const double dot = earth_vel[0] * obs_pos[0] +
+                           earth_vel[1] * obs_pos[1] +
+                           earth_vel[2] * obs_pos[2];
+        obs_term = dot / (1.0 - static_cast<double>(kIfteLc));
+        obs_term /= static_cast<double>(kIfteK * kIfteK);
+    }
+
+    // Teph : Irwin & Fukushima (1999) Eq. 13.
+    TtTdbResult out;
+    out.teph_correction_seconds =
+        kIfteTeph0 + static_cast<long_double>(obs_term) +
+        static_cast<long_double>(delta_t) / (1.0L - kIfteLc);
+
+    // SI_UNITS branch (the TDB_UNITS emulation mode is not wired yet).
+    out.tb_correction_seconds =
+        kIfteKm1 * (mjd_tt - kIfteMjd0) * 86400.0L +
+        kIfteK * (out.teph_correction_seconds - kIfteTeph0);
+
+    return out;
+}
+
+} // namespace phametron

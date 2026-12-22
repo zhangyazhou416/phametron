@@ -56,24 +56,31 @@ std::vector<bool> TimingModel::spin_frequency_set() const {
     return set_flags;
 }
 
-Mjd TimingModel::spin_reference_epoch() const {
+MJD TimingModel::spin_reference_epoch() const {
     const ParameterValue* pepoch = find_parameter("PEPOCH");
     if (pepoch == nullptr || !pepoch->is_set) {
         PHAMETRON_THROW(ParFileError, "PEPOCH is missing from the .par file");
     }
-    return Mjd(pepoch->value);
+    return MJD(pepoch->value);
 }
 
-long_double TimingModel::phase_at(Mjd bat_mjd, std::string site, double frequency_mhz) const {
-    // Build a synthetic observation (TEMPO2's TZR trick) so components see a
-    // real context; the dummy input/cache live only for this call.
+MJD TimingModel::position_reference_epoch() const {
+    const ParameterValue* posepoch = find_parameter("POSEPOCH");
+    if (posepoch != nullptr && posepoch->is_set) {
+        return MJD(posepoch->value);
+    }
+    // TEMPO2 readParfile.C: POSEPOCH defaults to PEPOCH (with a message).
+    return spin_reference_epoch();
+}
+
+long_double TimingModel::phase_at_bat(MJD bat) const {
+    // Synthetic observation context (TEMPO2's TZR trick): the dummy
+    // input/cache live only for this call.
     ToaInput synthetic;
-    synthetic.site_arrival_time       = bat_mjd;
-    synthetic.observing_frequency_mhz = frequency_mhz;
-    synthetic.observatory_id          = std::move(site);
+    synthetic.site_arrival_time = bat;
 
     ToaCache synthetic_cache;
-    synthetic_cache.barycentric_arrival_time = bat_mjd;
+    synthetic_cache.barycentric_arrival_time = bat;
     synthetic_cache.barycentric_time_ready   = true;
 
     long_double total_phase = 0;

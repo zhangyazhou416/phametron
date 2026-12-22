@@ -1,17 +1,22 @@
-// M1 residual pipeline: barycentric_time -> spin_phase -> residual_formation.
-// Stage functions are free functions here; the PipelineStage interface with
-// requires_fields() validation lands with the M2 delay chain (the first stage
-// set big enough to need dependency checks).
+// M2 residual pipeline: the full astrometric chain for '@'/'coe' sites.
+// Stage functions mirror global.C's formBatsAll ordering, with the two-pass
+// ephemeris evaluation made explicit (see pipeline.hpp for the stage list).
 
 #include "phametron/pipeline/pipeline.hpp"
 
 #include "internal/log_macros.hpp"
+#include "phametron/clock/clock_chain.hpp"
+#include "phametron/clock/time_ephemeris.hpp"
+#include "phametron/clock/tt_tdb.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/model/astrometry.hpp"
+#include "phametron/observatory/observatory.hpp"
 #include "phametron/model/phase_reference.hpp"
 #include "phametron/model/spindown.hpp"
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 
 namespace phametron {
 
@@ -19,71 +24,228 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-/// Milliseconds elapsed since `start` (stage timing, TEMPO2 logtchk analogue).
 double elapsed_ms_since(const Clock::time_point& start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
-/// Barycentric arrival time. M1: only '@'/'bat' (barycentric TOAs supplied by
-/// the observer) — the full clock+ephemeris+Roemer chain is milestone M2.
-void stage_barycentric_time(const TimingModel&           model,
-                            const std::vector<ToaInput>& toas,
-                            std::vector<ToaCache>&       caches,
-                            long long                    traced_index) {
+/// TEMPO2 readTimfile.C site classification: '@'/'bat' carry their own
+/// barycentric time (clockCorr=0, delayCorr=0); everything else needs the
+/// full chain (clockCorr=1, delayCorr=1).
+bool is_barycentric_site(const std::string& site) {
+    const std::string upper = normalize_param_name(site);
+    return upper == "@" || upper == "BAT";
+}
+
+/// TEMPO2 tt2tdb.C: the TT-TDB correction is skipped when clockCorr==0 and
+/// the site is not a satellite — for '@' TOAs it is identically zero.
+bool needs_tt_tdb(const std::string& site) {
+    return !is_barycentric_site(site);
+}
+
+/// TEMPO2 default CLK target when the par file sets none.
+constexpr const char* kDefaultClockTarget = "TT(TAI)";
+
+// --- stage: clock corrections ------------------------------------------------
+
+void stage_clock_corrections(const TimingModel&           model,
+                             const std::vector<ToaInput>& toas,
+                             std::vector<ToaCache>&       caches,
+                             long long                    traced_index) {
     const Clock::time_point start = Clock::now();
 
     for (std::size_t i = 0; i < toas.size(); ++i) {
-        const std::string& site = toas[i].observatory_id;
-        const std::string  upper_site = normalize_param_name(site);
-        if (upper_site != "@" && upper_site != "BAT") {
-            PHAMETRON_THROW(NotImplemented,
-                            "TOA {} has observatory '{}' — the astrometric chain "
-                            "(clock corrections, ephemeris, Roemer delay) lands in M2; "
-                            "M1 processes barycentric ('@') TOAs only",
-                            i, site);
+        if (is_barycentric_site(toas[i].observatory_id)) {
+            caches[i].clock_correction_seconds = 0.0;
+            if (static_cast<long long>(i) == traced_index) {
+                trace_add(caches[i], "clock_corrections",
+                          "none — barycentric '@' TOA (SAT already in TT)");
+            }
+            continue;
         }
-        caches[i].barycentric_arrival_time = toas[i].site_arrival_time;
-        caches[i].barycentric_time_ready   = true;
+        // TEMPO2: chain from the observatory's clock to psr.clock (the CLK
+        // par keyword; default "TT(TAI)" per setupParameterFileDefaults).
+        const Observatory& site = lookup_observatory(toas[i].observatory_id);
+        const std::string target_clock =
+            model.config().clk.empty() ? std::string(kDefaultClockTarget)
+                                       : model.config().clk;
+        const ClockCorrectionResult result = compute_clock_corrections(
+            site.clock_name, target_clock, toas[i].site_arrival_time);
+        caches[i].clock_correction_seconds = result.total_seconds;
+
         if (static_cast<long long>(i) == traced_index) {
-            trace_add(caches[i], "barycentric_time",
-                      "BAT = SAT as supplied (barycentric '@' TOA)");
+            std::string chain;
+            for (const ClockCorrectionStep& step : result.steps) {
+                chain += " -> " + step.corrects_to;
+            }
+            char total[64];
+            std::snprintf(total, sizeof(total), "%.17Lg s",
+                          static_cast<long double>(result.total_seconds));
+            trace_add(caches[i], "clock_corrections",
+                      site.clock_name + chain + "  = " + total);
         }
     }
-    PHAMETRON_LOG_DEBUG("pipeline", "barycentric_time completed ({:.2f} ms)",
+    PHAMETRON_LOG_DEBUG("pipeline", "clock_corrections completed ({:.2f} ms)",
                         elapsed_ms_since(start));
 }
 
+// --- stage: solar system (two-pass ephemeris + TT-TDB + delays + BAT) --------
+
+void stage_solar_system(const TimingModel&    model,
+                        const Ephemeris&      ephemeris,
+                        const TimeEphemeris&  time_ephemeris,
+                        const PulsarSkyState& sky_state,
+                        long_double           parallax_mas,
+                        const std::vector<ToaInput>& toas,
+                        std::vector<ToaCache>&       caches,
+                        long long             traced_index) {
+    const Clock::time_point start = Clock::now();
+
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        ToaCache& cache = caches[i];
+        const ToaInput& input = toas[i];
+
+        if (is_barycentric_site(input.observatory_id)) {
+            // TEMPO2 formBats.C: delayCorr==0 -> bat = sat exactly.
+            cache.barycentric_arrival_time = input.site_arrival_time;
+            cache.roemer_seconds = 0.0;
+            cache.shapiro_sun_seconds = 0.0;
+            cache.barycentric_time_ready = true;
+            if (static_cast<long long>(i) == traced_index) {
+                trace_add(cache, "barycentric_time",
+                          "BAT = SAT as supplied (barycentric '@' TOA)");
+            }
+            continue;
+        }
+
+        const double clock_corr = cache.clock_correction_seconds;
+
+        // Ephemeris first pass: TT-TDB needs the Earth velocity (readEphemeris
+        // runs with correctionTT_Teph still zero at this point in TEMPO2).
+        const double jd_first = static_cast<double>(
+            input.site_arrival_time.days + clock_corr / 86400.0L + 2400000.5L);
+        const EphemerisState earth_first =
+            ephemeris.state(EphemerisBody::Earth, EphemerisBody::SolarSystemBarycentre,
+                            jd_first);
+
+        // tt2tdb (tt2tdb.C port; zero for '@' but this branch is real-site only).
+        const double zero_position[3] = {0, 0, 0}; // 'coe': observatory_earth = 0
+        const MJD mjd_tt = input.site_arrival_time + Seconds(clock_corr);
+        const TtTdbInput tt_input{mjd_tt, earth_first.state + 3, zero_position};
+        const TtTdbResult tt = compute_tt_tdb(tt_input, time_ephemeris);
+        cache.teph_correction_seconds  = tt.teph_correction_seconds;
+        cache.tt_tb_correction_seconds = tt.tb_correction_seconds;
+
+        // Ephemeris second pass: with the settled Teph (readEphemeris re-run).
+        const double jd_final = static_cast<double>(
+            input.site_arrival_time.days + clock_corr / 86400.0L +
+            static_cast<double>(cache.teph_correction_seconds) / 86400.0L +
+            2400000.5L);
+        for (int k = 0; k < 3; ++k) {
+            cache.earth_ssb[k] = ephemeris
+                .state(EphemerisBody::Earth, EphemerisBody::SolarSystemBarycentre, jd_final)
+                .state[k];
+            cache.sun_ssb[k] = ephemeris
+                .state(EphemerisBody::Sun, EphemerisBody::SolarSystemBarycentre, jd_final)
+                .state[k];
+        }
+        cache.ephemeris_ready = true;
+
+        // Roemer + Sun-Shapiro iteration (calculate_bclt.C port). The tt
+        // correction inside the iteration is getCorrectionTT + correctionTT_TB.
+        EphemerisState earth_state;  // positions filled; velocities unused by bclt
+        EphemerisState sun_state;
+        for (int k = 0; k < 3; ++k) {
+            earth_state.state[k] = cache.earth_ssb[k];
+            sun_state.state[k]   = cache.sun_ssb[k];
+        }
+        const AstrometricDelays delays = compute_astrometric_delays(
+            sky_state, earth_state, sun_state, parallax_mas,
+            input.site_arrival_time, model.position_reference_epoch(),
+            clock_corr + static_cast<double>(cache.tt_tb_correction_seconds));
+        cache.roemer_seconds = delays.roemer_seconds;
+        cache.shapiro_sun_seconds = delays.shapiro_sun_seconds;
+        for (int k = 0; k < 3; ++k) {
+            cache.psr_position[k] = delays.psr_position[k];
+        }
+
+        // formBats.C assembly, exact expression order:
+        //   bat = sat + getCorrectionTT/SECDAY
+        //       + (correctionTT_TB - trop + roemer - shapiro - tdis1 - tdis2)/SECDAY
+        // troposphericDelay = 0 (correctTroposphere off); tdis1/tdis2 = 0 (no DM yet).
+        const long_double tt_total = static_cast<long_double>(clock_corr);
+        const long_double delay_sum =
+            cache.tt_tb_correction_seconds - 0.0L +
+            static_cast<long_double>(cache.roemer_seconds) -
+            static_cast<long_double>(cache.shapiro_sun_seconds) - 0.0L - 0.0L;
+        cache.barycentric_arrival_time =
+            input.site_arrival_time + Seconds(tt_total / 86400.0L) +
+            Seconds(delay_sum / 86400.0L);
+        cache.barycentric_time_ready = true;
+
+        if (static_cast<long long>(i) == traced_index) {
+            char roemer[64], shapiro[64], bat[96], teph[64], ttb[64];
+            std::snprintf(roemer, sizeof(roemer), "%.15Lg s",
+                          static_cast<long double>(cache.roemer_seconds));
+            std::snprintf(shapiro, sizeof(shapiro), "%.15Lg s",
+                          static_cast<long double>(cache.shapiro_sun_seconds));
+            std::snprintf(teph, sizeof(teph), "%.15Lg s",
+                          cache.teph_correction_seconds);
+            std::snprintf(ttb, sizeof(ttb), "%.15Lg s",
+                          cache.tt_tb_correction_seconds);
+            trace_add(cache, "tt_tdb", "TT-Teph = " + std::string(teph) +
+                                            ",  TT-TDB = " + ttb);
+            trace_add(cache, "barycentric_time",
+                      "roemer = " + std::string(roemer) +
+                      ",  shapiro_sun = " + std::string(shapiro));
+            std::snprintf(bat, sizeof(bat), "%.17Lg",
+                          cache.barycentric_arrival_time.days);
+            trace_add(cache, "barycentric_time",
+                      "BAT = SAT + corrTT/86400 + (TT-TDB + roemer - shapiro)/86400 = " +
+                      std::string(bat));
+        }
+    }
+    PHAMETRON_LOG_DEBUG("pipeline", "solar_system completed ({:.2f} ms)",
+                        elapsed_ms_since(start));
+}
+
+// --- stage: spin phase --------------------------------------------------------
+
 void stage_spin_phase(const TimingModel&     model,
-                      const std::vector<ToaInput>& toas,
                       std::vector<ToaCache>& caches,
                       long long              traced_index) {
     const Clock::time_point start = Clock::now();
 
-    for (std::size_t i = 0; i < toas.size(); ++i) {
-        TimingContext ctx{model, toas[i], caches[i], i};
-        caches[i].model_phase_cycles = model.phase_at(caches[i].barycentric_arrival_time,
-                                                      toas[i].observatory_id,
-                                                      toas[i].observing_frequency_mhz);
+    for (std::size_t i = 0; i < caches.size(); ++i) {
+        // TEMPO2 formResiduals.C uses bbat = bat - shklovskii/86400; the
+        // Shklovskii term is zero until DSHK+PM arrive (secularMotion port).
+        caches[i].model_phase_cycles = model.phase_at_bat(caches[i].barycentric_arrival_time);
         if (static_cast<long long>(i) == traced_index) {
             const ParameterValue* pepoch = model.find_parameter("PEPOCH");
             const Seconds delta_t =
-                (caches[i].barycentric_arrival_time - Mjd(pepoch->value));
-            char buffer[64];
-            std::snprintf(buffer, sizeof(buffer), "%.15Lg s", delta_t.value);
+                (caches[i].barycentric_arrival_time - MJD(pepoch->value));
+            char dt[64], phase[96];
+            std::snprintf(dt, sizeof(dt), "%.17Lg s", delta_t.value);
+            std::snprintf(phase, sizeof(phase), "%.17Lg cycles",
+                          caches[i].model_phase_cycles);
             trace_add(caches[i], "spin_phase",
-                      std::string("phase = ") +
-                      std::to_string(static_cast<double>(caches[i].model_phase_cycles)) +
-                      " cycles  (dt = " + buffer + " since PEPOCH)");
+                      std::string("phase = ") + phase +
+                      "  (dt = " + dt + " since PEPOCH)");
         }
     }
     PHAMETRON_LOG_DEBUG("pipeline", "spin_phase completed ({:.2f} ms)",
                         elapsed_ms_since(start));
 }
 
-void stage_residual_formation(const TimingModel&           model,
-                              const std::vector<ToaInput>& toas,
-                              std::vector<ToaCache>&       caches,
-                              long long                    traced_index) {
+// --- stage: residual formation -------------------------------------------------
+
+void stage_residual_formation(const TimingModel&            model,
+                              const Ephemeris*              ephemeris,
+                              const TimeEphemeris*          time_ephemeris,
+                              const PulsarSkyState&         sky_state,
+                              long_double                   parallax_mas,
+                              const std::vector<ToaInput>&  toas,
+                              std::vector<ToaCache>&        caches,
+                              long long                     traced_index) {
     const Clock::time_point start = Clock::now();
 
     const ReferencePolicy policy = model.config().reference_policy;
@@ -92,9 +254,51 @@ void stage_residual_formation(const TimingModel&           model,
         PHAMETRON_THROW(ParFileError, "F0 must be set to convert phase to time residuals");
     }
 
-    // Exact TEMPO2 algorithm (phas1 -> fold -> TZR shift without refold):
-    // see phase_reference.hpp for the four-step derivation.
-    form_residuals_cycles(model, policy, toas, caches);
+    // Reference phase under TZR: run the full chain for the synthetic TZR
+    // observation (its site semantics match a real observation — TEMPO2
+    // appends a TZR observation to the TOA list; DEVIATIONS #5).
+    long_double tzr_phase = 0;
+    if (policy == ReferencePolicy::Tzr) {
+        const ParameterValue* tzrmjd = model.find_parameter("TZRMJD");
+        if (tzrmjd == nullptr || !tzrmjd->is_set) {
+            PHAMETRON_THROW(ParFileError,
+                            "REFPHS TZR requires TZRMJD in the .par file");
+        }
+        const ParameterValue* site_param = model.find_parameter("TZRSITE");
+        const std::string tzr_site = (site_param != nullptr && site_param->is_set)
+                                         ? site_param->text
+                                         : std::string("@");
+
+        if (is_barycentric_site(tzr_site)) {
+            tzr_phase = model.phase_at_bat(MJD(tzrmjd->value));
+        } else {
+            if (ephemeris == nullptr) {
+                PHAMETRON_THROW(EphemerisError,
+                                "TZR site '{}' needs the solar system ephemeris",
+                                tzr_site);
+            }
+            const TimeEphemeris* te = time_ephemeris;
+            std::unique_ptr<TimeEphemeris> opened_here;
+            if (te == nullptr) {
+                const char* tempo2_root = std::getenv("TEMPO2");
+                opened_here = TimeEphemeris::open(
+                    std::string(tempo2_root) + "/ephemeris/TIMEEPH_short.te405");
+                te = opened_here.get();
+            }
+            ToaInput tzr_input;
+            tzr_input.site_arrival_time       = MJD(tzrmjd->value);
+            tzr_input.observatory_id          = tzr_site;
+            ToaCache tzr_cache;
+            std::vector<ToaInput> tzr_toas(1, tzr_input);
+            std::vector<ToaCache> tzr_caches(1);
+            stage_solar_system(model, *ephemeris, *te, sky_state, parallax_mas,
+                               tzr_toas, tzr_caches, -1);
+            tzr_phase = model.phase_at_bat(tzr_caches[0].barycentric_arrival_time);
+        }
+    }
+
+    // Exact TEMPO2 algorithm (phas1 -> fold -> TZR shift without refold).
+    form_residuals_cycles(policy, tzr_phase, toas, caches);
 
     for (std::size_t i = 0; i < toas.size(); ++i) {
         caches[i].residual = Seconds(caches[i].residual_cycles / f0);
@@ -111,23 +315,71 @@ void stage_residual_formation(const TimingModel&           model,
 
 } // namespace
 
-std::vector<ToaCache> compute_residuals(const TimingModel&           model,
-                                        const std::vector<ToaInput>& toas,
-                                        long long                    traced_index) {
+std::vector<ToaCache> compute_residuals(const TimingModel&            model,
+                                        const std::vector<ToaInput>&  toas,
+                                        const Ephemeris*              ephemeris,
+                                        long long                     traced_index) {
     if (toas.empty()) {
         PHAMETRON_THROW(InvalidState, "no TOAs to process");
     }
 
     std::vector<ToaCache> caches(toas.size());
-    if (traced_index >= 0 &&
-        static_cast<std::size_t>(traced_index) < toas.size()) {
-        // Reserve trace space only on the traced TOA; the others stay empty.
+    if (traced_index >= 0 && static_cast<std::size_t>(traced_index) < toas.size()) {
         caches[static_cast<std::size_t>(traced_index)].trace.reserve(16);
     }
 
-    stage_barycentric_time(model, toas, caches, traced_index);
-    stage_spin_phase(model, toas, caches, traced_index);
-    stage_residual_formation(model, toas, caches, traced_index);
+    const PulsarSkyState sky_state = compute_sky_state(model);
+    const long_double parallax = model.numeric_or("PX", 0.0L);
+
+    const bool any_chain_site = [&toas]() {
+        for (const ToaInput& input : toas) {
+            if (!is_barycentric_site(input.observatory_id)) {
+                return true;
+            }
+        }
+        return false;
+    }();
+
+    // The IF99 time ephemeris ($TEMPO2/ephemeris/TIMEEPH_short.te405) is
+    // needed by tt2tdb for any non-'@' site; open it lazily.
+    std::unique_ptr<TimeEphemeris> time_ephemeris;
+    const TimeEphemeris* time_ephemeris_ptr = nullptr;
+    if (any_chain_site) {
+        const char* tempo2_root = std::getenv("TEMPO2");
+        if (tempo2_root == nullptr || tempo2_root[0] == '\0') {
+            PHAMETRON_THROW(EphemerisError,
+                            "TEMPO2 environment path is not set (needed for "
+                            "ephemeris/TIMEEPH_short.te405)");
+        }
+        time_ephemeris = TimeEphemeris::open(
+            std::string(tempo2_root) + "/ephemeris/TIMEEPH_short.te405");
+        time_ephemeris_ptr = time_ephemeris.get();
+    }
+
+    const Ephemeris* ephem = ephemeris;
+    if (any_chain_site && ephem == nullptr) {
+        PHAMETRON_THROW(EphemerisError,
+                        "a solar system ephemeris is required for non-barycentric sites");
+    }
+
+    stage_clock_corrections(model, toas, caches, traced_index);
+    if (any_chain_site) {
+        stage_solar_system(model, *ephem, *time_ephemeris_ptr, sky_state, parallax,
+                           toas, caches, traced_index);
+    } else {
+        // '@'-only: bat = sat, no delays — still mark ready for the trace.
+        for (std::size_t i = 0; i < toas.size(); ++i) {
+            caches[i].barycentric_arrival_time = toas[i].site_arrival_time;
+            caches[i].barycentric_time_ready = true;
+            if (static_cast<long long>(i) == traced_index) {
+                trace_add(caches[i], "barycentric_time",
+                          "BAT = SAT as supplied (barycentric '@' TOA)");
+            }
+        }
+    }
+    stage_spin_phase(model, caches, traced_index);
+    stage_residual_formation(model, ephem, time_ephemeris_ptr, sky_state, parallax,
+                             toas, caches, traced_index);
 
     return caches;
 }

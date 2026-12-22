@@ -61,8 +61,8 @@ std::string strip_comment_and_deletion(const std::string& line, bool& is_deleted
 /// MJD 20 million. Real MJDs are < 70000, so anything above 100000 is a
 /// calendar date: rejected with a clear message until the calendar decoder
 /// lands (M2, with the observatory work).
-Mjd parse_tim_sat(const std::string& token, const std::string& path, int line_number) {
-    const Mjd parsed = parse_mjd(token, path + ":" + std::to_string(line_number));
+MJD parse_tim_sat(const std::string& token, const std::string& path, int line_number) {
+    const MJD parsed = parse_mjd(token, path + ":" + std::to_string(line_number));
     if (parsed.days > 100000.0L) {
         PHAMETRON_THROW(TimFileError,
                         "SAT '{}' at {}:{} looks like a calendar date (yyyymmdd.hh), "

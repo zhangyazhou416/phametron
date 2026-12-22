@@ -1,0 +1,40 @@
+#pragma once
+
+// TT -> TDB/Teph correction — port of TEMPO2 tt2tdb.C (SI_UNITS + IF99 path,
+// the TEMPO2 defaults).
+//
+//   deltaT            = IF99 time ephemeris at mjd_tt                [seconds]
+//   obsTerm           = dot(earth_velocity, observatory_position)/(1-LC)
+//                       (zero for geocentric '@'/'coe' observations)
+//   correctionTT_Teph = IFTE_TEPH0 + obsTerm + deltaT/(1-IFTE_LC)
+//   correctionTT_TB   = IFTE_KM1*(mjd_tt-IFTE_MJD0)*86400          [TDB units]
+//                     + IFTE_K*(correctionTT_Teph - IFTE_TEPH0)    [SI units]
+//
+// The TDB_UNITS emulation mode arrives with the TEMPO1-emulation work.
+
+#include "phametron/core/long_double.hpp"
+#include "phametron/core/time.hpp"
+
+namespace phametron {
+
+class TimeEphemeris; // fwd (clock/time_ephemeris.hpp)
+
+/// Inputs for the TT→TDB computation of one observation.
+struct TtTdbInput {
+    MJD          mjd_tt;                  ///< SAT + clock corrections (days)
+    const double* earth_velocity_lts_per_day; ///< earth_ssb[3..5], light s/day
+    const double* observatory_position_lts;   ///< observatory_earth (0 for coe)
+};
+
+/// Outputs — TEMPO2 obsn.correctionTT_Teph / correctionTT_TB, in seconds.
+struct TtTdbResult {
+    long_double teph_correction_seconds = 0;  ///< TT -> Teph
+    long_double tb_correction_seconds = 0;    ///< TT -> TDB (SI_UNITS formula)
+};
+
+/// Compute the corrections for one observation.
+/// @param time_ephemeris the opened IF99 file ($TEMPO2/ephemeris/TIMEEPH_short.te405)
+TtTdbResult compute_tt_tdb(const TtTdbInput& input,
+                           const TimeEphemeris& time_ephemeris);
+
+} // namespace phametron

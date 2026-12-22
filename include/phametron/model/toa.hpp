@@ -25,7 +25,7 @@ struct ToaFlag {
 
 /// A single TOA as provided by the observer. Contains no derived quantities.
 struct ToaInput {
-    Mjd        site_arrival_time{};       ///< SAT as written in the .tim file (UTC clock reading)
+    MJD        site_arrival_time{};       ///< SAT as written in the .tim file (UTC clock reading)
     double     observing_frequency_mhz = 0; ///< Observation centre frequency (MHz)
     double     toa_uncertainty_us     = 0; ///< TOA error bar (microseconds)
     std::string observatory_id;            ///< Observatory code, e.g. "PKS"; "@" = barycentre
@@ -40,15 +40,30 @@ struct ToaInput {
 /// Any stage may be re-run by clearing the relevant fields; the whole cache
 /// is discardable state — no stage may write into ToaInput.
 struct ToaCache {
-    // --- barycentric_time stage (M2 for real sites; '@' TOAs are direct) ----
-    Mjd barycentric_arrival_time{};       ///< BAT (TDB scale, TEMPO2's `bat`)
-    bool barycentric_time_ready = false;  ///< set by the stage that filled it
+    // --- clock_corrections stage ----------------------------------------------
+    double clock_correction_seconds = 0;  ///< TEMPO2 getCorrectionTT (site → TT(TAI))
+
+    // --- ephemeris_lookup stage (final pass) -----------------------------------
+    double earth_ssb[3] = {0, 0, 0};   ///< Earth centre w.r.t. SSB (light seconds)
+    double sun_ssb[3]   = {0, 0, 0};   ///< Sun w.r.t. SSB (light seconds)
+    bool   ephemeris_ready = false;    ///< set once the state vectors are filled
+
+    // --- tt_tdb stage -----------------------------------------------------------
+    long_double teph_correction_seconds = 0; ///< TEMPO2 correctionTT_Teph
+    long_double tt_tb_correction_seconds = 0; ///< TEMPO2 correctionTT_TB
+
+    // --- barycentric_time stage ----------------------------------------------
+    MJD  barycentric_arrival_time{};   ///< BAT (TEMPO2's `bat`; TDB-ish scale)
+    bool barycentric_time_ready = false;
+    double roemer_seconds = 0;         ///< TEMPO2 obsn.roemer
+    double shapiro_sun_seconds = 0;    ///< TEMPO2 obsn.shapiroDelaySun
+    double psr_position[3] = {0, 0, 0};///< PM-propagated unit vector (obsn.psrPos)
 
     // --- spin_phase stage ----------------------------------------------------
     long_double model_phase_cycles = 0;   ///< model phase at BAT, cycles since PEPOCH
 
     // --- residual_formation stage ---------------------------------------------
-    long_double residual_cycles = 0;      ///< folded to [-0.5, 0.5] — TEMPO2 convention
+    long_double residual_cycles = 0;      ///< TEMPO2 convention (may reach ±1 cycle, TZR)
     Seconds     residual{0};              ///< residual_cycles / F0, in seconds
 
     // --- trace log (only when tracing enabled; see docs/DESIGN.md §15.1) -----

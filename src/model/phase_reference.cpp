@@ -44,8 +44,8 @@ long_double fractional_part_cycles(long_double phase_cycles) {
     return phase_cycles - static_cast<long double>(static_cast<long long>(phase_cycles));
 }
 
-void form_residuals_cycles(const TimingModel&           model,
-                           ReferencePolicy              policy,
+void form_residuals_cycles(ReferencePolicy              policy,
+                           long_double                  tzr_phase_cycles,
                            const std::vector<ToaInput>& toas,
                            std::vector<ToaCache>&       caches) {
     // Step 1 — phas1: fractional part of the first non-deleted TOA's phase.
@@ -75,25 +75,9 @@ void form_residuals_cycles(const TimingModel&           model,
     // observation. Deliberately NOT re-folded afterwards (TEMPO2 formResiduals.C
     // line ~2404: "SHIFT RESIDUALS BY ..."), so results may reach ±1 cycle.
     if (policy == ReferencePolicy::Tzr) {
-        const ParameterValue* tzrmjd = model.find_parameter("TZRMJD");
-        if (tzrmjd == nullptr || !tzrmjd->is_set) {
-            PHAMETRON_THROW(ParFileError,
-                            "REFPHS TZR requires TZRMJD in the .par file");
-        }
-        // Synthetic TZR observation (TEMPO2 appends it to the list; we
-        // evaluate the model phase at its point directly — DEVIATIONS #5).
-        const std::string tzr_site = [&model]() {
-            const ParameterValue* site = model.find_parameter("TZRSITE");
-            return (site != nullptr && site->is_set) ? site->text : std::string("@");
-        }();
-        const double tzr_freq = [&model]() {
-            const ParameterValue* freq = model.find_parameter("TZRFRQ");
-            return (freq != nullptr && freq->is_set)
-                       ? static_cast<double>(freq->value)
-                       : 0.0; // TZRFRQ unset: only matters for dispersion (M2)
-        }();
-        const long_double tzr_phase = model.phase_at(Mjd(tzrmjd->value), tzr_site, tzr_freq);
-        const long_double tzr_residual = fold_phase_cycles(tzr_phase - phas1);
+        // The TZR phase is computed by the pipeline through the full delay
+        // chain (its site semantics match a real observation — DEVIATIONS #5).
+        const long_double tzr_residual = fold_phase_cycles(tzr_phase_cycles - phas1);
 
         for (std::size_t i = 0; i < toas.size(); ++i) {
             caches[i].residual_cycles -= tzr_residual;

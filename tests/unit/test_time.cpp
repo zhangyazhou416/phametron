@@ -7,22 +7,22 @@
 
 int main() {
     using phametron::JulianYears;
-    using phametron::Mjd;
+    using phametron::MJD;
     using phametron::Seconds;
 
     testkit::section("strong typing");
 
-    // Mjd and Seconds are distinct types: the next line would not compile
+    // MJD and Seconds are distinct types: the next line would not compile
     // if uncommented — that is the whole point.
-    // Seconds oops = Mjd(55264.0);
+    // Seconds oops = MJD(55264.0);
 
-    const Mjd  pepoch(55264.0L);
-    const Mjd  bat(55265.0L);
+    const MJD  pepoch(55264.0L);
+    const MJD  bat(55265.0L);
     const Seconds one_day = bat - pepoch;
     CHECK(one_day.value == 86400.0L);
 
     // Round trip: point + duration = point, exactly.
-    const Mjd later = pepoch + Seconds(86400.0L);
+    const MJD later = pepoch + Seconds(86400.0L);
     CHECK(later.days == bat.days);
 
     testkit::section("parse");
@@ -35,7 +35,7 @@ int main() {
     }
     CHECK(threw);
 
-    const phametron::Mjd parsed = phametron::parse_mjd("55264.37123456789", "test");
+    const phametron::MJD parsed = phametron::parse_mjd("55264.37123456789", "test");
     CHECK(parsed.days > 55264.3712345678L && parsed.days < 55264.3712345679L);
 
     testkit::section("format");
@@ -43,7 +43,7 @@ int main() {
     // Default precision (17 significant digits) round-trips long doubles exactly.
     const std::string formatted = phametron::format_mjd(parsed);
     CHECK(formatted.size() > 10);
-    const phametron::Mjd reparsed = phametron::parse_mjd(formatted, "round trip");
+    const phametron::MJD reparsed = phametron::parse_mjd(formatted, "round trip");
     CHECK(reparsed.days == parsed.days);
 
     return testkit::report("time_model");

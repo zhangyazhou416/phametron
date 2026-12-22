@@ -29,15 +29,15 @@ bool is_fully_numeric(const char* text) {
 
 } // namespace
 
-Mjd parse_mjd(const std::string& text, const std::string& context) {
+MJD parse_mjd(const std::string& text, const std::string& context) {
     if (!is_fully_numeric(text.c_str())) {
         PHAMETRON_THROW(InvalidArgument,
                         "cannot parse MJD '{}' ({})", text, context);
     }
-    return Mjd(std::strtold(text.c_str(), nullptr));
+    return MJD(std::strtold(text.c_str(), nullptr));
 }
 
-std::string format_mjd(Mjd value, int precision) {
+std::string format_mjd(MJD value, int precision) {
     // %.*Lg keeps long-double precision; TEMPO2 prints MJDs the same way.
     const int buffer_size = 128;
     char      buffer[buffer_size];

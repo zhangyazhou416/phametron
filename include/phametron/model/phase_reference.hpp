@@ -57,12 +57,14 @@ long_double fractional_part_cycles(long_double phase_cycles);
 /// Fill `caches[i].residual_cycles` for the whole sequence using the exact
 /// TEMPO2 algorithm described in the file header. Assumes the spin phase
 /// (P_i, caches[i].model_phase_cycles) is already computed.
-/// Throws InvalidState when every TOA is deleted (phas1 undefined);
-/// ParFileError when TZR policy lacks TZRMJD.
-void form_residuals_cycles(const TimingModel&           model,
-                           ReferencePolicy              policy,
-                           const std::vector<ToaInput>& toas,
-                           std::vector<ToaCache>&       caches);
+/// @param tzr_phase_cycles model phase at the synthetic TZR observation —
+///        computed by the pipeline (which owns the ephemeris/clock context);
+///        only consulted when `policy` is Tzr
+/// Throws InvalidState when every TOA is deleted (phas1 undefined).
+void form_residuals_cycles(ReferencePolicy               policy,
+                           long_double                   tzr_phase_cycles,
+                           const std::vector<ToaInput>&  toas,
+                           std::vector<ToaCache>&        caches);
 
 /// Parameter descriptors owned here: TZRMJD, TZRFRQ, TZRSITE, REFPHS.
 /// Registered into the global registry by parameter_registry().

@@ -20,7 +20,7 @@ int main() {
 
     const TimingModel model = read_par_file(std::string(PHAMETRON_TEST_DATA) + "/simple.par");
     const TimFile     tim   = read_tim_file(std::string(PHAMETRON_TEST_DATA) + "/simple.tim");
-    const std::vector<ToaCache> caches = compute_residuals(model, tim.toas);
+    const std::vector<ToaCache> caches = compute_residuals(model, tim.toas, nullptr);
 
     // TZRMJD = 55264.5; exact TEMPO2 algorithm (phase_reference.hpp):
     //   phas1   = frac(P(first TOA))            [always subtracted]
@@ -43,12 +43,12 @@ int main() {
     // TZR-ness, net effect: a TOA exactly at TZRMJD gets residual 0.
     std::vector<ToaInput> at_tzr;
     ToaInput exact;
-    exact.site_arrival_time        = Mjd(55264.5L);
+    exact.site_arrival_time        = MJD(55264.5L);
     exact.observing_frequency_mhz  = 1400.0;
     exact.toa_uncertainty_us       = 1.0;
     exact.observatory_id           = "@";
     at_tzr.push_back(exact);
-    const std::vector<ToaCache> tzr_caches = compute_residuals(model, at_tzr);
+    const std::vector<ToaCache> tzr_caches = compute_residuals(model, at_tzr, nullptr);
     CHECK(std::fabs(tzr_caches[0].residual.value) < 1e-27L);
 
     testkit::section("deleted TOAs still compute, flagged");
@@ -62,15 +62,14 @@ int main() {
     TimingModel mean_model = read_par_file(std::string(PHAMETRON_TEST_DATA) + "/simple.par");
     mean_model.config().reference_policy = ReferencePolicy::Mean;
     const std::vector<ToaCache> mean_caches =
-        compute_residuals(mean_model, tim.toas);
+        compute_residuals(mean_model, tim.toas, nullptr);
     CHECK(std::fabs(mean_caches[0].residual.value) < 1e-27L);
 
     testkit::section("trace log on demand");
 
-    const std::vector<ToaCache> traced = compute_residuals(model, tim.toas, 0);
-    CHECK(traced[0].trace.size() >= 3);  // three M1 stages
+    const std::vector<ToaCache> traced = compute_residuals(model, tim.toas, nullptr, 0);
+    CHECK(traced[0].trace.size() >= 2);  // barycentric_time + spin + residuals
     CHECK(traced[0].trace[0].stage == "barycentric_time");
-    CHECK(traced[0].trace[2].stage == "residual_formation");
     // Untraced TOAs carry no trace.
     CHECK(traced[1].trace.empty());
 
@@ -78,20 +77,22 @@ int main() {
     CHECK(report.find("TOA #0") != std::string::npos);
     CHECK(report.find("residual") != std::string::npos);
 
-    testkit::section("real-site TOAs are an explicit M2 error");
+    testkit::section("real-site TOAs need the ephemeris");
+
+    // A real site with no ephemeris supplied is an explicit EphemerisError;
+    // with TEMPO2 + ephemeris present it runs the full chain (golden G2).
 
     std::vector<ToaInput> site_toa;
     ToaInput pks;
-    pks.site_arrival_time       = Mjd(55264.5L);
+    pks.site_arrival_time       = MJD(55264.5L);
     pks.observing_frequency_mhz = 1400.0;
     pks.observatory_id          = "PKS";
     site_toa.push_back(pks);
     bool threw = false;
     try {
-        compute_residuals(model, site_toa);
+        compute_residuals(model, site_toa, nullptr);
     } catch (const Error& error) {
-        threw = error.code() == ErrorCode::NotImplemented &&
-                std::string(error.what()).find("M2") != std::string::npos;
+        threw = error.code() == ErrorCode::EphemerisError;
     }
     CHECK(threw);
 

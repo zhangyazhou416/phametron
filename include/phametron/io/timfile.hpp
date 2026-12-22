@@ -37,7 +37,7 @@ struct TimFileHeader {
     std::string source_path;
     int  format   = 1;    ///< FORMAT directive (1 or 2); default 1
     int  mode     = 1;    ///< MODE 1 = SAT epoch, 2 = EPOCH directive epoch
-    Mjd  epoch{};         ///< MODE 2 reference epoch
+    MJD  epoch{};         ///< MODE 2 reference epoch
 };
 
 /// Result of reading one .tim file.

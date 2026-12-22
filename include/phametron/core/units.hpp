@@ -9,7 +9,7 @@
 // policy in docs/DESIGN.md §12.
 //
 // Unit convention (restated from docs/GLOSSARY.md):
-//   - internal times are Seconds; Mjd for calendar points;
+//   - internal times are Seconds; MJD for calendar points;
 //   - ephemeris positions are in light seconds (TEMPO2 convention);
 //   - frequencies in Hz; observing frequencies quoted in MHz.
 
