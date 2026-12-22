@@ -1,0 +1,112 @@
+#pragma once
+
+// TimingModel — the composition container.
+//
+// TEMPO2's `pulsar` struct packs ~300 flat fields (parameters, TOAs, fit
+// state, TempoNest noise state, plugin state) into one god object, and
+// `psr[0]` doubles as a global configuration channel. Phametron splits it:
+//
+//   - TimingModel owns ParameterValues + phase/delay components + the par
+//     configuration keywords that describe *this pulsar* (EPHEM, CLK, UNITS);
+//   - RuntimeConfig (core/config.hpp, M2) carries process-wide choices;
+//   - the TOA sequence is a separate object (io/timfile.hpp + pipeline).
+//
+// The model is deliberately small in M1: parameters map + one phase component.
+// It grows by composition, not by adding fields.
+
+#include "phametron/core/long_double.hpp"
+#include "phametron/core/time.hpp"
+#include "phametron/model/component.hpp"
+#include "phametron/model/parameter.hpp"
+#include "phametron/model/phase_reference.hpp"
+#include "phametron/model/toa.hpp"
+
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace phametron {
+
+/// One parameter instance: current value + fit bookkeeping.
+/// (TEMPO2 parallel arrays collapsed into one object; docs/DESIGN.md §7.3.)
+struct ParameterValue {
+    std::string name;                 ///< canonical upper-case name ("F0")
+    long_double value = 0;            ///< current value (units: see descriptor)
+    long_double uncertainty = 0;      ///< error bar from .par or fit
+    long_double prefit_value = 0;     ///< snapshot before fitting
+    bool        is_fitted = false;    ///< fit flag from .par (1 = fit)
+    bool        is_set = false;       ///< appeared in the .par file
+    std::string text;                 ///< raw text for Text/Config kinds
+};
+
+/// Par-file configuration keywords that describe the pulsar/model setup.
+/// Process-wide choices (search paths, emulation modes) live in
+/// RuntimeConfig instead — a par keyword only lands here if it is per-pulsar.
+struct PulsarParConfig {
+    std::string pulsar_name;      ///< PSRJ/PSR/NAME
+    std::string ephem;            ///< EPHEM  (DE405, DE440, ...)
+    std::string clk;              ///< CLK    (terrestrial time realization)
+    std::string units;            ///< UNITS  (SI | TDB)
+    std::string timeeph;          ///< TIMEEPH (IF99 | FB90)
+    std::string t2c;              ///< T2C    (IAU2000B | TEMPO)
+    std::string refphs_text;      ///< REFPHS as written ("" = default)
+    ReferencePolicy reference_policy = ReferencePolicy::Mean;
+};
+
+class TimingModel {
+public:
+    TimingModel();
+
+    // --- parameters -----------------------------------------------------------
+
+    /// Set (overwrite) a parameter instance; keyed by canonical name.
+    void set_parameter(ParameterValue value);
+
+    /// Find a parameter by canonical name; nullptr when absent.
+    const ParameterValue* find_parameter(const std::string& canonical_name) const;
+    ParameterValue*       find_parameter(const std::string& canonical_name);
+
+    /// All parameters in registration order (stable output ordering).
+    const std::map<std::string, ParameterValue>& parameters() const { return parameters_; }
+
+    /// Numeric convenience: value of a set numeric parameter, else `fallback`.
+    long_double numeric_or(const std::string& canonical_name, long_double fallback) const;
+
+    // --- configuration --------------------------------------------------------
+
+    PulsarParConfig&       config()       { return config_; }
+    const PulsarParConfig& config() const { return config_; }
+
+    /// Raw lines for parameters the registry does not know. They are warned
+    /// about at parse time, kept verbatim, and echoed back on .par output —
+    /// never silently dropped (docs/DESIGN.md §11).
+    const std::vector<std::string>& unknown_lines() const { return unknown_lines_; }
+    void add_unknown_line(std::string line) { unknown_lines_.push_back(std::move(line)); }
+
+    // --- components -----------------------------------------------------------
+
+    /// Accumulated model phase (cycles) at `bat`, sum over phase components.
+    /// `site`/`freq` describe the synthetic observation when the caller
+    /// evaluates the phase off-sequence (the TZR reference observation).
+    long_double phase_at(Mjd bat_mjd, std::string site, double frequency_mhz) const;
+
+    /// Frequency derivatives F0..Fk as a vector, unset ones 0 (order kept for
+    /// the spin kernel); callers check set_flags rather than comparing to 0.
+    std::vector<long_double> spin_frequencies() const;
+    std::vector<bool>        spin_frequency_set() const;
+
+    /// Epoch the spin expansion references: PEPOCH when set, else the first
+    /// TOA epoch is expected to be supplied by the pipeline (TEMPO2 errors
+    /// without PEPOCH for a spin fit — we throw ParFileError here).
+    Mjd spin_reference_epoch() const;
+
+private:
+    std::map<std::string, ParameterValue> parameters_;
+    std::vector<std::unique_ptr<PhaseComponent>> phase_components_;
+    std::vector<std::unique_ptr<DelayComponent>> delay_components_;
+    PulsarParConfig config_;
+    std::vector<std::string> unknown_lines_;
+};
+
+} // namespace phametron

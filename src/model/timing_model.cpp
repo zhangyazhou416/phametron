@@ -1,0 +1,88 @@
+// TimingModel implementation: parameter storage + component composition.
+
+#include "phametron/model/timing_model.hpp"
+#include "phametron/model/spindown.hpp"
+
+#include "internal/log_macros.hpp"
+
+namespace phametron {
+
+TimingModel::TimingModel() {
+    // M1 composition: spin expansion only. M2 inserts the delay chain
+    // (astrometry, solar system) and M3 the binary components — this
+    // constructor is where the composition grows, nowhere else changes.
+    phase_components_.push_back(std::make_unique<SpindownComponent>());
+}
+
+void TimingModel::set_parameter(ParameterValue value) {
+    value.prefit_value = value.value; // prefit snapshot == parsed value until a fit runs
+    parameters_[value.name] = std::move(value);
+}
+
+const ParameterValue* TimingModel::find_parameter(const std::string& canonical_name) const {
+    const auto it = parameters_.find(canonical_name);
+    return (it != parameters_.end()) ? &it->second : nullptr;
+}
+
+ParameterValue* TimingModel::find_parameter(const std::string& canonical_name) {
+    const auto it = parameters_.find(canonical_name);
+    return (it != parameters_.end()) ? &it->second : nullptr;
+}
+
+long_double TimingModel::numeric_or(const std::string& canonical_name, long_double fallback) const {
+    const ParameterValue* value = find_parameter(canonical_name);
+    return (value != nullptr && value->is_set) ? value->value : fallback;
+}
+
+std::vector<long_double> TimingModel::spin_frequencies() const {
+    std::vector<long_double> frequencies(kMaxFrequencyDerivatives, 0);
+    for (int k = 0; k < kMaxFrequencyDerivatives; ++k) {
+        const ParameterValue* value = find_parameter("F" + std::to_string(k));
+        if (value != nullptr) {
+            frequencies[static_cast<std::size_t>(k)] = value->value;
+        }
+    }
+    return frequencies;
+}
+
+std::vector<bool> TimingModel::spin_frequency_set() const {
+    std::vector<bool> set_flags(kMaxFrequencyDerivatives, false);
+    for (int k = 0; k < kMaxFrequencyDerivatives; ++k) {
+        const ParameterValue* value = find_parameter("F" + std::to_string(k));
+        if (value != nullptr && value->is_set) {
+            set_flags[static_cast<std::size_t>(k)] = true;
+        }
+    }
+    return set_flags;
+}
+
+Mjd TimingModel::spin_reference_epoch() const {
+    const ParameterValue* pepoch = find_parameter("PEPOCH");
+    if (pepoch == nullptr || !pepoch->is_set) {
+        PHAMETRON_THROW(ParFileError, "PEPOCH is missing from the .par file");
+    }
+    return Mjd(pepoch->value);
+}
+
+long_double TimingModel::phase_at(Mjd bat_mjd, std::string site, double frequency_mhz) const {
+    // Build a synthetic observation (TEMPO2's TZR trick) so components see a
+    // real context; the dummy input/cache live only for this call.
+    ToaInput synthetic;
+    synthetic.site_arrival_time       = bat_mjd;
+    synthetic.observing_frequency_mhz = frequency_mhz;
+    synthetic.observatory_id          = std::move(site);
+
+    ToaCache synthetic_cache;
+    synthetic_cache.barycentric_arrival_time = bat_mjd;
+    synthetic_cache.barycentric_time_ready   = true;
+
+    long_double total_phase = 0;
+    for (const auto& component : phase_components_) {
+        // Aggregate init in declaration order: model, input, cache, index.
+        TimingContext ctx{*this, synthetic, synthetic_cache, 0};
+        total_phase += component->phase(ctx);
+    }
+    return total_phase;
+}
+
+} // namespace phametron

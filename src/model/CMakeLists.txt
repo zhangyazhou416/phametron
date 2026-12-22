@@ -1,0 +1,25 @@
+# [L1] phametron_model — parameters, components, timing model composition.
+
+set(PHAMETRON_MODEL_SOURCES
+    parameter.cpp
+    phase_reference.cpp
+    spindown.cpp
+    timing_model.cpp
+)
+
+add_library(phametron_model ${PHAMETRON_MODEL_SOURCES})
+add_library(phametron::model ALIAS phametron_model)
+
+target_include_directories(phametron_model
+    PUBLIC
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+
+target_link_libraries(phametron_model
+    PUBLIC
+        phametron::core
+    PRIVATE
+        phametron_warnings
+        phametron_internal_logging
+)
