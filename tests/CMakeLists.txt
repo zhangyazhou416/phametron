@@ -1,0 +1,53 @@
+# Unit tests — hand-rolled check.hpp style (Catch2 arrives in M4, matching phasotron).
+add_executable(test_log unit/test_log.cpp)
+target_link_libraries(test_log PRIVATE
+    phametron::core
+    phametron_warnings
+    phametron_internal_logging
+)
+add_test(NAME log_smoke COMMAND test_log)
+
+add_executable(test_time unit/test_time.cpp)
+target_link_libraries(test_time PRIVATE
+    phametron::core
+    phametron_warnings
+)
+add_test(NAME time_model COMMAND test_time)
+
+add_executable(test_parameter unit/test_parameter.cpp)
+target_link_libraries(test_parameter PRIVATE
+    phametron::model
+    phametron_warnings
+)
+add_test(NAME parameter_registry COMMAND test_parameter)
+
+add_executable(test_spindown unit/test_spindown.cpp)
+target_link_libraries(test_spindown PRIVATE
+    phametron::model
+    phametron_warnings
+)
+add_test(NAME spindown_phase COMMAND test_spindown)
+
+add_executable(test_parfile unit/test_parfile.cpp)
+target_compile_definitions(test_parfile PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+target_link_libraries(test_parfile PRIVATE
+    phametron::io
+    phametron_warnings
+)
+add_test(NAME parfile COMMAND test_parfile)
+
+add_executable(test_timfile unit/test_timfile.cpp)
+target_compile_definitions(test_timfile PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+target_link_libraries(test_timfile PRIVATE
+    phametron::io
+    phametron_warnings
+)
+add_test(NAME timfile COMMAND test_timfile)
+
+add_executable(test_pipeline unit/test_pipeline.cpp)
+target_compile_definitions(test_pipeline PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+target_link_libraries(test_pipeline PRIVATE
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME pipeline_residuals COMMAND test_pipeline)

@@ -1,0 +1,98 @@
+// Pipeline tests: TZR reference makes residual(TZRMJD) zero; MEAN makes the
+// first non-deleted TOA residual ~zero; trace log populated on demand.
+// Analytic spin-only expectations for the '@'-TOA fixture.
+
+#include "check.hpp"
+
+#include "phametron/core/error.hpp"
+#include "phametron/io/parfile.hpp"
+#include "phametron/io/timfile.hpp"
+#include "phametron/model/phase_reference.hpp"
+#include "phametron/pipeline/pipeline.hpp"
+
+#include <cmath>
+#include <vector>
+
+int main() {
+    using namespace phametron;
+
+    testkit::section("TZR reference: residual at TZRMJD is zero");
+
+    const TimingModel model = read_par_file(std::string(PHAMETRON_TEST_DATA) + "/simple.par");
+    const TimFile     tim   = read_tim_file(std::string(PHAMETRON_TEST_DATA) + "/simple.tim");
+    const std::vector<ToaCache> caches = compute_residuals(model, tim.toas);
+
+    // TZRMJD = 55264.5: TOA 0 (55264.371...) is *before* it -> negative residual.
+    // Analytic check for TOA 0:
+    //   dt0 = (55264.371234567891 - 55264.0) * 86400
+    //   phase_ref = F0*(55264.5-55264)*86400 + F1/2*... (same dt formula)
+    //   residual_cycles = fold(phase(dt0) - phase_ref); residual = /F0
+    const long_double f0 = 205.93089372975930L;
+    const long_double f1 = -4.8737e-16L;
+    auto spin_phase = [f0, f1](long_double bat_days) {
+        const long_double dt = (bat_days - 55264.0L) * 86400.0L;
+        return f0 * dt + f1 * dt * dt / 2.0L;
+    };
+    const long_double dt_ref = (55264.5L - 55264.0L) * 86400.0L;
+    const long_double expected_cycles =
+        fold_phase_cycles(spin_phase(55264.371234567891L) - spin_phase(55264.5L));
+    CHECK(std::fabs(caches[0].residual_cycles - expected_cycles) < 1e-15L);
+    CHECK(std::fabs(caches[0].residual.value - expected_cycles / f0) < 1e-30L);
+
+    // TZR-ness, net effect: a TOA exactly at TZRMJD gets residual 0.
+    std::vector<ToaInput> at_tzr;
+    ToaInput exact;
+    exact.site_arrival_time        = Mjd(55264.5L);
+    exact.observing_frequency_mhz  = 1400.0;
+    exact.toa_uncertainty_us       = 1.0;
+    exact.observatory_id           = "@";
+    at_tzr.push_back(exact);
+    const std::vector<ToaCache> tzr_caches = compute_residuals(model, at_tzr);
+    CHECK(std::fabs(tzr_caches[0].residual.value) < 1e-27L);
+
+    testkit::section("deleted TOAs still compute, flagged");
+
+    CHECK(tim.toas[2].is_deleted);
+    // Deleted TOAs get caches too (residuals computable for reporting).
+    CHECK(!caches.empty());
+
+    testkit::section("MEAN policy: first TOA residual ~0");
+
+    TimingModel mean_model = read_par_file(std::string(PHAMETRON_TEST_DATA) + "/simple.par");
+    mean_model.config().reference_policy = ReferencePolicy::Mean;
+    const std::vector<ToaCache> mean_caches =
+        compute_residuals(mean_model, tim.toas);
+    CHECK(std::fabs(mean_caches[0].residual.value) < 1e-27L);
+
+    testkit::section("trace log on demand");
+
+    const std::vector<ToaCache> traced = compute_residuals(model, tim.toas, 0);
+    CHECK(traced[0].trace.size() >= 3);  // three M1 stages
+    CHECK(traced[0].trace[0].stage == "barycentric_time");
+    CHECK(traced[0].trace[2].stage == "residual_formation");
+    // Untraced TOAs carry no trace.
+    CHECK(traced[1].trace.empty());
+
+    const std::string report = format_trace(0, tim.toas[0], traced[0]);
+    CHECK(report.find("TOA #0") != std::string::npos);
+    CHECK(report.find("residual") != std::string::npos);
+
+    testkit::section("real-site TOAs are an explicit M2 error");
+
+    std::vector<ToaInput> site_toa;
+    ToaInput pks;
+    pks.site_arrival_time       = Mjd(55264.5L);
+    pks.observing_frequency_mhz = 1400.0;
+    pks.observatory_id          = "PKS";
+    site_toa.push_back(pks);
+    bool threw = false;
+    try {
+        compute_residuals(model, site_toa);
+    } catch (const Error& error) {
+        threw = error.code() == ErrorCode::NotImplemented &&
+                std::string(error.what()).find("M2") != std::string::npos;
+    }
+    CHECK(threw);
+
+    return testkit::report("pipeline_residuals");
+}
