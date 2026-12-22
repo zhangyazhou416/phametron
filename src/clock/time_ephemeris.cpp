@@ -39,6 +39,7 @@ struct TimeEphemeris::Impl {
     double pc[20] = {1.0, 0.0};
     double vc[20] = {0.0, 1.0};
     double twot = 0;
+    double t0 = 0;    ///< normalized time within the current record
 };
 
 namespace {
@@ -55,9 +56,16 @@ void swap_ints(int* words, int n) {
 }
 
 void swap_doubles(double* values, int n) {
+    // Full 8-byte reversal per word — TEMPO2 IFTswap8: 0<->7, 1<->6, 2<->5,
+    // 3<->4. (Swapping two 4-byte halves separately is NOT the same thing.)
+    char* bytes = reinterpret_cast<char*>(values);
     for (int i = 0; i < n; ++i) {
-        swap4(reinterpret_cast<char*>(values + i));
-        swap4(reinterpret_cast<char*>(values + i) + 4);
+        char* w = bytes + 8 * i;
+        for (int k = 0; k < 4; ++k) {
+            char tmp = w[k];
+            w[k]     = w[7 - k];
+            w[7 - k] = tmp;
+        }
     }
 }
 
@@ -179,6 +187,14 @@ std::unique_ptr<TimeEphemeris> TimeEphemeris::open(const std::string& path) {
     }
 
     impl->reclen = 4 * 2 * (impl->ipt[1][0] - 1 + 3 * impl->ipt[1][1] * impl->ipt[1][2]);
+    PHAMETRON_LOG_DEBUG("clock",
+                        "time ephemeris '{}': startJD={} endJD={} stepJD={} swap={} "
+                        "ipt=[{},{},{}|{},{},{}] reclen={}",
+                        path, impl->start_jd, impl->end_jd, impl->step_jd,
+                        impl->swap_endian,
+                        impl->ipt[0][0], impl->ipt[0][1], impl->ipt[0][2],
+                        impl->ipt[1][0], impl->ipt[1][1], impl->ipt[1][2],
+                        impl->reclen);
 
     // Constants live in record 2: [ephver, L_C, ...].
     if (std::fseek(impl->f, impl->reclen, SEEK_SET) != 0) {
@@ -213,37 +229,34 @@ TimeEphemeris::~TimeEphemeris() {
     }
 }
 
-double TimeEphemeris::delta_t_seconds(double jd_whole, double jd_fraction) const {
-    Impl& ifte = *impl_;
+namespace {
 
-    // TEMPO2 IFTE_get_Vals date recombination: fold the two-part JD into
-    // (whole, fraction) exactly as the original does.
-    double whole0 = std::floor(jd_whole - 0.5);
-    double frac0  = jd_whole - 0.5 - whole0;
-    double whole1 = std::floor(jd_fraction);
-    double frac1  = jd_fraction - whole1;
+/// TEMPO2 IFTE_get_Vals date recombination: fold the two-part JD into
+/// (whole, fraction) exactly as the original does; stores the record time
+/// into ifte.t0.
+void fold_jd_pair(TimeEphemeris::Impl& ifte, const double jd_pair[2]) {
+    double whole0 = std::floor(jd_pair[0] - 0.5);
+    double frac0  = jd_pair[0] - 0.5 - whole0;
+    double whole1 = std::floor(jd_pair[1]);
+    double frac1  = jd_pair[1] - whole1;
     whole0 += whole1 + 0.5;
     frac0 += frac1;
     whole1 = std::floor(frac0);
-    frac1 = frac0 - whole1;
+    frac1  = frac0 - whole1;
     whole0 += whole1;
 
-    const double jd = whole0;
-    const double jd_frac = frac1;
-
-    if (jd < ifte.start_jd) {
+    if (whole0 < ifte.start_jd) {
         PHAMETRON_THROW(EphemerisError,
                         "requested JD {} is less than time ephemeris start {}",
-                        jd, ifte.start_jd);
+                        whole0, ifte.start_jd);
     }
 
     // Record number and normalized time inside the interval.
-    int irec = static_cast<int>(std::floor((jd - ifte.start_jd) / ifte.step_jd)) + 2;
-    if (jd == ifte.end_jd) {
+    int irec = static_cast<int>(std::floor((whole0 - ifte.start_jd) / ifte.step_jd)) + 2;
+    if (whole0 == ifte.end_jd) {
         --irec;
     }
-    const double t0 = (jd - (ifte.start_jd + ifte.step_jd * (irec - 2)) + jd_frac) / ifte.step_jd;
-    const double t[2] = {t0, ifte.step_jd};
+    ifte.t0 = (whole0 - (ifte.start_jd + ifte.step_jd * (irec - 2)) + frac1) / ifte.step_jd;
 
     const int ncoeff = ifte.reclen / 8;
     if (irec != ifte.irec) {
@@ -260,13 +273,54 @@ double TimeEphemeris::delta_t_seconds(double jd_whole, double jd_fraction) const
         }
         ifte.irec = irec;
     }
+}
 
-    // Block 1 = DeltaT (position-like, ncm=2? no — TEMPO2 kind==1: ncf=ipt[0][1],
-    // ncm=1... see original: IFTEinterp(..., ipt[0][1], 1, ipt[0][2], 2, res)).
+/// Block-1 interpolation (DeltaT and its time derivative) — TEMPO2 kind=1:
+/// ncf=ipt[0][1], ncm=1, na=ipt[0][2], ifl=2 (velocity included).
+std::pair<double, double> delta_t_with_dot_impl(TimeEphemeris::Impl& ifte,
+                                                double jd_whole, double jd_fraction) {
+    const double jd_pair[2] = {jd_whole, jd_fraction};
+    fold_jd_pair(ifte, jd_pair);
+
+    const double t[2] = {ifte.t0, ifte.step_jd};
     double res[2] = {0, 0};
     ifte_interpolate(ifte, ifte.buf + ifte.ipt[0][0] - 1, t,
                      ifte.ipt[0][1], 1, ifte.ipt[0][2], 2, res);
-    return res[0];
+    if (std::getenv("PHAMETRON_IFTE_DEBUG")) {
+        std::fprintf(stderr, "IFTE DEBUG: t0=%.17g pc1=%.17g res=%.17g\n",
+                     ifte.t0, ifte.pc[1], res[0]);
+    }
+    return {res[0], res[1]};
+}
+
+} // namespace
+
+double TimeEphemeris::delta_t_seconds(double jd_whole, double jd_fraction) const {
+    return delta_t_with_dot_impl(*impl_, jd_whole, jd_fraction).first;
+}
+
+double TimeEphemeris::delta_t_dot_seconds_per_day(double jd_whole, double jd_fraction) const {
+    return delta_t_with_dot_impl(*impl_, jd_whole, jd_fraction).second;
+}
+
+TimeEphemeris::EarthVelocity TimeEphemeris::earth_velocity_dot(double jd_whole,
+                                                               double jd_fraction) const {
+    Impl& ifte = *impl_;
+    // TEMPO2 IFTE_get_Vals kind=2: second coefficient block, ncm=3, ifl=2 —
+    // returns vE (res[0..2]) and vEDot (res[3..5]).
+    const double jd_pair[2] = {jd_whole, jd_fraction};
+    fold_jd_pair(ifte, jd_pair);
+
+    const double t[2] = {ifte.t0, ifte.step_jd};
+    double res[6] = {0, 0, 0, 0, 0, 0};
+    ifte_interpolate(ifte, ifte.buf + ifte.ipt[1][0] - 1, t,
+                     ifte.ipt[1][1], 3, ifte.ipt[1][2], 2, res);
+    EarthVelocity out;
+    for (int k = 0; k < 3; ++k) {
+        out.v[k]     = res[k];
+        out.v_dot[k] = res[k + 3];
+    }
+    return out;
 }
 
 } // namespace phametron

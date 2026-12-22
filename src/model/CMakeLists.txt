@@ -4,6 +4,7 @@ set(PHAMETRON_MODEL_SOURCES
     parameter.cpp
     phase_reference.cpp
     spindown.cpp
+    solar_system.cpp
     timing_model.cpp
 )
 add_library(phametron_model ${PHAMETRON_MODEL_SOURCES})

@@ -52,6 +52,10 @@ struct PulsarParConfig {
     std::string t2c;              ///< T2C    (IAU2000B | TEMPO)
     std::string refphs_text;      ///< REFPHS as written ("" = default)
     ReferencePolicy reference_policy = ReferencePolicy::Mean;
+    double      ne_sw = 4.0;      ///< solar wind density at 1 AU (TEMPO2 NE_SW_DEFAULT)
+    bool        dilate_freq = true;   ///< TEMPO2 DILATEFREQ default
+    bool        planet_shapiro = true; ///< TEMPO2 PLANET_SHAPIRO default
+    bool        troposphere = true;   ///< TEMPO2 correctTroposphere default (delay wired M2b)
 };
 
 class TimingModel {

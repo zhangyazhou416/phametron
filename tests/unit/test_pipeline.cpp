@@ -68,8 +68,9 @@ int main() {
     testkit::section("trace log on demand");
 
     const std::vector<ToaCache> traced = compute_residuals(model, tim.toas, nullptr, 0);
-    CHECK(traced[0].trace.size() >= 2);  // barycentric_time + spin + residuals
-    CHECK(traced[0].trace[0].stage == "barycentric_time");
+    CHECK(traced[0].trace.size() >= 4);  // clock, barycentric, spin, residuals
+    CHECK(traced[0].trace[0].stage == "clock_corrections");
+    CHECK(traced[0].trace[1].stage == "barycentric_time");
     // Untraced TOAs carry no trace.
     CHECK(traced[1].trace.empty());
 

@@ -12,7 +12,8 @@
 #include "phametron/model/astrometry.hpp"
 #include "phametron/observatory/observatory.hpp"
 #include "phametron/model/phase_reference.hpp"
-#include "phametron/model/spindown.hpp"
+#include "phametron/model/solar_system.hpp"
+#include "phametron/model/spindown.hpp" 
 
 #include <chrono>
 #include <cstdio>
@@ -130,10 +131,24 @@ void stage_solar_system(const TimingModel&    model,
         // tt2tdb (tt2tdb.C port; zero for '@' but this branch is real-site only).
         const double zero_position[3] = {0, 0, 0}; // 'coe': observatory_earth = 0
         const MJD mjd_tt = input.site_arrival_time + Seconds(clock_corr);
-        const TtTdbInput tt_input{mjd_tt, earth_first.state + 3, zero_position};
+        const TimeEphemeris::EarthVelocity te_vel =
+            time_ephemeris.earth_velocity_dot(
+                2400000.0 + static_cast<int>(mjd_tt.days),
+                0.5 + static_cast<double>(mjd_tt.days - static_cast<int>(mjd_tt.days)));
+        const double delta_t_dot = time_ephemeris.delta_t_dot_seconds_per_day(
+            2400000.0 + static_cast<int>(mjd_tt.days),
+            0.5 + static_cast<double>(mjd_tt.days - static_cast<int>(mjd_tt.days)));
+        const TtTdbInput tt_input{mjd_tt,
+                                  earth_first.state + 3,
+                                  zero_position,
+                                  zero_position,
+                                  te_vel.v_dot,
+                                  model.config().dilate_freq,
+                                  delta_t_dot};
         const TtTdbResult tt = compute_tt_tdb(tt_input, time_ephemeris);
         cache.teph_correction_seconds  = tt.teph_correction_seconds;
         cache.tt_tb_correction_seconds = tt.tb_correction_seconds;
+        cache.einstein_rate            = tt.einstein_rate;
 
         // Ephemeris second pass: with the settled Teph (readEphemeris re-run).
         const double jd_final = static_cast<double>(
@@ -150,13 +165,35 @@ void stage_solar_system(const TimingModel&    model,
         }
         cache.ephemeris_ready = true;
 
+        // Planet states w.r.t. Earth (for planet Shapiro; TEMPO2 readEphemeris
+        // fetches these when PLANET_SHAPIRO is on — its default).
+        const int planet_codes[5] = {2, 5, 6, 7, 8}; // Venus, Jupiter, Saturn, Uranus, Neptune
+        double planet_states[5][6];
+        const double* planet_ptrs[5];
+        for (int p = 0; p < 5; ++p) {
+            for (int k = 0; k < 6; ++k) {
+                planet_states[p][k] = ephemeris
+                    .state(static_cast<EphemerisBody>(planet_codes[p]),
+                           EphemerisBody::Earth, jd_final).state[k];
+            }
+            planet_ptrs[p] = planet_states[p];
+        }
+
         // Roemer + Sun-Shapiro iteration (calculate_bclt.C port). The tt
         // correction inside the iteration is getCorrectionTT + correctionTT_TB.
-        EphemerisState earth_state;  // positions filled; velocities unused by bclt
-        EphemerisState sun_state;
+        EphemerisState earth_state;  // full state: positions + velocities
+        EphemerisState sun_state;    // (velocities feed the solar-wind voverc)
         for (int k = 0; k < 3; ++k) {
             earth_state.state[k] = cache.earth_ssb[k];
             sun_state.state[k]   = cache.sun_ssb[k];
+        }
+        for (int k = 0; k < 3; ++k) {
+            earth_state.state[k + 3] = ephemeris
+                .state(EphemerisBody::Earth, EphemerisBody::SolarSystemBarycentre, jd_final)
+                .state[k + 3];
+            sun_state.state[k + 3] = ephemeris
+                .state(EphemerisBody::Sun, EphemerisBody::SolarSystemBarycentre, jd_final)
+                .state[k + 3];
         }
         const AstrometricDelays delays = compute_astrometric_delays(
             sky_state, earth_state, sun_state, parallax_mas,
@@ -168,18 +205,47 @@ void stage_solar_system(const TimingModel&    model,
             cache.psr_position[k] = delays.psr_position[k];
         }
 
+        // Planet Shapiro (shapiro_delay.C planet loop; PLANET_SHAPIRO Y default).
+        const double zero_velocity[3] = {0, 0, 0};
+        cache.shapiro_planets_seconds =
+            model.config().planet_shapiro
+                ? compute_planet_shapiro_delay(cache.psr_position, planet_ptrs,
+                                               zero_position)
+                : 0.0;
+
+        // Solar wind (dm_delays.C tdis2, spherical model with NE_SW default 4).
+        const SolarWindInput sw_input{
+            cache.psr_position,
+            cache.sun_ssb,
+            cache.earth_ssb,
+            earth_state.state + 3,   // earth velocity (second pass)
+            zero_position,
+            zero_velocity,
+            input.observing_frequency_mhz * 1.0e6,
+            model.config().dilate_freq,
+            cache.einstein_rate,
+            model.config().ne_sw};
+        const SolarWindResult sw = compute_solar_wind_delay(sw_input);
+        cache.tdis2_seconds = sw.delay_seconds;
+
         // formBats.C assembly, exact expression order:
         //   bat = sat + getCorrectionTT/SECDAY
         //       + (correctionTT_TB - trop + roemer - shapiro - tdis1 - tdis2)/SECDAY
+        // The corrections are SECONDS; MJD + Seconds performs the /86400
+        // days conversion internally — do NOT pre-divide (that bug cost a
+        // whole afternoon: bat was off by the full Roemer, -405 s).
         // troposphericDelay = 0 (correctTroposphere off); tdis1/tdis2 = 0 (no DM yet).
         const long_double tt_total = static_cast<long_double>(clock_corr);
+        const long_double shapiro_delay =
+            static_cast<long_double>(cache.shapiro_sun_seconds) +
+            static_cast<long_double>(cache.shapiro_planets_seconds);
         const long_double delay_sum =
             cache.tt_tb_correction_seconds - 0.0L +
             static_cast<long_double>(cache.roemer_seconds) -
-            static_cast<long_double>(cache.shapiro_sun_seconds) - 0.0L - 0.0L;
+            shapiro_delay - 0.0L -
+            static_cast<long_double>(cache.tdis2_seconds);
         cache.barycentric_arrival_time =
-            input.site_arrival_time + Seconds(tt_total / 86400.0L) +
-            Seconds(delay_sum / 86400.0L);
+            input.site_arrival_time + Seconds(tt_total) + Seconds(delay_sum);
         cache.barycentric_time_ready = true;
 
         if (static_cast<long long>(i) == traced_index) {
@@ -192,11 +258,22 @@ void stage_solar_system(const TimingModel&    model,
                           cache.teph_correction_seconds);
             std::snprintf(ttb, sizeof(ttb), "%.15Lg s",
                           cache.tt_tb_correction_seconds);
+            char planets[64], tdis2[64];
+            std::snprintf(planets, sizeof(planets), "%.15Lg s",
+                          static_cast<long double>(cache.shapiro_planets_seconds));
+            std::snprintf(tdis2, sizeof(tdis2), "%.15Lg s",
+                          static_cast<long double>(cache.tdis2_seconds));
+            char erate[64];
+            std::snprintf(erate, sizeof(erate), "%.15Lg",
+                          static_cast<long double>(cache.einstein_rate));
             trace_add(cache, "tt_tdb", "TT-Teph = " + std::string(teph) +
-                                            ",  TT-TDB = " + ttb);
+                                            ",  TT-TDB = " + ttb +
+                                            ",  einsteinRate = " + erate);
             trace_add(cache, "barycentric_time",
                       "roemer = " + std::string(roemer) +
-                      ",  shapiro_sun = " + std::string(shapiro));
+                      ",  shapiro_sun = " + std::string(shapiro) +
+                      ",  shapiro_planets = " + std::string(planets) +
+                      ",  solar_wind = " + std::string(tdis2));
             std::snprintf(bat, sizeof(bat), "%.17Lg",
                           cache.barycentric_arrival_time.days);
             trace_add(cache, "barycentric_time",
@@ -289,8 +366,20 @@ void stage_residual_formation(const TimingModel&            model,
             tzr_input.site_arrival_time       = MJD(tzrmjd->value);
             tzr_input.observatory_id          = tzr_site;
             ToaCache tzr_cache;
+            // The TZR synthetic observation runs the SAME stages as a real
+            // one — clock corrections first (TEMPO2's TZR obs participates
+            // in clock_corrections exactly like a real TOA).
+            const Observatory& tzr_obs = lookup_observatory(tzr_site);
+            const std::string target_clock =
+                model.config().clk.empty() ? std::string(kDefaultClockTarget)
+                                           : model.config().clk;
+            const ClockCorrectionResult tzr_corr = compute_clock_corrections(
+                tzr_obs.clock_name, target_clock, tzr_input.site_arrival_time);
+            tzr_cache.clock_correction_seconds = tzr_corr.total_seconds;
+
             std::vector<ToaInput> tzr_toas(1, tzr_input);
             std::vector<ToaCache> tzr_caches(1);
+            tzr_caches[0].clock_correction_seconds = tzr_corr.total_seconds;
             stage_solar_system(model, *ephemeris, *te, sky_state, parallax_mas,
                                tzr_toas, tzr_caches, -1);
             tzr_phase = model.phase_at_bat(tzr_caches[0].barycentric_arrival_time);

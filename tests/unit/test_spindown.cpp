@@ -28,9 +28,9 @@ long_double numeric_derivative(const std::vector<long_double>& f,
     f_plus[static_cast<std::size_t>(k)]  = f[k] + h;
     f_minus[static_cast<std::size_t>(k)] = f[k] - h;
     const long_double phase_plus =
-        phametron::spin_phase_cycles(f_plus, set_flags, dt);
+        phametron::spin_phase_cycles_naive(f_plus, set_flags, dt);
     const long_double phase_minus =
-        phametron::spin_phase_cycles(f_minus, set_flags, dt);
+        phametron::spin_phase_cycles_naive(f_minus, set_flags, dt);
     return (phase_plus - phase_minus) / (2.0L * h);
 }
 
@@ -44,17 +44,17 @@ int main() {
     // F0 Hz for one day: F0 * 86400 cycles.
     const std::vector<long_double> f0_only = {205.93089372975930L};
     const Seconds one_day(86400.0L);
-    CHECK(spin_phase_cycles(f0_only, {}, one_day) == 205.93089372975930L * 86400.0L);
+    CHECK(spin_phase_cycles_naive(f0_only, {}, one_day) == 205.93089372975930L * 86400.0L);
 
     // Negative intervals: phase decreases.
-    CHECK(spin_phase_cycles(f0_only, {}, Seconds(-one_day.value)) ==
+    CHECK(spin_phase_cycles_naive(f0_only, {}, Seconds(-one_day.value)) ==
           -205.93089372975930L * 86400.0L);
 
     testkit::section("F0+F1: quadratic term has the 1/2");
 
     const std::vector<long_double> f01 = {100.0L, -4.8737e-16L};
     const long_double expected = 100.0L * 86400.0L + (-4.8737e-16L) * 86400.0L * 86400.0L / 2.0L;
-    CHECK(spin_phase_cycles(f01, {}, one_day) == expected);
+    CHECK(spin_phase_cycles_naive(f01, {}, one_day) == expected);
 
     testkit::section("F2 coefficient is 1/6 (TEMPO2 convention)");
 
@@ -63,12 +63,12 @@ int main() {
     const long_double dt10 = ten_days.value;
     const long_double expected_f2 =
         100.0L * dt10 + 3.7e-24L * dt10 * dt10 * dt10 / 6.0L;
-    CHECK(spin_phase_cycles(f012, {}, ten_days) == expected_f2);
+    CHECK(spin_phase_cycles_naive(f012, {}, ten_days) == expected_f2);
 
     testkit::section("unset terms contribute nothing");
 
     const std::vector<bool> only_f0 = {true, false, false};
-    CHECK(spin_phase_cycles(f012, only_f0, ten_days) == 100.0L * dt10);
+    CHECK(spin_phase_cycles_naive(f012, only_f0, ten_days) == 100.0L * dt10);
 
     testkit::section("analytic derivative vs central differences");
 

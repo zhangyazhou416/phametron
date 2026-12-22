@@ -28,6 +28,20 @@ public:
     /// TEMPO2's IF_deltaT multiplies this by 86400.
     double delta_t_seconds(double jd_whole, double jd_fraction) const;
 
+    /// Time derivative of the TT-TDB term (seconds/day) — TEMPO2
+    /// IFTE_DeltaTDot, used by the dilate-frequency einsteinRate path.
+    double delta_t_dot_seconds_per_day(double jd_whole, double jd_fraction) const;
+
+    /// Geocentric earth velocity and its derivative from the time ephemeris'
+    /// second coefficient block (TEMPO2 IFTE_get_vE_vEDot). Velocity in
+    /// units of light speed? — TEMPO2 uses earthVelDot scaled by 1/86400
+    /// downstream; returned here exactly as IFTE_get_Vals provides them.
+    struct EarthVelocity {
+        double v[3];
+        double v_dot[3];
+    };
+    EarthVelocity earth_velocity_dot(double jd_whole, double jd_fraction) const;
+
     /// (Implementation detail; public so the .cpp free functions can use it.)
     struct Impl;
     Impl* impl_ = nullptr;

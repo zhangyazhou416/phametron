@@ -51,12 +51,15 @@ struct ToaCache {
     // --- tt_tdb stage -----------------------------------------------------------
     long_double teph_correction_seconds = 0; ///< TEMPO2 correctionTT_Teph
     long_double tt_tb_correction_seconds = 0; ///< TEMPO2 correctionTT_TB
+    double      einstein_rate = 0;       ///< dTB/dTT (dilate-frequency path)
 
     // --- barycentric_time stage ----------------------------------------------
     MJD  barycentric_arrival_time{};   ///< BAT (TEMPO2's `bat`; TDB-ish scale)
     bool barycentric_time_ready = false;
     double roemer_seconds = 0;         ///< TEMPO2 obsn.roemer
     double shapiro_sun_seconds = 0;    ///< TEMPO2 obsn.shapiroDelaySun
+    double shapiro_planets_seconds = 0;///< TEMPO2 planetShapiro * sum(planet terms)
+    double tdis2_seconds = 0;          ///< solar wind delay (TEMPO2 obsn.tdis2)
     double psr_position[3] = {0, 0, 0};///< PM-propagated unit vector (obsn.psrPos)
 
     // --- spin_phase stage ----------------------------------------------------

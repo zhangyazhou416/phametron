@@ -202,6 +202,55 @@ void register_core_descriptors(ParameterRegistry& registry) {
         d.apply       = &apply_t2c;
         registry.add(std::move(d));
     }
+    {
+        ParameterDescriptor d;
+        d.name        = "PLANET_SHAPIRO";
+        d.kind        = ParamKind::Config;
+        d.description = "Include Shapiro delays from planets (Y/N, TEMPO2 default Y)";
+        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().planet_shapiro =
+                line.value_text[0] == '1' || line.value_text[0] == 'y' ||
+                line.value_text[0] == 'Y';
+        };
+        registry.add(std::move(d));
+    }
+    {
+        ParameterDescriptor d;
+        d.name        = "DILATEFREQ";
+        d.kind        = ParamKind::Config;
+        d.description = "Apply Einstein-rate frequency dilation (Y/N, TEMPO2 default Y)";
+        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().dilate_freq =
+                line.value_text[0] == '1' || line.value_text[0] == 'y' ||
+                line.value_text[0] == 'Y';
+        };
+        registry.add(std::move(d));
+    }
+    {
+        ParameterDescriptor d;
+        d.name        = "CORRECT_TROPOSPHERE";
+        d.kind        = ParamKind::Config;
+        d.description = "Tropospheric delay correction (Y/N; wired with real sites, M2b)";
+        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+            // Stored for M2b; the delay itself is not computed yet.
+            model.config().troposphere =
+                line.value_text[0] == '1' || line.value_text[0] == 'y' ||
+                line.value_text[0] == 'Y';
+        };
+        registry.add(std::move(d));
+    }
+    {
+        ParameterDescriptor d;
+        d.name        = "NE_SW";
+        d.kind        = ParamKind::Config;
+        d.units       = "cm^-3";
+        d.description = "Solar wind electron density at 1 AU (spherical model)";
+        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().ne_sw =
+                static_cast<double>(parse_number_strict(line.value_text, "NE_SW value"));
+        };
+        registry.add(std::move(d));
+    }
     // DM: parsed and stored from M1 (dispersion physics lands with the DM
     // work; the value is available to components from here on).
     {

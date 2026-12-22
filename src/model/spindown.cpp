@@ -10,9 +10,9 @@
 
 namespace phametron {
 
-long_double spin_phase_cycles(const std::vector<long_double>& frequencies,
-                              const std::vector<bool>&        set_flags,
-                              Seconds                         delta_t) {
+long_double spin_phase_cycles_naive(const std::vector<long_double>& frequencies,
+                                    const std::vector<bool>&        set_flags,
+                                    Seconds                         delta_t) {
     const std::size_t term_count = frequencies.size();
     long_double       phase      = 0;
     long_double       dt_power   = delta_t.value; // dt^(k+1) at iteration k
@@ -48,6 +48,46 @@ long_double spin_phase_derivative_cycles_per_hz(const std::vector<long_double>& 
     return derivative;
 }
 
+long_double spin_phase_cycles(const std::vector<long_double>& frequencies,
+                                     const std::vector<bool>&        set_flags,
+                                     MJD                             bbat,
+                                     MJD                             pepoch,
+                                     long_double                     torb_days) {
+    // TEMPO2 formResiduals.C lines ~520-545, replicated line-for-line.
+    const long_double f0 = frequencies.empty() ? 0.0L : frequencies[0];
+
+    const long_double delta_t =
+        (bbat.days - pepoch.days) * 86400.0L + torb_days * 86400.0L;
+    const long_double fct =
+        bbat.days - static_cast<long double>(static_cast<long long>(bbat.days)) -
+        (pepoch.days - static_cast<long double>(static_cast<long long>(pepoch.days)));
+    const long_double ftpd = fct + torb_days;
+
+    const int nf0  = static_cast<int>(f0);
+    const int ntpd = static_cast<int>(bbat.days) - static_cast<int>(pepoch.days);
+    const long_double ff0 = f0 - static_cast<long double>(nf0);
+
+    // F0 term: precision-split integer/fractional product.
+    long_double phase =
+        (static_cast<long_double>(nf0) * ftpd + static_cast<long_double>(ntpd) * ff0 +
+         ftpd * ff0) * 86400.0L;
+
+    // Higher derivatives: F_k * dt^(k+1) / (k+1)! for set terms (k >= 1).
+    // dt_power holds dt^(k+1): dt^2 at k=1, dt^3 at k=2, ...
+    long_double dt_power = delta_t * delta_t;
+    long_double factorial = 1;        // (k+1)!
+    for (std::size_t k = 1; k < frequencies.size() && k < kMaxFrequencyDerivatives; ++k) {
+        factorial *= static_cast<long double>(k + 1);
+        const bool term_is_set =
+            set_flags.empty() ? true : (k < set_flags.size() && set_flags[k]);
+        if (term_is_set) {
+            phase += frequencies[k] * dt_power / factorial;
+        }
+        dt_power *= delta_t;
+    }
+    return phase;
+}
+
 long_double SpindownComponent::phase(const TimingContext& ctx) const {
     const ParameterValue* pepoch = ctx.model.find_parameter("PEPOCH");
     if (pepoch == nullptr || !pepoch->is_set) {
@@ -56,10 +96,10 @@ long_double SpindownComponent::phase(const TimingContext& ctx) const {
                         ctx.observation_index);
     }
 
-    const Seconds delta_t = (ctx.cache.barycentric_arrival_time - MJD(pepoch->value));
     return spin_phase_cycles(ctx.model.spin_frequencies(),
-                             ctx.model.spin_frequency_set(),
-                             delta_t);
+                                    ctx.model.spin_frequency_set(),
+                                    ctx.cache.barycentric_arrival_time,
+                                    MJD(pepoch->value));
 }
 
 } // namespace phametron

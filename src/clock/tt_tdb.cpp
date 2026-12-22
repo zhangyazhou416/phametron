@@ -31,6 +31,7 @@ TtTdbResult compute_tt_tdb(const TtTdbInput& input, const TimeEphemeris& time_ep
     // For '@'/'coe' observatory_earth is zero, so this vanishes; the earth
     // velocity is still consumed exactly as the original does.
     double obs_term = 0.0;
+    double obs_term_dot = 0.0;
     {
         const double* earth_vel = input.earth_velocity_lts_per_day;
         const double* obs_pos   = input.observatory_position_lts;
@@ -39,6 +40,26 @@ TtTdbResult compute_tt_tdb(const TtTdbInput& input, const TimeEphemeris& time_ep
                            earth_vel[2] * obs_pos[2];
         obs_term = dot / (1.0 - static_cast<double>(kIfteLc));
         obs_term /= static_cast<double>(kIfteK * kIfteK);
+
+        // dilate-frequency path (tt2tdb.C): obsTermDot uses the earth
+        // velocity DOT (from the time ephemeris, scaled 1/86400) and siteVel.
+        // NOTE: TEMPO2's SI branch divides obsTerm (not obsTermDot) by K^2 —
+        // replicated verbatim; both terms vanish for '@'/'coe' anyway.
+        if (input.dilate_freq) {
+            double earth_vel_dot[3];
+            for (int k = 0; k < 3; ++k) {
+                earth_vel_dot[k] = input.earth_velocity_dot[k] / 86400.0;
+            }
+            double obs_dot = earth_vel_dot[0] * obs_pos[0] +
+                             earth_vel_dot[1] * obs_pos[1] +
+                             earth_vel_dot[2] * obs_pos[2];
+            const double* site_vel = input.observatory_velocity_lts;
+            obs_dot += earth_vel[0] * site_vel[0] +
+                       earth_vel[1] * site_vel[1] +
+                       earth_vel[2] * site_vel[2];
+            obs_term_dot = obs_dot / (1.0 - static_cast<double>(kIfteLc));
+            obs_term /= static_cast<double>(kIfteK * kIfteK);
+        }
     }
 
     // Teph : Irwin & Fukushima (1999) Eq. 13.
@@ -51,6 +72,12 @@ TtTdbResult compute_tt_tdb(const TtTdbInput& input, const TimeEphemeris& time_ep
     out.tb_correction_seconds =
         kIfteKm1 * (mjd_tt - kIfteMjd0) * 86400.0L +
         kIfteK * (out.teph_correction_seconds - kIfteTeph0);
+
+    if (input.dilate_freq) {
+        out.einstein_rate = static_cast<double>(kIfteK) *
+            (1.0 + obs_term_dot + input.delta_t_dot_seconds_per_day /
+             (1.0 - static_cast<double>(kIfteLc)));
+    }
 
     return out;
 }

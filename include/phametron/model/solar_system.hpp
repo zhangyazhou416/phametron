@@ -1,0 +1,53 @@
+#pragma once
+
+// Solar system media effects — ports of TEMPO2 dm_delays.C (spherical solar
+// wind, the `tdis2` term) and shapiro_delay.C (planet Shapiro delays).
+//
+// The solar wind model (TEMPO2 swm==0, the default): a spherical wind with
+// density ne_sw at 1 AU,
+//
+//   spherical = 1e6 * AU_DIST^2 / c / DM_CONST_SI * acos(ctheta) / r
+//               / sqrt(1 - ctheta^2) / freqf^2
+//   tdis2     = ne_sw * spherical
+//
+// where rsa is the observatory→Sun vector, ctheta the pulsar angle off that
+// vector, and freqf the observing frequency (Hz) corrected for the
+// observatory velocity along the line of sight and the einsteinRate dilation.
+
+#include "phametron/core/long_double.hpp"
+
+namespace phametron {
+
+/// Inputs for the solar wind delay of one observation (all light seconds).
+struct SolarWindInput {
+    const double* psr_position;        ///< unit vector (PM-propagated, obsn.psrPos)
+    const double* sun_ssb;             ///< Sun w.r.t. SSB
+    const double* earth_ssb;           ///< Earth w.r.t. SSB (position only)
+    const double* earth_velocity;      ///< Earth velocity (light s/day)
+    const double* observatory_position;///< observatory_earth (zeros for '@'/'coe')
+    const double* observatory_velocity;///< siteVel (zeros for '@'/'coe')
+    double        observing_frequency_hz;
+    bool          dilate_freq;         ///< TEMPO2 DILATEFREQ (default on)
+    double        einstein_rate;       ///< 0 = no dilation (TEMPO2's sentinel)
+    double        ne_sw;               ///< electron density at 1 AU (default 4)
+};
+
+/// Spherical solar wind dispersion delay (seconds) — TEMPO2 dm_delays.C
+/// tdis2 for swm==0. Also returns the per-ne_sw conversion factor.
+struct SolarWindResult {
+    double delay_seconds;
+    double spherical_factor;           ///< delay per unit ne_sw (obsn.spherical_solar_wind)
+};
+SolarWindResult compute_solar_wind_delay(const SolarWindInput& input);
+
+/// Planet Shapiro delay sum: planetShapiro * (Venus+Jupiter+Saturn+Uranus+Neptune)
+/// — TEMPO2 shapiro_delay.C, using each planet's position w.r.t. Earth.
+/// @param psr_position   unit vector (obsn.psrPos)
+/// @param planet_earth   5 states (Venus, Jupiter, Saturn, Uranus, Neptune
+///                       in that order), positions w.r.t. Earth (light seconds)
+/// @param observatory_position observatory_earth (zeros for '@'/'coe')
+double compute_planet_shapiro_delay(const double* psr_position,
+                                    const double* const planet_earth[5],
+                                    const double* observatory_position);
+
+} // namespace phametron
