@@ -64,6 +64,10 @@ struct ToaCache {
 
     // --- binary_delay stage ----------------------------------------------------
     long_double binary_delay_seconds = 0; ///< TEMPO2 `torb`: orbit delay at bbat (s)
+    double      freq_ssb_hz = 0;   ///< TEMPO2 obsn.freqSSB (Hz for chain sites;
+                                   ///< '@' TOAs carry the MHz value verbatim —
+                                   ///  TEMPO2's own unit inconsistency, kept for
+                                   ///  parity; see DEVIATIONS)
 
     // --- spin_phase stage ----------------------------------------------------
     long_double model_phase_cycles = 0;   ///< model phase at BAT, cycles since PEPOCH

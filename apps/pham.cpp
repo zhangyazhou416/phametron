@@ -7,11 +7,14 @@
 #include "phametron/core/error.hpp"
 #include "phametron/core/log.hpp"
 #include "phametron/ephemeris/ephemeris.hpp"
+#include "phametron/fit/fitter.hpp"
 #include "phametron/io/parfile.hpp"
 #include "phametron/io/timfile.hpp"
 #include "phametron/pipeline/pipeline.hpp"
 
 #include <memory>
+
+#include <cmath>
 
 #include <CLI/CLI.hpp>
 
@@ -44,7 +47,9 @@ int main(int argc, char** argv) {
     std::string tim_path;
     std::string log_level_spec;
     std::string resid_path;
+    std::string outpar_path;
     long long   trace_index = -1;
+    bool        nofit = false;
     bool        want_version = false;
 
     CLI::App app{"pham — pulsar timing engine (Phametron)"};
@@ -62,6 +67,8 @@ int main(int argc, char** argv) {
     app.add_option("--log-level", log_level_spec,
                    "log level spec: 'debug' or 'module:level,...' (e.g. 'io.parfile:debug')");
     app.add_option("--resid", resid_path, "write residuals to this file");
+    app.add_option("-o,--outpar", outpar_path, "write post-fit par file (TEMPO2 -outpar)");
+    app.add_flag("-n,--nofit", nofit, "disable fitting (TEMPO2 -nofit)");
     app.add_flag("-v,--version", want_version, "print version");
     if (argc < 2) {
         // No arguments: TEMPO2-style help (tempo2 with no args prints help).
@@ -93,7 +100,7 @@ int main(int argc, char** argv) {
     }
 
     try {
-        const phametron::TimingModel model = phametron::read_par_file(par_path);
+        phametron::TimingModel model = phametron::read_par_file(par_path);
         const phametron::TimFile     tim   = phametron::read_tim_file(tim_path);
 
         // Solar system ephemeris: EPHEM par keyword -> $TEMPO2 path; optional
@@ -108,8 +115,38 @@ int main(int argc, char** argv) {
                               "still work without it", error.what());
         }
 
-        const std::vector<phametron::ToaCache> caches =
+        // Prefit residuals (the design matrix consumes these).
+        std::vector<phametron::ToaCache> caches =
             phametron::compute_residuals(model, tim.toas, ephemeris.get(), trace_index);
+
+        // TEMPO2 semantics: fit whenever any parameter has fitFlag=1 (the DC
+        // offset is always part of the fit), unless -nofit. One linearised
+        // solve per iteration; nits defaults to 1.
+        const bool do_fit = !nofit && phametron::has_fitted_parameters(model);
+        if (do_fit) {
+            const phametron::DesignMatrix design =
+                phametron::build_design_matrix(model, tim.toas, caches);
+            const phametron::FitSolution solution =
+                phametron::solve_least_squares_qr(design, /*rescale_by_chisq=*/true);
+            phametron::apply_parameter_updates(model, design, solution);
+
+            // Post-fit residuals with the updated parameters (TEMPO2
+            // iteration==1 re-runs formBatsAll+formResiduals).
+            caches = phametron::compute_residuals(model, tim.toas, ephemeris.get(),
+                                                  trace_index);
+            PHAMETRON_LOG_INFO("cli",
+                               "fit: {} parameters, chisq = {:.6g}, rms postfit = {:.3f} us",
+                               solution.nparams, solution.chi_squared,
+                               [&]() {
+                                   double s2 = 0; std::size_t n = 0;
+                                   for (std::size_t i = 0; i < tim.toas.size(); ++i) {
+                                       if (tim.toas[i].is_deleted) continue;
+                                       const double r = caches[i].residual.value * 1e6;
+                                       s2 += r * r; ++n;
+                                   }
+                                   return n > 0 ? std::sqrt(s2 / n) : 0.0;
+                               }());
+        }
 
         if (trace_index >= 0) {
             const std::size_t index = static_cast<std::size_t>(trace_index);
@@ -159,6 +196,12 @@ int main(int argc, char** argv) {
             }
             std::fclose(out);
             PHAMETRON_LOG_INFO("cli", "wrote residuals to {}", resid_path);
+        }
+
+        if (!outpar_path.empty()) {
+            // TEMPO2 -outpar: post-fit par file with the updated values and
+            // errors (fit flags preserved).
+            phametron::write_par_file(model, outpar_path);
         }
     } catch (const phametron::Error& error) {
         // PHAMETRON_THROW already logged the message once at error level.

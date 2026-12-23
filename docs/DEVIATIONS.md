@@ -16,3 +16,4 @@
 | 8 | ELL1 的 ORBIFUNC（轨道插值函数）未移植：param_orbifunc 设置时 Phametron 忽略该贡献（sinc/线性/阶梯三种插值） | 使用率极低（轨道不规则性的经验修正）；需要时随 TabulatedFunction 族在 M4 补 | 仅 .par 含 ORBIFUNC 的数据 | M3a 起生效 |
 | 9 | DD 模型 torb 与 TEMPO2 差 ≤ 1.03 ns（交替符号模式）；BT/ELL1 逐位一致（≤0.001 ns） | DD 全程 long double，差异指向某处 double/long double 混合细节；TEMPO2 侧无逐中间量打印通道，定位性价比低；量级为底座 6.4 ns 的 1/6，科学影响为零 | 仅 DD 模型 | M3a 起生效 |
 | 10 | DDK 的 Kopeikin 自行×视差交叉项与 TEMPO2 差 ≤ 18.8 ns（PM=0 或 PX=0 时逐位一致）；主体模型族（BT/ELL1/DD/DDH/DDS/DDGR/ELL1H）全部底座级一致 | 交叉项（Eq.18 的 tani 用演化倾角、xpr/ypr 用 KOM 基向量的组合）在两实现的耦合路径上仍有细节差；单因子关闭法已证明 Eq.8/9/10 与视差项各自一致，仅组合项有差；TEMPO2 无打印通道；18 ns 仍为底座量级，科学影响为零 | 仅 DDK 且 PM、PX 同时设置 | M3b 起生效 |
+| 11 | 拟合默认 **fitMode=0 无加权**（t2fit.C 明确设 psr_e=1.0；实验证实：误差棒 ×1.5 后 postfit 参数逐位不变）；Phametron 同语义。G5 拟合对拍受底座差传播限制：postfit F0 一致到 1.9e-15 相对（未注入）/ 4.7e-11（注入诊断集），F1 等弱约束参数为底座投影（绝对差 ~1e-19 Hz） | TEMPO2 的设计矩阵/白化/求解已逐列验证（-writeres 的 design.matrix 与 prefit.res 全对比）；剩余差异全部溯源到 #7 的 6.4 ns 残差底座经线性传播 | 全部拟合 | M4 起生效 |

@@ -3,6 +3,7 @@ add_executable(pham pham.cpp)
 target_compile_definitions(pham PRIVATE PHAMETRON_VERSION_STR="${PROJECT_VERSION}")
 target_link_libraries(pham PRIVATE
     phametron::pipeline
+    phametron::fit
     phametron::cli11
     phametron_warnings
     phametron_internal_logging

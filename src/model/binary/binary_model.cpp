@@ -98,6 +98,13 @@ const BinaryModelRegistry& binary_model_registry() {
     return registry;
 }
 
+long_double BinaryModel::delay_derivative_seconds(const TimingContext& ctx,
+                                                  const std::string& canonical_name) const {
+    (void)ctx;
+    (void)canonical_name;
+    return 0.0L; // models without ported derivative branches (M4b)
+}
+
 // ---------------------------------------------------------------------------
 // Parameter descriptors
 // ---------------------------------------------------------------------------

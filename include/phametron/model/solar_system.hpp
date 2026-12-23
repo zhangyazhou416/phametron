@@ -37,6 +37,8 @@ struct SolarWindInput {
 struct SolarWindResult {
     double delay_seconds;
     double spherical_factor;           ///< delay per unit ne_sw (obsn.spherical_solar_wind)
+    double observing_frequency_hz;     ///< freqf: the voverc/dilation-corrected
+                                       ///< frequency actually used (TEMPO2 obsn.freqSSB)
 };
 SolarWindResult compute_solar_wind_delay(const SolarWindInput& input);
 

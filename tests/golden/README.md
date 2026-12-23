@@ -71,3 +71,36 @@ DDH/DDS/DDGR/ELL1H 底座级、DD ≤ 1.03 ns（DEVIATIONS #9）、DDK 交叉项
 
 剩余 M3b 模型：BTJ/BTX/MSS/ELL1k/T2（低使用率，随需移植）。
 后续组（G5 fit、G6 noise…）随里程碑加入，流程相同。
+
+## G5 — fitting（M4 验收）
+
+数据：`g5_fit/fit_f0f1.par`（F0/F1 拟合，BT 固定轨道）+ `g5_fit/injected.tim`
+（24 条 'coe' TOA，SAT 已平移注入 −100 μs 残差）。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g5_fit/* "$tmp"/ && cd "$tmp"
+tempo2 -f fit_f0f1.par injected.tim -outpar t2_post.par -residuals
+phametron/build/debug/apps/pham -f fit_f0f1.par injected.tim -o pham_post.par --resid pham_res.dat
+python3 -c "
+def rd(p):
+    out={}
+    for line in open(p):
+        parts=line.split()
+        if len(parts)>=2 and not line.startswith('#'):
+            try: out[parts[0]]=float(parts[1])
+            except ValueError: pass
+    return out
+t2=rd('t2_post.par'); ph=rd('pham_post.par')
+for k in ('F0','F1'):
+    print(k, 'rel diff =', abs(ph[k]-t2[k])/abs(t2[k]))"
+```
+
+M4 结果（2026-12-23）：
+- **F0 相对差 1.9e-15**（机器精度）——拟合约定逐项复刻的证明
+- F1 相对差 1.7e-6，绝对差 2.5e-19 Hz——底座差（#7）经线性传播
+- 验证过的拟合约定：fitMode=0 **无加权**（实验：误差棒 ×1.5 postfit 逐位不变，
+  DEVIATIONS #11）、ZERO 常数列恒在且不回写参数、F0 乘法更新 / Fk 以 F0 为参考
+  的缩放更新、设计矩阵 x = bbat−PEPOCH（天）、SVD→QR 等价
+- 拟合诊断：`design.matrix`（-writeres）与 Phametron 的设计矩阵逐列一致
+
+后续组（G6 noise、G7 global…）随里程碑加入，流程相同。

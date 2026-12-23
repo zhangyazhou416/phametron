@@ -128,4 +128,114 @@ long_double ELL1Model::delay_seconds(const TimingContext& ctx) const {
     return static_cast<long_double>(torb);
 }
 
+long_double ELL1Model::delay_derivative_seconds(const TimingContext& ctx,
+                                                const std::string& canonical_name) const {
+    // TEMPO2 ELL1model.C param >= 0 branch, verbatim (re-derives its inputs
+    // exactly as the delay path does).
+    const TimingModel& model = ctx.model;
+    const MJD bbat = ctx.cache.barycentric_arrival_time;
+
+    const double a0 = 0.0;
+    const double b0 = 0.0;
+    double pb;
+    const ParameterValue* fb0 = model.find_parameter("FB0");
+    if (fb0 != nullptr && fb0->is_set) {
+        pb = static_cast<double>(1.0L / fb0->value);
+    } else {
+        const long_double pb_ld = model.numeric_or("PB", 0.0L);
+        pb = static_cast<double>(pb_ld * 86400.0L);
+    }
+    const double pbdot = static_cast<double>(model.numeric_or("PBDOT", 0.0L));
+    const double an = 2.0 * M_PI / pb;
+    double si = static_cast<double>(model.numeric_or("SINI", 0.0L));
+    if (si > 1.0) si = 1.0;
+    const double x0 = static_cast<double>(model.numeric_or("A1", 0.0L));
+    const double xdot = static_cast<double>(model.numeric_or("A1DOT", 0.0L));
+    const double t0asc = static_cast<double>(model.numeric_or("TASC", 0.0L));
+    const double am2 = static_cast<double>(model.numeric_or("M2", 0.0L));
+    const double m2 = am2 * kEll1SolarMassTime;
+    const double xpbdot = 0.0;
+    const double eps1 = static_cast<double>(model.numeric_or("EPS1", 0.0L));
+    const double eps2 = static_cast<double>(model.numeric_or("EPS2", 0.0L));
+    const double eps1dot = static_cast<double>(model.numeric_or("EPS1DOT", 0.0L));
+    const double eps2dot = static_cast<double>(model.numeric_or("EPS2DOT", 0.0L));
+    const double ct = static_cast<double>(bbat.days);
+    const double tt0 = (ct - t0asc) * 86400.0;
+
+    bool use_higher_fb = false;
+    for (int j = 1; j < kMaxEll1FbIndex; ++j) {
+        const ParameterValue* fbj = model.find_parameter("FB" + std::to_string(j));
+        if (fbj != nullptr && fbj->is_set) { use_higher_fb = true; break; }
+    }
+    double orbits = tt0 / pb;
+    if (use_higher_fb) {
+        double fac = 1.0;
+        for (int j = 1; j < kMaxEll1FbIndex; ++j) {
+            fac = fac / static_cast<double>(j + 1);
+            const ParameterValue* fbj = model.find_parameter("FB" + std::to_string(j));
+            if (fbj != nullptr && fbj->is_set) {
+                orbits += fac * static_cast<double>(fbj->value) * std::pow(tt0, j + 1);
+            } else if (j == 1 && model.find_parameter("PBDOT") != nullptr &&
+                       model.find_parameter("PBDOT")->is_set) {
+                orbits += fac * (-pbdot / (pb * pb)) * std::pow(tt0, 2);
+            }
+        }
+    } else {
+        orbits -= 0.5 * (pbdot + xpbdot) * std::pow(tt0 / pb, 2);
+    }
+    int norbits = static_cast<int>(orbits);
+    if (orbits < 0.0) norbits = norbits - 1;
+    const double phase = 2.0 * M_PI * (orbits - norbits);
+    const double x = x0 + xdot * tt0;
+    const double e1 = eps1 + eps1dot * tt0;
+    const double e2 = eps2 + eps2dot * tt0;
+    const double dre = x * (std::sin(phase) -
+                            0.5 * (e1 * std::cos(2.0 * phase) - e2 * std::sin(2.0 * phase)));
+    const double drep = x * std::cos(phase);
+    const double drepp = -x * std::sin(phase);
+    const double brace = 1.0 - si * std::sin(phase);
+    const double dlogbr = std::log(brace);
+    const double ds = -2.0 * m2 * dlogbr;
+    const double da = a0 * std::sin(phase) + b0 * std::cos(phase);
+    const double d2bar = dre * (1.0 - an * drep + std::pow(an * drep, 2) +
+                                0.5 * std::pow(an, 2) * dre * drepp) + ds + da;
+    (void)d2bar;
+
+    const double csigma = x * std::cos(phase);
+    const double cx = std::sin(phase);
+    const double ceps1 = -0.5 * x * std::cos(2.0 * phase);
+    const double ceps2 = 0.5 * x * std::sin(2.0 * phase);
+    const double cm2 = -2.0 * dlogbr;
+    const double csi = 2.0 * m2 * std::sin(phase) / brace;
+
+    if (canonical_name == "PB")
+        return -csigma * an * 86400.0 * tt0 / (pb * 86400.0);
+    if (canonical_name == "FB")
+        return 0.0L; // handled per-element below through FBk names
+    if (canonical_name == "A1")
+        return cx;
+    if (canonical_name == "EPS1")
+        return ceps1;
+    if (canonical_name == "TASC")
+        return -csigma * an * 86400.0;
+    if (canonical_name == "EPS2")
+        return ceps2;
+    if (canonical_name == "EPS1DOT")
+        return ceps1 * tt0;
+    if (canonical_name == "EPS2DOT")
+        return ceps2 * tt0;
+    if (canonical_name == "PBDOT") {
+        const ParameterValue* fb1 = model.find_parameter("FB1");
+        if (fb1 != nullptr && fb1->is_set) return 0.0L;
+        return 0.5 * tt0 * (-csigma * an * 86400.0 * tt0 / (pb * 86400.0));
+    }
+    if (canonical_name == "A1DOT")
+        return cx * tt0;
+    if (canonical_name == "SINI")
+        return csi;
+    if (canonical_name == "M2")
+        return cm2 * kEll1SolarMassTime;
+    return 0.0L;
+}
+
 } // namespace phametron

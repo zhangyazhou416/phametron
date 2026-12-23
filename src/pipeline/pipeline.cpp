@@ -107,7 +107,9 @@ void stage_solar_system(const TimingModel&    model,
 
         if (is_barycentric_site(input.observatory_id)) {
             // TEMPO2 formBats.C: delayCorr==0 -> bat = sat exactly.
+            // calculate_bclt.C:82: freqSSB = freq (MHz) in this branch.
             cache.barycentric_arrival_time = input.site_arrival_time;
+            cache.freq_ssb_hz = input.observing_frequency_mhz;
             cache.roemer_seconds = 0.0;
             cache.shapiro_sun_seconds = 0.0;
             cache.barycentric_time_ready = true;
@@ -227,6 +229,8 @@ void stage_solar_system(const TimingModel&    model,
             model.config().ne_sw};
         const SolarWindResult sw = compute_solar_wind_delay(sw_input);
         cache.tdis2_seconds = sw.delay_seconds;
+        // dm_delays.C:116: freqSSB = freqf (Hz, barycentric frame).
+        cache.freq_ssb_hz = sw.observing_frequency_hz;
 
         // formBats.C assembly, exact expression order:
         //   bat = sat + getCorrectionTT/SECDAY

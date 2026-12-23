@@ -1,0 +1,80 @@
+#pragma once
+
+// Linearised least-squares fitting — the TEMPO2 fit convention.
+//
+// TEMPO2 fits in a scaled-parameter space: each design-matrix column is the
+// residual derivative wrt a *scaled* fit variable, and the matching update
+// function converts the solved delta back to physical parameter units. The
+// scaling is part of the observable behaviour (it conditions the SVD/QR and
+// the SVD cutoff interacts with it), so Phametron replicates it column by
+// column — see the per-parameter notes in fit_columns.hpp.
+//
+// Conventions verified against t2fit.C:
+//   x    = bbat - PEPOCH (days)
+//   y    = prefit residuals (seconds)
+//   e    = toaErr * 1e-6 (seconds); whitening divides y and each row of the
+//          design matrix by e
+//   col 0 is the DC offset (all ones); TEMPO2 always fits it and reports it
+//          as psr.offset but never applies it to the residuals
+//   errors = sqrt(diag(covariance)) * sqrt(reduced chi-squared) when
+//          rescaling is on (TEMPO2 fitMode == 0 default)
+
+#include "phametron/core/long_double.hpp"
+#include "phametron/model/timing_model.hpp"
+#include "phametron/model/toa.hpp"
+
+#include <string>
+#include <vector>
+
+namespace phametron {
+
+/// One column of the design matrix: which parameter (canonical name) and,
+/// for array parameters, which element.
+struct FitColumn {
+    std::string parameter_name;   ///< canonical name ("F0", "PB", "RAJ", ...)
+    int         element = 0;      ///< element index for array parameters
+    std::vector<double> values;   ///< one entry per fitted TOA
+};
+
+/// The assembled linearised problem (unwhitened; the fitter whitens).
+struct DesignMatrix {
+    std::vector<FitColumn> columns;      ///< includes the DC-offset column 0
+    std::vector<double>    residuals;    ///< prefit residuals (seconds)
+    std::vector<double>    errors;       ///< toaErr * 1e-6 (seconds)
+    std::vector<std::size_t> observation_indices; ///< into the TOA sequence
+};
+
+/// Solved updates in the *scaled fit-variable* space plus per-column
+/// uncertainties. Callers apply them through the update functions.
+struct FitSolution {
+    std::vector<double> updates;         ///< one per column
+    std::vector<double> uncertainties;   ///< one per column (rescaled)
+    double chi_squared = 0;              ///< post-fit chi-squared
+    unsigned int ndata = 0;
+    unsigned int nparams = 0;
+};
+
+/// Linear least squares by Householder QR on the whitened system.
+/// (TEMPO2 uses SVD; for the well-conditioned column scalings both share
+/// the same solution to double rounding — see docs/DEVIATIONS.md notes.)
+FitSolution solve_least_squares_qr(const DesignMatrix& design,
+                                   bool rescale_by_chisq);
+
+/// Assemble the design matrix + residual vector for the model's fitted
+/// parameters (TEMPO2 t2Fit_getFitData + t2Fit_buildDesignMatrix port).
+/// `caches` must come from a fresh prefit pipeline run (residuals ready).
+/// Throws ParFileError when a fitted parameter has no derivative support.
+DesignMatrix build_design_matrix(const TimingModel&          model,
+                                 const std::vector<ToaInput>& toas,
+                                 const std::vector<ToaCache>& caches);
+
+/// Apply solved updates to the model (TEMPO2 update-function semantics:
+/// per-parameter unit conversions and the F0 multiplicative form).
+void apply_parameter_updates(TimingModel& model,
+                             const DesignMatrix& design,
+                             const FitSolution& solution);
+
+/// Was anything fitted? (fitFlag parameters besides the implicit DC offset.)
+bool has_fitted_parameters(const TimingModel& model);
+
+} // namespace phametron

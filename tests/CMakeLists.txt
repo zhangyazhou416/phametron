@@ -59,3 +59,10 @@ target_link_libraries(test_binary PRIVATE
     phametron_warnings
 )
 add_test(NAME binary_models COMMAND test_binary)
+
+add_executable(test_fit unit/test_fit.cpp)
+target_link_libraries(test_fit PRIVATE
+    phametron::fit
+    phametron_warnings
+)
+add_test(NAME fit_qr COMMAND test_fit)

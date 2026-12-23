@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <utility>
 
 namespace {
 
@@ -114,12 +115,55 @@ int main() {
     ToaCache probe_cache;
     probe_cache.barycentric_arrival_time = MJD(55265.0L);
     probe_cache.barycentric_time_ready = true;
-    TimingContext ctx{bt_model, probe, probe_cache, 0};
-    const long_double torb = bt_model.binary_delay_seconds(ctx);
+    TimingContext ctx_det{bt_model, probe, probe_cache, 0};
+    const long_double torb = bt_model.binary_delay_seconds(ctx_det);
     (void)torb; // exact value covered by the G4 golden comparison
 
     // Determinism: same input -> identical output.
-    CHECK(bt_model.binary_delay_seconds(ctx) == torb);
+    CHECK(bt_model.binary_delay_seconds(ctx_det) == torb);
+
+    testkit::section("BT analytic derivatives vs central differences");
+
+    // The design matrix needs exact analytic derivatives; verify each
+    // against a central difference of the delay (step scaled to the
+    // parameter's natural magnitude).
+    const TimingModel bt_full = read_par_file(
+        std::string(PHAMETRON_TEST_DATA) + "/binary_bt_full.par");
+    ToaInput probe_deriv;
+    probe_deriv.site_arrival_time = MJD(55265.123456789L);
+    ToaCache probe_cache_deriv;
+    probe_cache_deriv.barycentric_arrival_time = MJD(55265.123456789L);
+    probe_cache_deriv.barycentric_time_ready = true;
+    TimingContext ctx{bt_full, probe_deriv, probe_cache_deriv, 0};
+    BTModel bt;
+    const std::pair<const char*, double> derivative_cases[] = {
+        {"PB", 1e-10}, {"T0", 1e-10}, {"A1", 1e-8}, {"ECC", 1e-9},
+        {"OM", 1e-7}, {"OMDOT", 1e-9}, {"GAMMA", 1e-8},
+    };
+    for (const auto& [pname, step] : derivative_cases) {
+        const long_double analytic = bt.delay_derivative_seconds(ctx, pname);
+        TimingModel plus = read_par_file(
+            std::string(PHAMETRON_TEST_DATA) + "/binary_bt_full.par");
+        TimingModel minus = read_par_file(
+            std::string(PHAMETRON_TEST_DATA) + "/binary_bt_full.par");
+        ParameterValue pv_plus = *plus.find_parameter(pname);
+        ParameterValue pv_minus = *minus.find_parameter(pname);
+        pv_plus.value += step;
+        pv_minus.value -= step;
+        plus.set_parameter(pv_plus);
+        minus.set_parameter(pv_minus);
+        TimingContext ctx_plus{plus, probe, probe_cache, 0};
+        TimingContext ctx_minus{minus, probe, probe_cache, 0};
+        const long_double numeric =
+            (bt.delay_seconds(ctx_plus) - bt.delay_seconds(ctx_minus)) /
+            (2.0L * static_cast<long double>(step));
+        const double rel = std::fabs(analytic - numeric) / std::fabs(analytic);
+        CHECK(rel < 1e-6);
+        if (rel >= 1e-6) {
+            std::fprintf(stderr, "  %s: analytic=%+.6e numeric=%+.6e rel=%.2e\n",
+                         pname, (double)analytic, (double)numeric, rel);
+        }
+    }
 
     testkit::section("ELL1: small-eccentricity limit");
 

@@ -55,6 +55,7 @@ SolarWindResult compute_solar_wind_delay(const SolarWindInput& input) {
     }
 
     SolarWindResult out;
+    out.observing_frequency_hz = freqf;
     if (freqf <= 1.0) {
         // TEMPO2: freqf<=1 disables the interplanetary correction.
         out.delay_seconds = 0.0;

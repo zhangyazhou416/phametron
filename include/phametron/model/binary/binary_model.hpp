@@ -43,6 +43,14 @@ public:
     /// Orbit time delay (TEMPO2's `torb`) in seconds for the observation
     /// described by the context (its cache must have barycentric_time_ready).
     virtual long_double delay_seconds(const TimingContext& ctx) const = 0;
+
+    /// Derivative of the orbit delay wrt a binary parameter (TEMPO2's
+    /// param >= 0 branch of each model routine): seconds per *model unit*
+    /// (the units of the model's own internal quantities — the update
+    /// functions convert). Returns 0 for parameters the model does not
+    /// provide derivatives for. Default: not supported.
+    virtual long_double delay_derivative_seconds(const TimingContext& ctx,
+                                                 const std::string& canonical_name) const;
 };
 
 /// Read-only name -> factory registry for binary models.

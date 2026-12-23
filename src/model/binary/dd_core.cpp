@@ -12,8 +12,9 @@
 namespace phametron {
 
 long_double dd_delay_core(const TimingModel& model, MJD bbat,
-                          long_double si, long_double m2,
-                          long_double dr, long_double dth) {
+                          long_double si, long_double m2_tsun,
+                          long_double dr, long_double dth,
+                          DDFamilyQuantities* quantities) {
     const long_double rad2deg = 180.0 / M_PI;
 
     if (si > 1.0L) {
@@ -99,7 +100,7 @@ long_double dd_delay_core(const TimingModel& model, MJD bbat,
     const long_double cume    = cu - ecc;
     const long_double brace   = onemecu - si * (sw * cume + sqr1me2 * cw * su);
     const long_double dlogbr  = std::log(brace);
-    const long_double ds      = -2 * m2 * dlogbr;
+    const long_double ds      = -2 * m2_tsun * dlogbr;
     const long_double da      = a0 * (std::sin(omega + ae) + ecc * sw) +
                                 b0 * (std::cos(omega + ae) + ecc * cw);
 
@@ -109,6 +110,30 @@ long_double dd_delay_core(const TimingModel& model, MJD bbat,
                std::pow(anhat, 2) * (std::pow(drep, 2) + 0.5 * dre * drepp -
                                      0.5 * ecc * su * dre * drep / onemecu)) +
         ds + da;
+
+    if (quantities != nullptr) {
+        quantities->phase = phase;
+        quantities->u = u;
+        quantities->su = su;
+        quantities->cu = cu;
+        quantities->onemecu = onemecu;
+        quantities->ae = ae;
+        quantities->omega = omega;
+        quantities->sw = sw;
+        quantities->cw = cw;
+        quantities->dre = dre;
+        quantities->drep = drep;
+        quantities->drepp = drepp;
+        quantities->anhat = anhat;
+        quantities->sqr1me2 = sqr1me2;
+        quantities->cume = cume;
+        quantities->brace = brace;
+        quantities->dlogbr = dlogbr;
+        quantities->si = si;
+        quantities->m2_tsun = m2_tsun;
+        quantities->x = x;
+        quantities->ecc = ecc;
+    }
     return -d2bar;
 }
 

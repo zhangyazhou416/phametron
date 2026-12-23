@@ -5,6 +5,7 @@ set(PHAMETRON_MODEL_SOURCES
     binary/bt.cpp
     binary/dd.cpp
     binary/dd_core.cpp
+    binary/dd_derivs.cpp
     binary/ddgr.cpp
     binary/ddh.cpp
     binary/ddk.cpp
