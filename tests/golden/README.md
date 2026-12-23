@@ -99,7 +99,12 @@ prefit 不受影响。
 加权拟合（fitMode=1，par 里 MODE 1 / pham -w）：psr_e = toaErr（μs→s），
 F0 一致到 3.1e-15 相对（unweighted 的 G5 结果不变，两模式分别对拍）。
 
-数据：/tmp/g4/{jump,dmx,nojump,j1only,j1all}.par + rich.tim（24 TOA）。
+多频 DMX 拟合（rich_multifreq.tim，12×1400 + 12×400 MHz）：postfit 残差
+24/24 底座级（6.9 ns）；DM/DMX_0001/DMX_0002 解一致到 1.5e-6 相对
+（条件数 ~1e8 的底座放大；单频时系统奇异见 #16）。
+
+数据：/tmp/g4/{jump,dmx,nojump,j1only,j1all}.par + rich.tim +
+rich_multifreq.tim（24 TOA）。
 
 后续组（G7 noise…）随里程碑加入，流程相同。
 
