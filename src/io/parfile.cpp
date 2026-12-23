@@ -5,6 +5,7 @@
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/model/jump.hpp"
 
 #include <cctype>
 #include <cerrno>
@@ -75,6 +76,34 @@ TimingModel read_par_file(const std::string& path) {
         ParsedParLine parsed;
         if (!tokenize_par_line(raw_line, parsed, line_number)) {
             continue; // blank or comment
+        }
+
+        // JUMP/SATJUMP carry the rest-of-line as the condition+value spec —
+        // tokenize before the registry lookup (TEMPO2 reads the raw line).
+        const std::string upper_name = normalize_param_name(parsed.name);
+        if (upper_name == "JUMP" || upper_name == "SATJUMP") {
+            std::string rest = raw_line;
+            const std::size_t first = rest.find_first_not_of(" \t");
+            if (first != std::string::npos) {
+                rest = rest.substr(first);
+            }
+            // Strip the keyword itself (first token) and pass the remainder.
+            const std::size_t keyword_end = rest.find_first_of(" \t");
+            if (keyword_end != std::string::npos) {
+                rest = rest.substr(keyword_end + 1);
+            } else {
+                rest.clear();
+            }
+            try {
+                JumpSpec jump = parse_jump_spec(rest);
+                if (upper_name == "SATJUMP") {
+                    jump.is_sat_jump = true;
+                }
+                model.add_jump(std::move(jump));
+            } catch (const Error& error) {
+                PHAMETRON_THROW(ParFileError, "{}:{}: {}", path, line_number, error.what());
+            }
+            continue;
         }
 
         const ParameterDescriptor* descriptor = registry.lookup(parsed.name);

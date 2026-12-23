@@ -68,6 +68,14 @@ DesignMatrix build_design_matrix(const TimingModel&          model,
                                  const std::vector<ToaInput>& toas,
                                  const std::vector<ToaCache>& caches);
 
+/// Per-TOA jump matching (TEMPO2 preProcessSimple.C "CHECK JUMPS" port):
+/// each JUMP condition is evaluated against the TOA; matches append
+/// (jump_index 0-based, jumpScale) pairs to cache.jump_matches. SAT jumps
+/// go to cache.sat_jump_matches.
+void match_jumps(const TimingModel&            model,
+                 const std::vector<ToaInput>&  toas,
+                 std::vector<ToaCache>&        caches);
+
 /// Apply solved updates to the model (TEMPO2 update-function semantics:
 /// per-parameter unit conversions and the F0 multiplicative form).
 void apply_parameter_updates(TimingModel& model,

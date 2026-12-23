@@ -77,7 +77,22 @@ T2-DD ≤ 6.5e-9、T2-ELL1H ≤ 6.4e-9（内嵌 Kopeikin/FW10 一致）、ELL1k 
 G4b 数据：g4_binary/{btj,btx,ell1k,mss,t2_dd,t2_ell1h}.par（tempo2 侧运行需
 -nofit；注意 ELL1k 大小写不敏感匹配）。
 
-后续组（G6 noise…）随里程碑加入，流程相同。
+## G6 — jump/dmx/色散（M4b，rich.tim 24 TOA）
+
+M4b 引入 TEMPO2 的 JUMP（条件跳变）、DMX（色散区间步）与 **ISM 色散延迟
+tdis1**（此前缺失：DM 参数一旦出现在 par 里，tempo2 的 31.7 ms/DM=15 级
+色散延迟立即使残差差 3.3 μs–32 ms——M4b 补上 dm_delays.C:267 的
+dmval/DM_CONST/1e-12/freqf² 全链路，含 DMX 区间步）。
+
+M4b 同时修复 **DM 拟合列常量**（M4a 遗留）：t2FitFunc_stdDm 用 legacy
+DM_CONST=2.41e-4（tempo2.h:116），此前误用太阳风的 DM_CONST_SI=7.436e6，
+列差 3×10¹⁰ 倍 → DM 拟合解发散到 2.6×10¹⁶。
+
+G6 结果（prefit，锚定差）：dmx（DM 15 + DMX 区间）24/24 底座级 ✅；
+nojump 24/24 ✅；jump 23/24（TOA15 单点 4.806 ms，DEVIATIONS #15）。
+数据：/tmp/g4/{jump,dmx,nojump}.par + rich.tim（24 TOA，间隔 1.1–1.5 天）。
+
+后续组（G7 noise…）随里程碑加入，流程相同。
 
 ## G5 — fitting（M4 验收）
 

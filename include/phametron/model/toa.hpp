@@ -59,6 +59,7 @@ struct ToaCache {
     double roemer_seconds = 0;         ///< TEMPO2 obsn.roemer
     double shapiro_sun_seconds = 0;    ///< TEMPO2 obsn.shapiroDelaySun
     double shapiro_planets_seconds = 0;///< TEMPO2 planetShapiro * sum(planet terms)
+    double tdis1_seconds = 0;          ///< ISM dispersion delay (obsn.tdis1; DM+DMX)
     double tdis2_seconds = 0;          ///< solar wind delay (TEMPO2 obsn.tdis2)
     double psr_position[3] = {0, 0, 0};///< PM-propagated unit vector (obsn.psrPos)
 
@@ -68,6 +69,16 @@ struct ToaCache {
                                    ///< '@' TOAs carry the MHz value verbatim —
                                    ///  TEMPO2's own unit inconsistency, kept for
                                    ///  parity; see DEVIATIONS)
+
+    // --- jump stage -------------------------------------------------------------
+    // Per-TOA jump matches: (jump index 0-based, jumpScale) pairs, filled by
+    // the jump-matching stage from the .par JUMP conditions (TEMPO2
+    // obsn.jump[]/jumpScale[]/obsNjump).
+    std::vector<std::pair<int, double>> jump_matches;
+    // SAT-jump corrections (TEMPO2 obsn.correctionsTT SATJUMP entries):
+    // applied at the clock-corrections stage when a .tim JUMP directive
+    // assigns the TOA to a SATJUMP entry.
+    std::vector<std::pair<int, double>> sat_jump_matches;
 
     // --- spin_phase stage ----------------------------------------------------
     long_double model_phase_cycles = 0;   ///< model phase at BAT, cycles since PEPOCH

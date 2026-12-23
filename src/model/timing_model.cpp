@@ -75,6 +75,18 @@ MJD TimingModel::position_reference_epoch() const {
     return spin_reference_epoch();
 }
 
+void TimingModel::add_jump(JumpSpec jump) {
+    // TEMPO2: jumpVal[k] is read from the JUMP line itself (str4/str3); the
+    // fitted parameter is registered as "JUMP<1-based>" in seconds.
+    ParameterValue value;
+    value.name = "JUMP" + std::to_string(jumps_.size() + 1);
+    value.value = jump.value;
+    value.is_set = true;
+    value.is_fitted = jump.fitted;
+    set_parameter(std::move(value));
+    jumps_.push_back(std::move(jump));
+}
+
 void TimingModel::set_binary_model(const std::string& name) {
     const std::string normalized = normalize_param_name(name);
     config_.binary_model_name = normalized;

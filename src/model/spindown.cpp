@@ -98,11 +98,25 @@ long_double SpindownComponent::phase(const TimingContext& ctx) const {
                         ctx.observation_index);
     }
 
-    return spin_phase_cycles(ctx.model.spin_frequencies(),
-                             ctx.model.spin_frequency_set(),
-                             ctx.cache.barycentric_arrival_time,
-                             MJD(pepoch->value),
-                             ctx.cache.binary_delay_seconds);
+    long_double phase = spin_phase_cycles(ctx.model.spin_frequencies(),
+                                          ctx.model.spin_frequency_set(),
+                                          ctx.cache.barycentric_arrival_time,
+                                          MJD(pepoch->value),
+                                          ctx.cache.binary_delay_seconds);
+
+    // TEMPO2 formResiduals.C phaseJ (formResiduals.C:751-760): for each jump
+    // matched to this TOA, phaseJ += jumpVal[k] * jumpScale[l] * F0 (cycles;
+    // jumpVal is seconds). The sign convention: jumpVal enters phase5.
+    const ParameterValue* f0_param = ctx.model.find_parameter("F0");
+    const long_double f0 = (f0_param != nullptr && f0_param->is_set) ? f0_param->value : 0.0L;
+    for (const auto& [jump_index, scale] : ctx.cache.jump_matches) {
+        const ParameterValue* jump_val =
+            ctx.model.find_parameter("JUMP" + std::to_string(jump_index + 1));
+        if (jump_val != nullptr && jump_val->is_set) {
+            phase += jump_val->value * static_cast<long_double>(scale) * f0;
+        }
+    }
+    return phase;
 }
 
 } // namespace phametron

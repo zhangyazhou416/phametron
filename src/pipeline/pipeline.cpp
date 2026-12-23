@@ -232,6 +232,12 @@ void stage_solar_system(const TimingModel&    model,
         // dm_delays.C:116: freqSSB = freqf (Hz, barycentric frame).
         cache.freq_ssb_hz = sw.observing_frequency_hz;
 
+        // Dispersion delay (tdis1): DM + the DMX step when the SAT falls in
+        // a DMXR1/DMXR2 interval (dm_delays.C:181-186 + :267).
+        const double dm_total = model.numeric_or("DM", 0.0L) +
+                                dmx_step_value(model, static_cast<double>(input.site_arrival_time.days));
+        cache.tdis1_seconds = compute_dispersion_delay(dm_total, sw.observing_frequency_hz);
+
         // formBats.C assembly, exact expression order:
         //   bat = sat + getCorrectionTT/SECDAY
         //       + (correctionTT_TB - trop + roemer - shapiro - tdis1 - tdis2)/SECDAY
@@ -246,7 +252,8 @@ void stage_solar_system(const TimingModel&    model,
         const long_double delay_sum =
             cache.tt_tb_correction_seconds - 0.0L +
             static_cast<long_double>(cache.roemer_seconds) -
-            shapiro_delay - 0.0L -
+            shapiro_delay -
+            static_cast<long_double>(cache.tdis1_seconds) -
             static_cast<long_double>(cache.tdis2_seconds);
         cache.barycentric_arrival_time =
             input.site_arrival_time + Seconds(tt_total) + Seconds(delay_sum);
@@ -273,11 +280,15 @@ void stage_solar_system(const TimingModel&    model,
             trace_add(cache, "tt_tdb", "TT-Teph = " + std::string(teph) +
                                             ",  TT-TDB = " + ttb +
                                             ",  einsteinRate = " + erate);
+            char tdis1[64];
+            std::snprintf(tdis1, sizeof(tdis1), "%.15Lg s",
+                          static_cast<long double>(cache.tdis1_seconds));
             trace_add(cache, "barycentric_time",
                       "roemer = " + std::string(roemer) +
                       ",  shapiro_sun = " + std::string(shapiro) +
                       ",  shapiro_planets = " + std::string(planets) +
-                      ",  solar_wind = " + std::string(tdis2));
+                      ",  solar_wind = " + std::string(tdis2) +
+                      ",  dispersion = " + std::string(tdis1));
             std::snprintf(bat, sizeof(bat), "%.17Lg",
                           cache.barycentric_arrival_time.days);
             trace_add(cache, "barycentric_time",

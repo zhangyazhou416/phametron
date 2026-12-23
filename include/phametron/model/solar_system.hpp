@@ -18,6 +18,8 @@
 
 namespace phametron {
 
+class TimingModel; // forward (dmx_step_value reads DMX/DMXR parameters)
+
 /// Inputs for the solar wind delay of one observation (all light seconds).
 struct SolarWindInput {
     const double* psr_position;        ///< unit vector (PM-propagated, obsn.psrPos)
@@ -41,6 +43,17 @@ struct SolarWindResult {
                                        ///< frequency actually used (TEMPO2 obsn.freqSSB)
 };
 SolarWindResult compute_solar_wind_delay(const SolarWindInput& input);
+
+/// Dispersion delay (TEMPO2 dm_delays.C tdis1): dmval/DM_CONST/1e-12/freqf^2
+/// with dmval = DM (+ DMX step when the SAT falls in a DMXR1/DMXR2 interval).
+/// @param dm_total          DM value (pc/cm^3; DM + DMX step contribution)
+/// @param observing_frequency_hz  freqf: voverc/dilation-corrected frequency
+double compute_dispersion_delay(double dm_total, double observing_frequency_hz);
+
+/// Evaluate the DMX step value for one TOA (the dmval addition): the first
+/// DMX_k whose [DMXR1_k, DMXR2_k) interval contains the SAT.
+/// (Mirrors TEMPO2 dm_delays.C:181-186.)
+double dmx_step_value(const TimingModel& model, double sat_days);
 
 /// Planet Shapiro delay sum: planetShapiro * (Venus+Jupiter+Saturn+Uranus+Neptune)
 /// — TEMPO2 shapiro_delay.C, using each planet's position w.r.t. Earth.

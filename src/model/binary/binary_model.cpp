@@ -322,6 +322,63 @@ void register_binary_descriptors(ParameterRegistry& registry) {
         "Total system mass (DDGR derives all PK parameters from MTOT/M2)",
         "Taylor & Weisberg 1989, ApJ 345, 434"));
 
+    // JUMP/SATJUMP: raw rest-of-line handled by the par reader's raw-line
+    // hook (the descriptors here only register the keyword names).
+    {
+        ParameterDescriptor d;
+        d.name = "JUMP";
+        d.kind = ParamKind::Config;
+        d.description = "Time jump with condition (MJD/FREQ/NAME/TEL/-flag)";
+        d.reference = "TEMPO2 readParfile.C";
+        registry.add(std::move(d));
+        ParameterDescriptor s;
+        s.name = "SATJUMP";
+        s.kind = ParamKind::Config;
+        s.description = "Time jump applied at the SAT level";
+        registry.add(std::move(s));
+    }
+    // DMX_n / DMXR1_n / DMXR2_n: dispersion-measure step intervals
+    // (TEMPO2 readParfile.C strncasecmp DMX_/DMXR1_/DMXR2_; MAX_DMX = 400).
+    for (int index = 1; index <= 400; ++index) {
+        char suffix[8];
+        std::snprintf(suffix, sizeof(suffix), "%04d", index);
+        const std::string idx = suffix;
+        {
+            ParameterDescriptor d;
+            d.name = "DMX_" + idx;
+            d.aliases = {"DMX" + std::to_string(index)};
+            d.units = "pc/cm^3";
+            d.description = "Dispersion measure step " + idx +
+                            " (valid DMXR1_" + idx + " <= SAT < DMXR2_" + idx + ")";
+            d.apply = [dmx_name = "DMX_" + idx](TimingModel& model,
+                                                const ParsedParLine& line) {
+                ParameterValue value;
+                value.name = dmx_name;
+                value.value = parse_number_strict(line.value_text, dmx_name + " value");
+                value.is_set = true;
+                value.is_fitted = line.fit_flag > 0;
+                model.set_parameter(std::move(value));
+            };
+            registry.add(std::move(d));
+        }
+        for (const std::string bound : {"DMXR1_", "DMXR2_"}) {
+            ParameterDescriptor d;
+            d.name = bound + idx;
+            d.aliases = {bound + std::to_string(index)};
+            d.units = "MJD";
+            d.description = "DMX step " + idx +
+                (bound == "DMXR1_" ? " start epoch" : " end epoch");
+            d.apply = [bound_name = bound + idx](TimingModel& model,
+                                                 const ParsedParLine& line) {
+                ParameterValue value;
+                value.name = bound_name;
+                value.value = parse_number_strict(line.value_text, bound_name + " value");
+                value.is_set = true;
+                model.set_parameter(std::move(value));
+            };
+            registry.add(std::move(d));
+        }
+    }
     // BTJ orbital-jump parameters (5 sets; TEMPO2 MAX_BPJ_JUMPS = 5).
     for (int index = 1; index <= 5; ++index) {
         const std::string suffix = std::to_string(index);

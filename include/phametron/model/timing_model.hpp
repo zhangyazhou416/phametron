@@ -26,6 +26,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "phametron/model/jump.hpp"
 
 namespace phametron {
 
@@ -58,6 +59,7 @@ struct PulsarParConfig {
     bool        dilate_freq = true;   ///< TEMPO2 DILATEFREQ default
     bool        planet_shapiro = true; ///< TEMPO2 PLANET_SHAPIRO default
     bool        troposphere = true;   ///< TEMPO2 correctTroposphere default (delay wired M2b)
+    bool        weighted_fit = false; ///< TEMPO2 fitMode: 0 = unweighted (default)
 };
 
 class TimingModel {
@@ -129,6 +131,17 @@ public:
     /// BINARY model is configured.
     long_double binary_delay_seconds(const TimingContext& ctx) const;
 
+    /// Add a JUMP entry (TEMPO2 readParfile.C JUMP handling: nJumps++,
+    /// jumpStr/value/fitJump stored) and register its value parameter
+    /// ("JUMP<1-based>", seconds).
+    void add_jump(JumpSpec jump);
+
+    /// Jump parameters (TEMPO2 jumpVal[k], seconds) — one per JUMP par entry.
+    /// The k-th jump (0-based) maps to jumps_[k]; keys "JUMP1", "JUMP2", ...
+    /// appear as fitted parameters "JUMP<1-based>".
+    const std::vector<JumpSpec>& jumps() const { return jumps_; }
+    std::size_t jump_count() const { return jumps_.size(); }
+
 private:
     std::map<std::string, ParameterValue> parameters_;
     std::vector<std::unique_ptr<PhaseComponent>> phase_components_;
@@ -136,6 +149,7 @@ private:
     std::unique_ptr<BinaryModel> binary_model_;
     PulsarParConfig config_;
     std::vector<std::string> unknown_lines_;
+    std::vector<JumpSpec> jumps_;
 };
 
 } // namespace phametron

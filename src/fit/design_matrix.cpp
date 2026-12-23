@@ -141,11 +141,73 @@ double fit_column_std_position(const TimingModel& model,
 // delay path; it is implemented in the pipeline translation unit where
 // those helpers live.
 double fit_column_std_dm(const ToaCache& cache) {
-    // t2FitFunc_stdDm k=0: 1/(DM_CONST * (freqSSB/1e6)^2). freqSSB is in
-    // MHz for chain-site TOAs (the '@' MHz/Hz inconsistency is TEMPO2's).
-    constexpr double kDmConstSi = 7.436e6;
+    // t2FitFunc_stdDm k=0: 1/(DM_CONST * (freqSSB/1e6)^2) with the LEGACY
+    // DM_CONST = 2.41e-4 (tempo2.h:116) — not DM_CONST_SI, which belongs to
+    // the solar-wind path. freq==0 means infinite frequency: no column.
+    constexpr double kDmConstLegacy = 2.41e-4;
+    if (cache.freq_ssb_hz == 0.0) {
+        return 0.0;
+    }
     const double freq_mhz = cache.freq_ssb_hz / 1.0e6;
-    return 1.0 / (kDmConstSi * freq_mhz * freq_mhz);
+    return 1.0 / (kDmConstLegacy * freq_mhz * freq_mhz);
+}
+
+void match_jumps(const TimingModel&            model,
+                 const std::vector<ToaInput>&  toas,
+                 std::vector<ToaCache>&        caches) {
+    // TEMPO2 preProcessSimple.C "CHECK JUMPS": every TOA x every JUMP;
+    // matches append (index, scale) pairs. Scale is 1.0 except when the
+    // condition is a -flag whose value carries the per-TOA scale.
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        const ToaInput& input = toas[i];
+        ToaCache& cache = caches[i];
+        const double sat = static_cast<double>(input.site_arrival_time.days);
+        for (std::size_t j = 0; j < model.jumps().size(); ++j) {
+            const JumpSpec& jump = model.jumps()[j];
+            bool matched = false;
+            double scale = 1.0;
+            switch (jump.kind) {
+                case JumpConditionKind::MjdRange:
+                    matched = sat >= jump.bound1 && sat < jump.bound2;
+                    break;
+                case JumpConditionKind::FreqRange:
+                    matched = input.observing_frequency_mhz >= jump.bound1 &&
+                              input.observing_frequency_mhz < jump.bound2;
+                    break;
+                case JumpConditionKind::NameMatch:
+                    matched = input.source_archive.find(jump.match_name) !=
+                              std::string::npos;
+                    break;
+                case JumpConditionKind::TelMatch:
+                    matched = normalize_param_name(input.observatory_id) ==
+                              normalize_param_name(jump.match_name);
+                    break;
+                case JumpConditionKind::FlagMatch:
+                case JumpConditionKind::Scaled:
+                    for (const ToaFlag& flag : input.flags) {
+                        if (("-" + flag.name) == jump.match_name &&
+                            flag.value == jump.match_value) {
+                            matched = true;
+                            // TEMPO2: the -flag value carries the per-TOA scale.
+                            try {
+                                scale = std::stod(flag.value);
+                            } catch (const std::invalid_argument&) {
+                                scale = 1.0;
+                            }
+                            break;
+                        }
+                    }
+                    break;
+            }
+            if (matched) {
+                if (jump.is_sat_jump) {
+                    cache.sat_jump_matches.emplace_back(static_cast<int>(j), scale);
+                } else {
+                    cache.jump_matches.emplace_back(static_cast<int>(j), scale);
+                }
+            }
+        }
+    }
 }
 
 DesignMatrix build_design_matrix(const TimingModel&          model,
@@ -153,6 +215,8 @@ DesignMatrix build_design_matrix(const TimingModel&          model,
                                  const std::vector<ToaCache>& caches) {
     DesignMatrix design;
     const std::size_t ndata = toas.size();
+    // Per-TOA jump matching precedes everything (columns depend on it).
+    match_jumps(model, toas, const_cast<std::vector<ToaCache>&>(caches));
     design.residuals.reserve(ndata);
     design.errors.reserve(ndata);
     design.observation_indices.reserve(ndata);
@@ -183,11 +247,85 @@ DesignMatrix build_design_matrix(const TimingModel&          model,
     zero_column.values.assign(nfit, 1.0);
     design.columns.push_back(std::move(zero_column));
 
+    // JUMP columns (t2FitFunc_jump): -jumpScale when the TOA belongs to the
+    // jump; the SATJUMP variant scales by freq*1e6/freqSSB. Only fitted
+    // jumps that match at least one fitted TOA get a column (TEMPO2's
+    // goodjump check).
+    for (std::size_t j = 0; j < model.jumps().size(); ++j) {
+        const JumpSpec& jump = model.jumps()[j];
+        if (!jump.fitted || jump.is_sat_jump) {
+            continue;
+        }
+        bool goodjump = false;
+        std::vector<double> values(nfit, 0.0);
+        for (std::size_t row = 0; row < nfit; ++row) {
+            const std::size_t obs = design.observation_indices[row];
+            for (const auto& [jump_index, scale] : caches[obs].jump_matches) {
+                if (static_cast<std::size_t>(jump_index) == j) {
+                    values[row] = -scale;
+                    goodjump = true;
+                    break;
+                }
+            }
+        }
+        if (!goodjump) {
+            PHAMETRON_LOG_WARN("fit", "refusing to fit for bad JUMP '{}' — "
+                               "no data points in range", jump.condition_text);
+            continue;
+        }
+        FitColumn column;
+        column.parameter_name = "JUMP" + std::to_string(j + 1);
+        column.values = std::move(values);
+        design.columns.push_back(std::move(column));
+    }
+
+    // DMX columns (t2FitFunc_dmx): 1/(DM_CONST*(freqSSB/1e6)^2) when the SAT
+    // lies inside [DMXR1_k, DMXR2_k); 0 otherwise.
+    for (int k = 1; k <= 400; ++k) {
+        char suffix[8];
+        std::snprintf(suffix, sizeof(suffix), "%04d", k);
+        const ParameterValue* dmx = model.find_parameter(std::string("DMX_") + suffix);
+        const ParameterValue* r1 = model.find_parameter(std::string("DMXR1_") + suffix);
+        const ParameterValue* r2 = model.find_parameter(std::string("DMXR2_") + suffix);
+        if (dmx == nullptr || !dmx->is_set || !dmx->is_fitted ||
+            r1 == nullptr || !r1->is_set || r2 == nullptr || !r2->is_set) {
+            continue;
+        }
+        bool goodcolumn = false;
+        FitColumn column;
+        column.parameter_name = "DMX_" + std::string(suffix);
+        column.values.resize(nfit);
+        for (std::size_t row = 0; row < nfit; ++row) {
+            const std::size_t obs = design.observation_indices[row];
+            const double sat = static_cast<double>(toas[obs].site_arrival_time.days);
+            const double freq_mhz = caches[obs].freq_ssb_hz / 1.0e6;
+            if (sat > r1->value && sat < r2->value) {
+                // t2FitFunc_dmx: DM_CONST (2.41e-4, the legacy constant) with
+                // freqSSB in MHz — NOT DM_CONST_SI (that one lives in the
+                // dm_delays solar-wind path).
+                constexpr double kDmConstLegacy = 2.41e-4;
+                column.values[row] = 1.0 / (kDmConstLegacy * freq_mhz * freq_mhz);
+                goodcolumn = true;
+            } else {
+                column.values[row] = 0.0;
+            }
+        }
+        if (!goodcolumn) {
+            continue;
+        }
+        design.columns.push_back(std::move(column));
+    }
+
     // Fitted parameters in registration order (TEMPO2's fillFitInfo walks
     // the parameter enum; the registry order is our equivalent).
     const long_double pepoch = model.spin_reference_epoch().days;
     for (const auto& [name, parameter] : model.parameters()) {
         if (!parameter.is_fitted) {
+            continue;
+        }
+        // JUMP<k> and DMX_XXXX columns were appended explicitly above (they
+        // carry per-TOA match/range logic the generic dispatch can't express).
+        if (name.rfind("JUMP", 0) == 0 || name.rfind("DMX_", 0) == 0) {
             continue;
         }
         FitColumn column;

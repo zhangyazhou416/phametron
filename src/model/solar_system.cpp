@@ -7,6 +7,9 @@
 #include <cmath>
 #include <cstdio>
 
+#include "phametron/model/timing_model.hpp"
+#include <cstdio>
+
 namespace phametron {
 
 namespace {
@@ -24,6 +27,39 @@ constexpr double kGmPlanetC3[5] = {
 };
 constexpr double kAuLightSeconds = 499.00478364;      // AULTSC
 } // namespace
+
+double compute_dispersion_delay(double dm_total, double observing_frequency_hz) {
+    // TEMPO2 dm_delays.C:267: tdis1 = dmval/DM_CONST/1e-12/freqf^2 with
+    // DM_CONST = 2.41e-4 (the legacy constant; DM_CONST_SI = 1/DM_CONST/1e-12
+    // is the same expression rearranged).
+    if (observing_frequency_hz <= 1.0) {
+        return 0.0; // infinite frequency — no dispersion
+    }
+    constexpr double kDmConstLegacy = 2.41e-4;
+    return dm_total / kDmConstLegacy / 1.0e-12 / observing_frequency_hz /
+           observing_frequency_hz;
+}
+
+double dmx_step_value(const TimingModel& model, double sat_days) {
+    // TEMPO2 dm_delays.C:181-186: add DMX_k when sat in (DMXR1_k, DMXR2_k).
+    double step = 0.0;
+    for (int k = 1; k <= 400; ++k) {
+        char suffix[8];
+        std::snprintf(suffix, sizeof(suffix), "%04d", k);
+        const ParameterValue* dmx = model.find_parameter(std::string("DMX_") + suffix);
+        const ParameterValue* r1 = model.find_parameter(std::string("DMXR1_") + suffix);
+        const ParameterValue* r2 = model.find_parameter(std::string("DMXR2_") + suffix);
+        if (dmx == nullptr || !dmx->is_set || r1 == nullptr || !r1->is_set ||
+            r2 == nullptr || !r2->is_set) {
+            continue;
+        }
+        if (sat_days > static_cast<double>(r1->value) &&
+            sat_days < static_cast<double>(r2->value)) {
+            step += static_cast<double>(dmx->value);
+        }
+    }
+    return step;
+}
 
 SolarWindResult compute_solar_wind_delay(const SolarWindInput& input) {
     // TEMPO2 dm_delays.C: pos = psrPos (already propagated+normalized by the
