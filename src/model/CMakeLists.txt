@@ -3,6 +3,8 @@ set(PHAMETRON_MODEL_SOURCES
     astrometry.cpp
     binary/binary_model.cpp
     binary/bt.cpp
+    binary/btj.cpp
+    binary/btx.cpp
     binary/dd.cpp
     binary/dd_core.cpp
     binary/dd_derivs.cpp
@@ -12,6 +14,9 @@ set(PHAMETRON_MODEL_SOURCES
     binary/dds.cpp
     binary/ell1.cpp
     binary/ell1h.cpp
+    binary/ell1k.cpp
+    binary/mss.cpp
+    binary/t2.cpp
     parameter.cpp
     phase_reference.cpp
     spindown.cpp

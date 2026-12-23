@@ -62,15 +62,22 @@ for m in bt ell1 dd ddh ddgr ddk dds ell1h; do
 done
 ```
 
-M3 结果（2026-12-23）：7/8 模型锚定对拍通过（底座级 ≤ 7.3e-9 s）；torb 一致性的
-**直接验证**（二元−自转双重差分法，消去折叠影响）：BT ≤ 0.001 ns、ELL1 ≤ 0.0003 ns、
-DDH/DDS/DDGR/ELL1H 底座级、DD ≤ 1.03 ns（DEVIATIONS #9）、DDK 交叉项 ≤ 18.8 ns
-（DEVIATIONS #10；PM=0 或 PX=0 时逐位一致）。
+M3 结果（2026-12-23，M3b 补齐后共 13 模型）：12/13 锚定对拍通过（底座级
+≤ 7.3e-9 s）；torb 一致性的**直接验证**（二元−自转双重差分法，消去折叠影响）：
+BT ≤ 0.001 ns、ELL1 ≤ 0.0003 ns、DDH/DDS/DDGR/ELL1H/BTJ/MSS/T2-DD/T2-ELL1H
+底座级、DD ≤ 1.03 ns（DEVIATIONS #9）、DDK 交叉项 ≤ 18.8 ns（#10）。
 注意 ddgr.par 的 SI 由 mass2dd 从 MTOT/M2 派生（.par 里的 SINI 对 DDGR 无效），
 参数须使 x/ar < 1 否则 TEMPO2 自身报 brace<0。
 
-剩余 M3b 模型：BTJ/BTX/MSS/ELL1k/T2（低使用率，随需移植）。
-后续组（G5 fit、G6 noise…）随里程碑加入，流程相同。
+M3b 补充：BTJ ≤ 6.4e-9（跳变项逐位）、MSS ≤ 6.4e-9（SHAPMAX+Wex 项逐位）、
+T2-DD ≤ 6.5e-9、T2-ELL1H ≤ 6.4e-9（内嵌 Kopeikin/FW10 一致）、ELL1k ≤ 6.4e-9。
+**BTX ≤ 8.6e-5 s**：底座差被高振荡轨道混沌放大（FB0=1.74 Hz → d(torb)/d(bbat)
+≈ 8×10⁸ s/天，DEVIATIONS #14）——非实现偏差。
+
+G4b 数据：g4_binary/{btj,btx,ell1k,mss,t2_dd,t2_ell1h}.par（tempo2 侧运行需
+-nofit；注意 ELL1k 大小写不敏感匹配）。
+
+后续组（G6 noise…）随里程碑加入，流程相同。
 
 ## G5 — fitting（M4 验收）
 

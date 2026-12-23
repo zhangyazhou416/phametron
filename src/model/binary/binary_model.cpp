@@ -7,6 +7,8 @@
 
 #include "phametron/model/binary/binary_model.hpp"
 #include "phametron/model/binary/bt.hpp"
+#include "phametron/model/binary/btj.hpp"
+#include "phametron/model/binary/btx.hpp"
 #include "phametron/model/binary/dd.hpp"
 #include "phametron/model/binary/ddgr.hpp"
 #include "phametron/model/binary/ddh.hpp"
@@ -14,6 +16,9 @@
 #include "phametron/model/binary/dds.hpp"
 #include "phametron/model/binary/ell1.hpp"
 #include "phametron/model/binary/ell1h.hpp"
+#include "phametron/model/binary/ell1k.hpp"
+#include "phametron/model/binary/mss.hpp"
+#include "phametron/model/binary/t2.hpp"
 #include "phametron/model/timing_model.hpp"
 
 #include "internal/log_macros.hpp"
@@ -28,7 +33,7 @@ namespace phametron {
 // ---------------------------------------------------------------------------
 
 void BinaryModelRegistry::add(std::string name, Factory factory) {
-    entries_.emplace_back(std::move(name), factory);
+    entries_.emplace_back(normalize_param_name(name), factory);
 }
 
 std::unique_ptr<BinaryModel> BinaryModelRegistry::create(const std::string& name) const {
@@ -80,6 +85,21 @@ std::unique_ptr<BinaryModel> make_dds() {
 std::unique_ptr<BinaryModel> make_ell1h() {
     return std::make_unique<ELL1HModel>();
 }
+std::unique_ptr<BinaryModel> make_btj() {
+    return std::make_unique<BTJModel>();
+}
+std::unique_ptr<BinaryModel> make_btx() {
+    return std::make_unique<BTXModel>();
+}
+std::unique_ptr<BinaryModel> make_ell1k() {
+    return std::make_unique<ELL1kModel>();
+}
+std::unique_ptr<BinaryModel> make_mss() {
+    return std::make_unique<MSSModel>();
+}
+std::unique_ptr<BinaryModel> make_t2() {
+    return std::make_unique<T2Model>();
+}
 } // namespace
 
 const BinaryModelRegistry& binary_model_registry() {
@@ -93,6 +113,11 @@ const BinaryModelRegistry& binary_model_registry() {
         r.add("DDK", &make_ddk);
         r.add("DDS", &make_dds);
         r.add("ELL1H", &make_ell1h);
+        r.add("BTJ", &make_btj);
+        r.add("BTX", &make_btx);
+        r.add("ELL1k", &make_ell1k);
+        r.add("MSS", &make_mss);
+        r.add("T2", &make_t2);
         return r;
     }();
     return registry;
@@ -296,6 +321,51 @@ void register_binary_descriptors(ParameterRegistry& registry) {
         "MTOT", {}, "solar masses",
         "Total system mass (DDGR derives all PK parameters from MTOT/M2)",
         "Taylor & Weisberg 1989, ApJ 345, 434"));
+
+    // BTJ orbital-jump parameters (5 sets; TEMPO2 MAX_BPJ_JUMPS = 5).
+    for (int index = 1; index <= 5; ++index) {
+        const std::string suffix = std::to_string(index);
+        const std::vector<std::pair<std::string, std::string>> jump_params = {
+            {"BPJEP_" + suffix, "Epoch of orbital jump " + suffix + " (MJD)"},
+            {"BPJPH_" + suffix, "Orbital phase jump " + suffix + " (days)"},
+            {"BPJA1_" + suffix, "Projected semi-major axis jump " + suffix + " (lt-s)"},
+            {"BPJEC_" + suffix, "Eccentricity jump " + suffix},
+            {"BPJOM_" + suffix, "Longitude-of-periastron jump " + suffix + " (rad)"},
+            {"BPJPB_" + suffix, "Orbital period jump " + suffix + " (days)"},
+        };
+        for (const auto& [jp_name, jp_desc] : jump_params) {
+            ParameterDescriptor d;
+            d.name = jp_name;
+            d.units = jp_name.find("EP") != std::string::npos ? "MJD" : "";
+            d.description = jp_desc;
+            d.apply = [jp_name](TimingModel& model, const ParsedParLine& line) {
+                ParameterValue value;
+                value.name = jp_name;
+                value.value = parse_number_strict(line.value_text, jp_name + " value");
+                value.is_set = true;
+                value.is_fitted = line.fit_flag > 0;
+                model.set_parameter(std::move(value));
+            };
+            registry.add(std::move(d));
+        }
+    }
+    // MSS extra secular parameters.
+    registry.add(make_binary_numeric(
+        "A2DOT", {}, "lt-s/yr^2",
+        "Second derivative of the projected semi-major axis (MSS)",
+        "Wex 1998 formalism"));
+    registry.add(make_binary_numeric(
+        "OM2DOT", {}, "deg/yr^2",
+        "Second derivative of the longitude of periastron (MSS)",
+        "Wex 1998 formalism"));
+    registry.add(make_binary_numeric(
+        "E2DOT", {}, "",
+        "Second derivative of the eccentricity (MSS; scaled 1e-20 at read)",
+        "Wex 1998 formalism"));
+    registry.add(make_binary_numeric(
+        "ORBPX", {}, "mas",
+        "Orbital parallax (MSS; scaled 1/3.086e21 at read)",
+        "Kopeikin 1995, ApJ 439, L5"));
 
     // Orbital frequency polynomial FB0..FB19 (TEMPO2 param_fb.aSize = 20);
     // FB is an alias for FB0.
