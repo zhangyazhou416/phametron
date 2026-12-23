@@ -12,7 +12,7 @@ an external reference.**
 | [jpleph](#jpleph) | vendored (verbatim from TEMPO2) | TEMPO2 `third_party/jpleph` | JPL DE binary ephemeris reader |
 | [SOFA](#sofa) | vendored | github.com/handong1979/orbitdynamics | IAU SOFA (C): celestial-to-terrestrial chain |
 | [spdlog](#spdlog) | vendored (compiled) | github.com/gabime/spdlog | Structured logging (phasotron-style) |
-| [PGPLOT](#pgplot) | **external reference** | `../phasar/third_party/pgplot` | Residual plotting (C11 rewrite) |
+| [PGPLOT](#pgplot) | **external reference** | github.com/astronomy-software-hub/pgplot | Residual plotting (C11 rewrite) |
 
 ---
 
@@ -60,10 +60,12 @@ sources, matching the phasotron logging conventions: per-module sinks,
 
 ## PGPLOT (external reference — not vendored here)
 
-The graphics backend is the **C11 rewrite of PGPLOT 5.2.2** vendored in our
-sister project at `../phasar/third_party/pgplot` (the same dependency
-phasar uses). It is **referenced in place**, not copied, so both projects
-build from one checkout:
+The graphics backend is the **C11 rewrite of PGPLOT 5.2.2** from the
+[astronomy-software-hub/pgplot](https://github.com/astronomy-software-hub/pgplot)
+repository. Its checkout lives inside the sister project's tree at
+`../phasar/third_party/pgplot` (the same dependency phasar builds against),
+so Phametron **references it in place** — no copy — and both projects build
+from one checkout:
 
 ```
 phametron/CMakeLists.txt  ->  include(cmake/VendoredPGPLOT.cmake)
@@ -78,7 +80,8 @@ src/plot/plot.cpp  ->  links the objects into phametron_plot
 If the checkout is missing, configure warns and `--plot` degrades to an
 error message — the rest of Phametron builds unaffected.
 
-- Upstream layout: `phasar/third_party/pgplot` (VERSION, `include/pgplot`,
+- Upstream: <https://github.com/astronomy-software-hub/pgplot>
+- Local checkout: `../phasar/third_party/pgplot` (VERSION, `include/pgplot`,
   `src/`, `data/rgb.txt`)
 - License: the rewrite's own terms (see that tree's README); API-compatible
   with classic PGPLOT 5.2.2
