@@ -48,6 +48,7 @@ int main(int argc, char** argv) {
     std::string log_level_spec;
     std::string resid_path;
     std::string outpar_path;
+    std::string design_dump_path;
     long long   trace_index = -1;
     bool        nofit = false;
     bool        want_version = false;
@@ -68,6 +69,8 @@ int main(int argc, char** argv) {
                    "log level spec: 'debug' or 'module:level,...' (e.g. 'io.parfile:debug')");
     app.add_option("--resid", resid_path, "write residuals to this file");
     app.add_option("-o,--outpar", outpar_path, "write post-fit par file (TEMPO2 -outpar)");
+    app.add_option("--dump-design", design_dump_path,
+                   "write the fit design matrix (TEMPO2 -writeres format)");
     app.add_flag("-n,--nofit", nofit, "disable fitting (TEMPO2 -nofit)");
     app.add_flag("-v,--version", want_version, "print version");
     if (argc < 2) {
@@ -126,6 +129,21 @@ int main(int argc, char** argv) {
         if (do_fit) {
             const phametron::DesignMatrix design =
                 phametron::build_design_matrix(model, tim.toas, caches);
+            if (!design_dump_path.empty()) {
+                // TEMPO2 -writeres design.matrix format: i j design white
+                // (unweighted: the two columns are identical).
+                std::FILE* out = std::fopen(design_dump_path.c_str(), "w");
+                for (std::size_t i = 0; i < design.residuals.size(); ++i) {
+                    for (std::size_t j = 0; j < design.columns.size(); ++j) {
+                        std::fprintf(out, "%zu %zu %lg %lg\n", i, j,
+                                     design.columns[j].values[i],
+                                     design.columns[j].values[i] / design.errors[i]);
+                    }
+                    std::fprintf(out, "\n");
+                }
+                std::fclose(out);
+                PHAMETRON_LOG_INFO("cli", "wrote design matrix to {}", design_dump_path);
+            }
             const phametron::FitSolution solution =
                 phametron::solve_least_squares_qr(design, /*rescale_by_chisq=*/true);
             phametron::apply_parameter_updates(model, design, solution);

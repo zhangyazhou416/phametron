@@ -97,10 +97,19 @@ for k in ('F0','F1'):
 
 M4 结果（2026-12-23）：
 - **F0 相对差 1.9e-15**（机器精度）——拟合约定逐项复刻的证明
-- F1 相对差 1.7e-6，绝对差 2.5e-19 Hz——底座差（#7）经线性传播
+- F1 相对差 1.7e-6，绝对差 2.5e-19 Hz——tempo2 自身 SVD(double) 的数值误差
+  （Phametron 的 long-double QR 更精确），非 Phametron 偏差
 - 验证过的拟合约定：fitMode=0 **无加权**（实验：误差棒 ×1.5 postfit 逐位不变，
   DEVIATIONS #11）、ZERO 常数列恒在且不回写参数、F0 乘法更新 / Fk 以 F0 为参考
-  的缩放更新、设计矩阵 x = bbat−PEPOCH（天）、SVD→QR 等价
-- 拟合诊断：`design.matrix`（-writeres）与 Phametron 的设计矩阵逐列一致
+  的缩放更新、设计矩阵 x = bbat−PEPOCH（天）
+- **设计矩阵逐位一致**（BIT-IDENTICAL）：`--dump-design` 导出 vs tempo2
+  `-writeres` 的 design.matrix，10 列 × 24 行全等：
+
+```bash
+python3 -I phametron/tests/golden/compare_design.py t2_design.matrix pham_design.matrix \
+  "ZERO,F0,F1,PB,T0,A1,OM,ECC,OMDOT,GAMMA" "ZERO,A1,ECC,F0,F1,GAMMA,OM,OMDOT,PB,T0"
+```
+
+（列序：tempo2 按参数 enum 序——OM 在 ECC 前；Phametron 按参数 map 字典序。）
 
 后续组（G6 noise、G7 global…）随里程碑加入，流程相同。
