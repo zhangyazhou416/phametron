@@ -103,8 +103,16 @@ F0 一致到 3.1e-15 相对（unweighted 的 G5 结果不变，两模式分别�
 24/24 底座级（6.9 ns）；DM/DMX_0001/DMX_0002 解一致到 1.5e-6 相对
 （条件数 ~1e8 的底座放大；单频时系统奇异见 #16）。
 
-数据：/tmp/g4/{jump,dmx,nojump,j1only,j1all}.par + rich.tim +
-rich_multifreq.tim（24 TOA）。
+G5 误差棒（unweighted）：outpar 第 4 列 = update 后 display 误差
+（t2UpdateFunc 的 error 语义：F0 原样、Fk xerr/86400^(k+1)/scale×F0）——
+F0 误差 2.9579033e-7 vs 2.9579040e-7（2.3e-13 绝对）、F1 误差
+1.982790e-13 vs 1.982790e-13（2.3e-19 绝对）✅。
+
+ORBIFUNC（ELL1 轨道相位表，SIFUNC 1 + 20 行 ORBIFUNC<n> 连写表）：
+minimal.tim 8/8 底座级 ✅（sinc 插值逐位一致，#18 的连写怪癖）。
+
+数据：/tmp/g4/{jump,dmx,nojump,j1only,j1all,orbifunc}.par + rich.tim +
+rich_multifreq.tim。
 
 后续组（G7 noise…）随里程碑加入，流程相同。
 

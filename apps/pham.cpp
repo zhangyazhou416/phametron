@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -130,8 +131,10 @@ int main(int argc, char** argv) {
         // solve per iteration; nits defaults to 1.
         model.config().weighted_fit = weighted;
         const bool do_fit = !nofit && phametron::has_fitted_parameters(model);
+        phametron::DesignMatrix design;
+        phametron::FitSolution solution;
         if (do_fit) {
-            const phametron::DesignMatrix design =
+            design =
                 phametron::build_design_matrix(model, tim.toas, caches);
             if (!design_dump_path.empty()) {
                 // TEMPO2 -writeres design.matrix format: i j design white
@@ -148,7 +151,7 @@ int main(int argc, char** argv) {
                 std::fclose(out);
                 PHAMETRON_LOG_INFO("cli", "wrote design matrix to {}", design_dump_path);
             }
-            const phametron::FitSolution solution =
+            solution =
                 phametron::solve_least_squares_qr(design, /*rescale_by_chisq=*/true);
             phametron::apply_parameter_updates(model, design, solution);
 
@@ -222,8 +225,20 @@ int main(int argc, char** argv) {
 
         if (!outpar_path.empty()) {
             // TEMPO2 -outpar: post-fit par file with the updated values and
-            // errors (fit flags preserved).
-            phametron::write_par_file(model, outpar_path);
+            // errors (fit flags preserved). Column-name -> uncertainty map
+            // from the solve (same order as the design-matrix columns).
+            // The display uncertainties live on the parameters after
+            // apply_parameter_updates (per-update unit conversions, e.g.
+            // Fk: xerr/86400^(k+1)/scale*F0) — read them back from the model.
+            (void)design;
+            (void)solution;
+            std::map<std::string, double> uncertainties;
+            for (const auto& [name, parameter] : model.parameters()) {
+                if (parameter.is_fitted && parameter.uncertainty > 0) {
+                    uncertainties[name] = parameter.uncertainty;
+                }
+            }
+            phametron::write_par_file(model, outpar_path, uncertainties);
         }
     } catch (const phametron::Error& error) {
         // PHAMETRON_THROW already logged the message once at error level.

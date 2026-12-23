@@ -60,6 +60,8 @@ struct PulsarParConfig {
     bool        planet_shapiro = true; ///< TEMPO2 PLANET_SHAPIRO default
     bool        troposphere = true;   ///< TEMPO2 correctTroposphere default (delay wired M2b)
     bool        weighted_fit = false; ///< TEMPO2 fitMode: 0 = unweighted (default)
+    int         ifunc_mode = 1;       ///< table interpolation mode: 1 = sinc,
+                                      ///< 2 = linear (TEMPO2 param_ifunc.val[0])
 };
 
 class TimingModel {
@@ -145,7 +147,23 @@ public:
     /// Jump parameters (TEMPO2 jumpVal[k], seconds) — one per JUMP par entry.
     /// The k-th jump (0-based) maps to jumps_[k]; keys "JUMP1", "JUMP2", ...
     /// appear as fitted parameters "JUMP<1-based>".
+    /// ORBIFUNC table entries (ELL1 orbital-phase correction), in par order.
+    const std::vector<double>& orbifunc_times() const { return orbifunc_times_; }
+    const std::vector<double>& orbifunc_values() const { return orbifunc_values_; }
+    /// TEMPO2 readParfile ORBIFUNC: entries arrive as `ORBIFUNC <n> <T> <V> <E>`
+    /// lines; entry n overwrites slot n-1 (array grows to max n seen).
+    void add_orbifunc_entry(int index, double time_mjd, double value_orbits);
+
     const std::vector<JumpSpec>& jumps() const { return jumps_; }
+    /// 1-based index of a jump in jumps() (matches the JUMP<n> parameter keys).
+    std::size_t jumps_index(const JumpSpec& jump) const {
+        for (std::size_t i = 0; i < jumps_.size(); ++i) {
+            if (&jumps_[i] == &jump) {
+                return i + 1;
+            }
+        }
+        return 0;
+    }
     std::size_t jump_count() const { return jumps_.size(); }
 
 private:
@@ -156,6 +174,8 @@ private:
     PulsarParConfig config_;
     std::vector<std::string> unknown_lines_;
     std::vector<JumpSpec> jumps_;
+    std::vector<double> orbifunc_times_;
+    std::vector<double> orbifunc_values_;
 };
 
 } // namespace phametron

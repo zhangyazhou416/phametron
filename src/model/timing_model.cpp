@@ -75,6 +75,19 @@ MJD TimingModel::position_reference_epoch() const {
     return spin_reference_epoch();
 }
 
+void TimingModel::add_orbifunc_entry(int index, double time_mjd, double value_orbits) {
+    // TEMPO2 orbifuncT/V arrays are 1-based (slot n-1); entry n grows the
+    // table even when it skips indices (sparse slots read as 0 there — we
+    // keep a dense vector, which matches every real table).
+    const std::size_t slot = static_cast<std::size_t>(index) - 1;
+    if (orbifunc_times_.size() <= slot) {
+        orbifunc_times_.resize(slot + 1, 0.0);
+        orbifunc_values_.resize(slot + 1, 0.0);
+    }
+    orbifunc_times_[slot]  = time_mjd;
+    orbifunc_values_[slot] = value_orbits;
+}
+
 void TimingModel::add_jump(JumpSpec jump) {
     // TEMPO2: jumpVal[k] is read from the JUMP line itself (str4/str3); the
     // fitted parameter is registered as "JUMP<1-based>" in seconds.

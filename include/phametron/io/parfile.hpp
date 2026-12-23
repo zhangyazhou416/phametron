@@ -17,6 +17,7 @@
 
 #include "phametron/model/timing_model.hpp"
 
+#include <map>
 #include <string>
 
 namespace phametron {
@@ -30,6 +31,10 @@ TimingModel read_par_file(const std::string& path);
 /// Write a TimingModel back out in TEMPO2-compatible format (post-fit .par).
 /// Parameters that were set print as `NAME VALUE [FIT]`; unknown lines are
 /// echoed verbatim at the end. Pure .par files round-trip bit-exactly.
-void write_par_file(const TimingModel& model, const std::string& path);
+/// @param uncertainties parameter name -> post-fit uncertainty (the 4th
+/// outpar column, TEMPO2 format `NAME value fit err`); empty = no err column.
+void write_par_file(const TimingModel&                     model,
+                    const std::string&                     path,
+                    const std::map<std::string, double>&   uncertainties = {});
 
 } // namespace phametron

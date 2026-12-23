@@ -81,6 +81,43 @@ TimingModel read_par_file(const std::string& path) {
         // JUMP/SATJUMP carry the rest-of-line as the condition+value spec —
         // tokenize before the registry lookup (TEMPO2 reads the raw line).
         const std::string upper_name = normalize_param_name(parsed.name);
+        // SIFUNC <mode>: table interpolation selector (1 = sinc, 2 = linear)
+        // — readParfile.C:573 stores it in param_ifunc.val[0], which the
+        // ELL1 ORBIFUNC block reads to choose its interpolation.
+        if (upper_name == "SIFUNC") {
+            std::istringstream rest_stream(raw_line);
+            std::string keyword;
+            int mode = 0;
+            rest_stream >> keyword >> mode;
+            model.config().ifunc_mode = mode;
+            continue;
+        }
+        // ORBIFUNC<n> T V E (readParfile.C:1549): the index is written
+        // glued to the keyword ("ORBIFUNC3 ...") — sscanf(str+8) reads it
+        // from inside the token; a space before the number is unparseable
+        // in TEMPO2 itself (the number lands on stack garbage).
+        if (upper_name.rfind("ORBIFUNC", 0) == 0 && upper_name.size() > 8) {
+            const std::string index_text = upper_name.substr(8);
+            int index = 0;
+            try {
+                index = std::stoi(index_text);
+            } catch (const std::invalid_argument&) {
+                index = -1;
+            }
+            if (index < 1) {
+                PHAMETRON_THROW(ParFileError,
+                                "{}:{}: ORBIFUNC index must be a positive integer "
+                                "glued to the keyword (TEMPO2: 'ORBIFUNC3 ...')",
+                                path, line_number);
+            }
+            // The row carries <T(MJD)> <V(orbits)> [<E>] after the keyword.
+            std::istringstream rest_stream(raw_line);
+            std::string keyword;
+            double time_mjd = 0, value_orbits = 0;
+            rest_stream >> keyword >> time_mjd >> value_orbits;
+            model.add_orbifunc_entry(index, time_mjd, value_orbits);
+            continue;
+        }
         if (upper_name == "JUMP" || upper_name == "SATJUMP") {
             std::string rest = raw_line;
             const std::size_t first = rest.find_first_not_of(" \t");
@@ -131,7 +168,9 @@ TimingModel read_par_file(const std::string& path) {
     return model;
 }
 
-void write_par_file(const TimingModel& model, const std::string& path) {
+void write_par_file(const TimingModel&                   model,
+                    const std::string&                   path,
+                    const std::map<std::string, double>& uncertainties) {
     std::ofstream file(path);
     if (!file) {
         PHAMETRON_THROW(IoError, "cannot open output par file '{}' (errno {})", path, errno);
@@ -169,8 +208,41 @@ void write_par_file(const TimingModel& model, const std::string& path) {
         }
         if (value->is_fitted) {
             file << " 1";
+            const auto it = uncertainties.find(descriptor.name);
+            if (it != uncertainties.end()) {
+                // TEMPO2 outpar's 4th column: the post-fit uncertainty.
+                char err_buffer[64];
+                std::snprintf(err_buffer, sizeof(err_buffer), "%.17Lg",
+                              static_cast<long double>(it->second));
+                file << "  " << err_buffer;
+            }
         }
         file << "\n";
+    }
+
+    // JUMP lines (TEMPO2 rewrites the value token inside the condition text:
+    // `JUMP <cond-tokens sans value/fit> <updated value> <fit>`).
+    for (const JumpSpec& jump : model.jumps()) {
+        const std::string key = "JUMP" + std::to_string(model.jumps_index(jump));
+        const ParameterValue* value = model.find_parameter(key);
+        // Condition tokens without the trailing value/fit pair.
+        std::string prefix = jump.condition_text;
+        prefix.erase(prefix.find_last_not_of(" \t") + 1);
+        // Drop trailing tokens: 2 for range kinds (value, fit), else value+fit
+        // are tokens 3-4 (NAME/TEL) or 3-4 (-flag), i.e. also the last 2.
+        for (int drop = 0; drop < 2; ++drop) {
+            const std::size_t last_space = prefix.find_last_of(" \t");
+            if (last_space != std::string::npos) {
+                prefix = prefix.substr(0, last_space);
+            }
+        }
+        file << (jump.is_sat_jump ? "SATJUMP " : "JUMP ") << prefix;
+        if (value != nullptr) {
+            char buffer[128];
+            std::snprintf(buffer, sizeof(buffer), " %.17Lg", value->value);
+            file << buffer;
+        }
+        file << (jump.fitted ? " 1" : " 0") << "\n";
     }
 
     for (const std::string& unknown_line : model.unknown_lines()) {
