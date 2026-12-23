@@ -11,6 +11,7 @@
 #include "phametron/io/parfile.hpp"
 #include "phametron/io/timfile.hpp"
 #include "phametron/pipeline/pipeline.hpp"
+#include "phametron/plot/plot.hpp"
 
 #include <memory>
 
@@ -50,6 +51,8 @@ int main(int argc, char** argv) {
     std::string resid_path;
     std::string outpar_path;
     std::string design_dump_path;
+    std::string plot_device;
+    std::string plot_kind_text = "time";
     long long   trace_index = -1;
     bool        nofit = false;
     bool        weighted = false;
@@ -73,6 +76,10 @@ int main(int argc, char** argv) {
     app.add_option("-o,--outpar", outpar_path, "write post-fit par file (TEMPO2 -outpar)");
     app.add_option("--dump-design", design_dump_path,
                    "write the fit design matrix (TEMPO2 -writeres format)");
+    app.add_option("--plot", plot_device,
+                   "plot residuals to this PGPLOT device (e.g. /tmp/r.ps/cps)");
+    app.add_option("--plot-kind", plot_kind_text,
+                   "plot kind: 'time' (default) or 'freq'");
     app.add_flag("-n,--nofit", nofit, "disable fitting (TEMPO2 -nofit)");
     app.add_flag("-w,--weighted", weighted,
                  "weighted fit, psr_e = toaErr (TEMPO2 fitMode 1; default unweighted)");
@@ -221,6 +228,12 @@ int main(int argc, char** argv) {
             }
             std::fclose(out);
             PHAMETRON_LOG_INFO("cli", "wrote residuals to {}", resid_path);
+        }
+
+        if (!plot_device.empty()) {
+            phametron::plot_residuals(phametron::parse_plot_kind(plot_kind_text),
+                                      tim.toas, caches, plot_device,
+                                      model.config().pulsar_name);
         }
 
         if (!outpar_path.empty()) {

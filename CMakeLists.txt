@@ -46,6 +46,9 @@ include(Dependencies)
 find_package(Threads REQUIRED)
 
 add_subdirectory(third_party)
+# PGPLOT (C11 rewrite vendored in the sister project's third_party) — see
+# cmake/VendoredPGPLOT.cmake for the source-location logic.
+include(cmake/VendoredPGPLOT.cmake)
 
 # ---------------------------------------------------------------------------
 # Targets — library layers in strict DAG order:

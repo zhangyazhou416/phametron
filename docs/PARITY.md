@@ -39,7 +39,7 @@ TEMPO2 乱的部分（上帝对象、全局变量、strcmp 分发、定长数组
 | 拟合 | t2fit.C 2277 行 + stdFitFuncs if-else | `fit` 模块：LinearFitter 接口 + 约束表 | 拟合参数/误差对拍 |
 | 噪声 | EFAC/EQUAD/TNEF/TNEQ/ECORR/cholesky 协方差 | `fit/noise_model` 值对象 | 权重与 chisq 对拍 |
 | 输出 | 残差/新 par/polyco 等 13 种文件，textOutput.C 2175 行 | `io` 写出器（格式兼容） | 文件逐值对拍 |
-| CLI | 45+ 选项 + 插件入口 | `pham` 兼容核心集 | 脚本无感迁移 |
+| CLI | ~31 选项（tempo2.C 14 + preProcess.C 17）+ 插件入口 | `pham` 兼容核心集 | 脚本无感迁移 |
 | 多脉冲星全局拟合 | forceGlobalFit 全局变量 | `Session` 多模型 + GlobalFitContext | 全局拟合对拍 |
 | polyco 预测 | tempo2pred.c + polyco.C | `predict` 模块（与 Phasotron 的 predict 同源） | polyco 逐值对拍 |
 
@@ -182,7 +182,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 
 | TEMPO2 功能 | Phametron 决策 |
 |-------------|----------------|
-| PGPLOT 绘图（plk 的残差图等） | **保留 PGPLOT 绘图能力**：使用 Phasar vendored 的 PGPLOT（`../phasar/third_party/pgplot`，与姊妹项目同一份依赖）。绘图作为库内 `plot` 模块（残差-时间/频率、直方图），不做 dlopen 插件壳；plk 式交互 GUI 延后 |
+| PGPLOT 绘图（plk 的残差图等） | **已完成 M5b**：Phasar vendored 的 C11 PGPLOT（`../phasar/third_party/pgplot`，外部引用不拷贝——`cmake/VendoredPGPLOT.cmake`），`plot` 模块渲染残差-时间/残差-频率（`--plot dev --plot-kind time|freq`，PS/PNG/X11 驱动按平台探针）；不做 dlopen 插件壳，plk 式交互 GUI 延后 |
 | 68 个一次性分析插件（GW 探测族、simulDM、fake 等） | 计算核心（谱估计、cholesky、模拟）以库 API 提供；壳层不再做插件系统，扩展走库 + Python |
 | dlopen 插件 ABI | 不保留——历史包袱（全结构暴露）。Phametron 的扩展点是注册表，编译期即类型安全 |
 | CVS `$Id` / displayVersion 机制 | 删除 |
