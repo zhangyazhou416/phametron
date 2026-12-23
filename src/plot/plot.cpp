@@ -75,10 +75,10 @@ bool plot_residuals(PlotKind                     kind,
                             : "Phametron residuals — " + pulsar_name;
     if (kind == PlotKind::ResidualTime) {
         cpgenv(x_min - x_pad, x_max + x_pad, y_min - y_pad, y_max + y_pad, 0, 0);
-        cpglab("SAT (MJD)", "residual (\\gm\\us)", title.c_str());
+        cpglab("SAT (MJD)", "residual (microseconds)", title.c_str());
     } else {
         cpgenv(x_min - x_pad, x_max + x_pad, y_min - y_pad, y_max + y_pad, 0, 0);
-        cpglab("observing frequency (MHz)", "residual (\\gm\\us)", title.c_str());
+        cpglab("observing frequency (MHz)", "residual (microseconds)", title.c_str());
     }
 
     // Symbols first, then a guide line through the points in time order.
