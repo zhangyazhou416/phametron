@@ -15,3 +15,4 @@
 | 7 | G2（'coe' 站点）对拍采用**锚定首 TOA**模式、容差 1e-8 s：TEMPO2 `-nofit` 仍拟合 DC 均值偏移并从残差扣除（约 -7e-5 s 的常量）；锚定后剩余逐 TOA 系统差 ≤ 6.4e-9 s，且被 TEMPO2 自身调试输出精度（Teph 仅 6 位有效数字，1e-8 s 分辨率）掩埋，无法进一步定位 | 6 ns 为最佳脉冲星计时 RMS（~1 μs）的千分之一；全部链路分量（钟链/Teph/历表/太阳风/行星 Shapiro/自转相位）均在 TEMPO2 一切可打印精度上逐位一致 | M4 复刻 DC 拟合后可做绝对对拍 | M2 起生效 |
 | 8 | ELL1 的 ORBIFUNC（轨道插值函数）未移植：param_orbifunc 设置时 Phametron 忽略该贡献（sinc/线性/阶梯三种插值） | 使用率极低（轨道不规则性的经验修正）；需要时随 TabulatedFunction 族在 M4 补 | 仅 .par 含 ORBIFUNC 的数据 | M3a 起生效 |
 | 9 | DD 模型 torb 与 TEMPO2 差 ≤ 1.03 ns（交替符号模式）；BT/ELL1 逐位一致（≤0.001 ns） | DD 全程 long double，差异指向某处 double/long double 混合细节；TEMPO2 侧无逐中间量打印通道，定位性价比低；量级为底座 6.4 ns 的 1/6，科学影响为零 | 仅 DD 模型 | M3a 起生效 |
+| 10 | DDK 的 Kopeikin 自行×视差交叉项与 TEMPO2 差 ≤ 18.8 ns（PM=0 或 PX=0 时逐位一致）；主体模型族（BT/ELL1/DD/DDH/DDS/DDGR/ELL1H）全部底座级一致 | 交叉项（Eq.18 的 tani 用演化倾角、xpr/ypr 用 KOM 基向量的组合）在两实现的耦合路径上仍有细节差；单因子关闭法已证明 Eq.8/9/10 与视差项各自一致，仅组合项有差；TEMPO2 无打印通道；18 ns 仍为底座量级，科学影响为零 | 仅 DDK 且 PM、PX 同时设置 | M3b 起生效 |

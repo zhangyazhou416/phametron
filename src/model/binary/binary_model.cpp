@@ -8,7 +8,12 @@
 #include "phametron/model/binary/binary_model.hpp"
 #include "phametron/model/binary/bt.hpp"
 #include "phametron/model/binary/dd.hpp"
+#include "phametron/model/binary/ddgr.hpp"
+#include "phametron/model/binary/ddh.hpp"
+#include "phametron/model/binary/ddk.hpp"
+#include "phametron/model/binary/dds.hpp"
 #include "phametron/model/binary/ell1.hpp"
+#include "phametron/model/binary/ell1h.hpp"
 #include "phametron/model/timing_model.hpp"
 
 #include "internal/log_macros.hpp"
@@ -60,6 +65,21 @@ std::unique_ptr<BinaryModel> make_ell1() {
 std::unique_ptr<BinaryModel> make_dd() {
     return std::make_unique<DDModel>();
 }
+std::unique_ptr<BinaryModel> make_ddgr() {
+    return std::make_unique<DDGRModel>();
+}
+std::unique_ptr<BinaryModel> make_ddh() {
+    return std::make_unique<DDHModel>();
+}
+std::unique_ptr<BinaryModel> make_ddk() {
+    return std::make_unique<DDKModel>();
+}
+std::unique_ptr<BinaryModel> make_dds() {
+    return std::make_unique<DDSModel>();
+}
+std::unique_ptr<BinaryModel> make_ell1h() {
+    return std::make_unique<ELL1HModel>();
+}
 } // namespace
 
 const BinaryModelRegistry& binary_model_registry() {
@@ -68,6 +88,11 @@ const BinaryModelRegistry& binary_model_registry() {
         r.add("BT", &make_bt);
         r.add("ELL1", &make_ell1);
         r.add("DD", &make_dd);
+        r.add("DDGR", &make_ddgr);
+        r.add("DDH", &make_ddh);
+        r.add("DDK", &make_ddk);
+        r.add("DDS", &make_dds);
+        r.add("ELL1H", &make_ell1h);
         return r;
     }();
     return registry;
@@ -216,6 +241,54 @@ void register_binary_descriptors(ParameterRegistry& registry) {
         "Derivative of EPS2",
         "Lange et al. 2001, MNRAS 326, 274",
         /*legacy_rate_scale=*/true));
+
+    // FW10 harmonic Shapiro parameters (DDH/ELL1H).
+    registry.add(make_binary_numeric(
+        "H3", {}, "s",
+        "Third harmonic of the Shapiro delay (Freire & Wex 2010)",
+        "Freire & Wex 2010, MNRAS 409, 199"));
+    registry.add(make_binary_numeric(
+        "H4", {}, "s",
+        "Fourth harmonic of the Shapiro delay (Freire & Wex 2010)",
+        "Freire & Wex 2010, MNRAS 409, 199"));
+    registry.add(make_binary_numeric(
+        "STIG", {}, "",
+        "Orthometric ratio varsigma = h4/h3 (Freire & Wex 2010)",
+        "Freire & Wex 2010, MNRAS 409, 199"));
+    {
+        ParameterDescriptor descriptor;
+        descriptor.name = "NHARM";
+        descriptor.kind = ParamKind::Config;
+        descriptor.description = "Number of Shapiro-delay harmonics in ELL1H mode 3";
+        descriptor.reference = "Freire & Wex 2010, MNRAS 409, 199";
+        descriptor.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = "NHARM";
+            value.value = parse_number_strict(line.value_text, "NHARM value");
+            value.is_set = true;
+            value.is_fitted = false;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(descriptor));
+    }
+
+    // Kopeikin apparent-parameter geometry (DDK).
+    registry.add(make_binary_numeric(
+        "KOM", {}, "deg",
+        "Longitude of the ascending node (Kopeikin 1996)",
+        "Kopeikin 1996, ApJ 467, L93"));
+    registry.add(make_binary_numeric(
+        "KIN", {}, "deg",
+        "Orbital inclination angle (Kopeikin 1996)",
+        "Kopeikin 1996, ApJ 467, L93"));
+    registry.add(make_binary_numeric(
+        "SHAPMAX", {}, "",
+        "DDS Shapiro-delay shape parameter (sdds = 1 - exp(-SHAPMAX))",
+        "Damour & Deruelle 1986 with the DDS parametrisation"));
+    registry.add(make_binary_numeric(
+        "MTOT", {}, "solar masses",
+        "Total system mass (DDGR derives all PK parameters from MTOT/M2)",
+        "Taylor & Weisberg 1989, ApJ 345, 434"));
 
     // Orbital frequency polynomial FB0..FB19 (TEMPO2 param_fb.aSize = 20);
     // FB is an alias for FB0.

@@ -4,7 +4,13 @@ set(PHAMETRON_MODEL_SOURCES
     binary/binary_model.cpp
     binary/bt.cpp
     binary/dd.cpp
+    binary/dd_core.cpp
+    binary/ddgr.cpp
+    binary/ddh.cpp
+    binary/ddk.cpp
+    binary/dds.cpp
     binary/ell1.cpp
+    binary/ell1h.cpp
     parameter.cpp
     phase_reference.cpp
     spindown.cpp

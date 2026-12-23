@@ -10,6 +10,7 @@
 #include "phametron/model/binary/dd.hpp"
 #include "phametron/model/binary/ell1.hpp"
 #include "phametron/model/timing_model.hpp"
+#include "phametron/model/component.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -86,7 +87,13 @@ int main() {
     const TimingModel silent = read_par_file(no_model);
     threw = false;
     try {
-        (void)silent.binary_delay_seconds(MJD(55265.0L));
+        ToaInput probe;
+        probe.site_arrival_time = MJD(55265.0L);
+        ToaCache probe_cache;
+        probe_cache.barycentric_arrival_time = MJD(55265.0L);
+        probe_cache.barycentric_time_ready = true;
+        TimingContext ctx{silent, probe, probe_cache, 0};
+        (void)silent.binary_delay_seconds(ctx);
     } catch (const Error& error) {
         threw = error.code() == ErrorCode::ParFileError;
     }
@@ -102,11 +109,17 @@ int main() {
     // recomputation of the TEMPO2 formula for the fixture values.
     const TimingModel bt_model = read_par_file(
         std::string(PHAMETRON_TEST_DATA) + "/binary_bt_fixture.par");
-    const long_double torb = bt_model.binary_delay_seconds(MJD(55265.0L));
+    ToaInput probe;
+    probe.site_arrival_time = MJD(55265.0L);
+    ToaCache probe_cache;
+    probe_cache.barycentric_arrival_time = MJD(55265.0L);
+    probe_cache.barycentric_time_ready = true;
+    TimingContext ctx{bt_model, probe, probe_cache, 0};
+    const long_double torb = bt_model.binary_delay_seconds(ctx);
     (void)torb; // exact value covered by the G4 golden comparison
 
     // Determinism: same input -> identical output.
-    CHECK(bt_model.binary_delay_seconds(MJD(55265.0L)) == torb);
+    CHECK(bt_model.binary_delay_seconds(ctx) == torb);
 
     testkit::section("ELL1: small-eccentricity limit");
 

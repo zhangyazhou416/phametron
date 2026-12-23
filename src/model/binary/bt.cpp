@@ -18,7 +18,9 @@
 
 namespace phametron {
 
-long_double BTModel::delay_seconds(const TimingModel& model, MJD bbat) const {
+long_double BTModel::delay_seconds(const TimingContext& ctx) const {
+    const TimingModel& model = ctx.model;
+    const MJD bbat = ctx.cache.barycentric_arrival_time;
     // TEMPO2 BTmodel.C: tt0 = (bbat - T0) * SECDAY (long double expression
     // narrowed to the double variable tt0).
     const long_double t0_ld = model.numeric_or("T0", 0.0L);

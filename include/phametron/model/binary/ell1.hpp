@@ -12,7 +12,7 @@ namespace phametron {
 class ELL1Model final : public BinaryModel {
 public:
     std::string_view name() const override { return "ELL1"; }
-    long_double delay_seconds(const TimingModel& model, MJD bbat) const override;
+    long_double delay_seconds(const TimingContext& ctx) const override;
 };
 
 } // namespace phametron

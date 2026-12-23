@@ -287,17 +287,18 @@ void stage_solar_system(const TimingModel&    model,
 
 // --- stage: binary orbit delay -----------------------------------------------
 
-void stage_binary_delay(const TimingModel&     model,
-                        std::vector<ToaCache>& caches,
-                        long long              traced_index) {
+void stage_binary_delay(const TimingModel&            model,
+                        const std::vector<ToaInput>&  toas,
+                        std::vector<ToaCache>&        caches,
+                        long long                     traced_index) {
     const Clock::time_point start = Clock::now();
 
     const BinaryModel* binary = model.binary_model();
     for (std::size_t i = 0; i < caches.size(); ++i) {
         // TEMPO2 formResiduals.C: torb is evaluated at bbat (== bat while the
         // Shklovskii term is zero) and fed into the spin phase as deltaT.
-        caches[i].binary_delay_seconds =
-            model.binary_delay_seconds(caches[i].barycentric_arrival_time);
+        TimingContext ctx{model, toas[i], caches[i], i};
+        caches[i].binary_delay_seconds = model.binary_delay_seconds(ctx);
         if (static_cast<long long>(i) == traced_index) {
             if (binary == nullptr) {
                 trace_add(caches[i], "binary_delay", "none (no binary model)");
@@ -497,7 +498,7 @@ std::vector<ToaCache> compute_residuals(const TimingModel&            model,
             }
         }
     }
-    stage_binary_delay(model, caches, traced_index);
+    stage_binary_delay(model, toas, caches, traced_index);
     stage_spin_phase(model, caches, traced_index);
     stage_residual_formation(model, ephem, time_ephemeris_ptr, sky_state, parallax,
                              toas, caches, traced_index);

@@ -14,8 +14,7 @@
 |--------|------|------|
 | M1 ✅ | core（日志/错误/强类型时间）+ par/tim 读取 + 自转模型残差 + `--trace` | G1（'@' TOA）8/8 逐位一致 vs TEMPO2 |
 | M2 ✅ | 钟链图搜索 + DE440 历表 + IF99 时间历表 TT-TDB + Roemer/Shapiro 迭代 + 太阳风 + 行星 Shapiro | G2（'coe' 站点）8/8 ≤ 6.4 ns |
-| M3a ✅ | 二元注册表 + BT/ELL1/DD（BT/ELL1 的 torb 逐位一致） | G4：3/3 ≤ 7.3 ns |
-| M3b | DDK/DDS/DDGR/DDH/ELL1H/ELL1k/BTJ/BTX/MSS/T2 | G4b 对拍 |
+| M3 ✅ | 二元注册表 + 8 模型（BT/ELL1/DD/DDH/DDGR/DDK/DDS/ELL1H）；剩余 BTJ/BTX/MSS/ELL1k/T2 按需 | G4：7/8 ≤ 7.3 ns（DDK 交叉项 ≤ 18.8 ns） |
 | M4 | 拟合器（Normal/QR/SVD/Cholesky）+ jump/DMX + 噪声 | G5/G6 对拍 |
 | M5 | 完整 CLI 兼容、PGPLOT 绘图、文档定稿 | G7/G8 全通过 |
 

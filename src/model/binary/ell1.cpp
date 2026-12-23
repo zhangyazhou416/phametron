@@ -23,7 +23,9 @@ constexpr double kEll1SolarMassTime = 4.925490947e-6;
 constexpr int kMaxEll1FbIndex = 20;
 } // namespace
 
-long_double ELL1Model::delay_seconds(const TimingModel& model, MJD bbat) const {
+long_double ELL1Model::delay_seconds(const TimingContext& ctx) const {
+    const TimingModel& model = ctx.model;
+    const MJD bbat = ctx.cache.barycentric_arrival_time;
     // a0/b0 are always zero in ELL1model.C ("WHAT SHOULD THESE BE?").
     const double a0 = 0.0;
     const double b0 = 0.0;

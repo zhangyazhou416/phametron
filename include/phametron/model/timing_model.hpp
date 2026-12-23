@@ -122,12 +122,12 @@ public:
     /// The configured binary model, or nullptr when none is active.
     const BinaryModel* binary_model() const { return binary_model_.get(); }
 
-    /// Binary orbit delay (TEMPO2's `torb`) in seconds at the barycentric
-    /// binary arrival time `bbat`. Zero when no binary model applies; TEMPO2
+    /// Binary orbit delay (TEMPO2's `torb`) in seconds for the observation
+    /// described by the context. Zero when no binary model applies; TEMPO2
     /// gates the whole binary section on PB or FB0 being set
     /// (formResiduals.C). Throws ParFileError when PB/FB0 is set but no
     /// BINARY model is configured.
-    long_double binary_delay_seconds(MJD bbat) const;
+    long_double binary_delay_seconds(const TimingContext& ctx) const;
 
 private:
     std::map<std::string, ParameterValue> parameters_;

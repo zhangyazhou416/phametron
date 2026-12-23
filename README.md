@@ -19,8 +19,7 @@ timing-model fitting.
 |-----------|---------|------------|
 | M1 ✅ | core (logging/errors/strongly-typed time) + par/tim readers + spin-only residuals + `--trace` | G1 ('@' TOAs): 8/8 bit-exact vs TEMPO2 |
 | M2 ✅ | clock-chain graph search + DE440 ephemeris + IF99 time ephemeris TT-TDB + Roemer/Shapiro iteration + solar wind + planet Shapiro | G2 ('coe' site): 8/8 within 6.4 ns |
-| M3a ✅ | Binary registry + BT/ELL1/DD (torb bit-exact for BT/ELL1) | G4: 3/3 golden ≤ 7.3 ns |
-| M3b | DDK/DDS/DDGR/DDH/ELL1H/ELL1k/BTJ/BTX/MSS/T2 | G4b golden |
+| M3 ✅ | Binary registry + 8 models (BT/ELL1/DD/DDH/DDGR/DDK/DDS/ELL1H); remaining: BTJ/BTX/MSS/ELL1k/T2 on demand | G4: 7/8 golden ≤ 7.3 ns (DDK cross-term ≤ 18.8 ns) |
 | M4 | Fitters (Normal/QR/SVD/Cholesky) + jumps/DMX + noise | G5/G6 golden |
 | M5 | Full CLI compatibility, PGPLOT plots, documentation freeze | G7/G8 all green |
 

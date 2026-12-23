@@ -16,6 +16,7 @@
 
 #include "phametron/core/long_double.hpp"
 #include "phametron/core/time.hpp"
+#include "phametron/model/component.hpp"
 #include "phametron/model/parameter.hpp"
 
 #include <memory>
@@ -28,8 +29,10 @@ namespace phametron {
 
 class TimingModel;
 
-/// An orbital delay model: orbit delay in seconds at `bbat`.
+/// An orbital delay model: orbit delay in seconds for one observation.
 /// (TEMPO2 calls each model with param == -1 for the delay-only evaluation.)
+/// The TimingContext carries the per-TOA state that Kopeikin-family models
+/// need (psrPos, earth_ssb) — models that don't use it simply ignore it.
 class BinaryModel {
 public:
     virtual ~BinaryModel() = default;
@@ -37,9 +40,9 @@ public:
     /// Name as written in the .par BINARY keyword ("BT", "ELL1", "DD").
     virtual std::string_view name() const = 0;
 
-    /// Orbit time delay (TEMPO2's `torb`) in seconds at the barycentric
-    /// binary arrival time `bbat` (MJD).
-    virtual long_double delay_seconds(const TimingModel& model, MJD bbat) const = 0;
+    /// Orbit time delay (TEMPO2's `torb`) in seconds for the observation
+    /// described by the context (its cache must have barycentric_time_ready).
+    virtual long_double delay_seconds(const TimingContext& ctx) const = 0;
 };
 
 /// Read-only name -> factory registry for binary models.

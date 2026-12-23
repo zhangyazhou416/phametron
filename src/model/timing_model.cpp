@@ -85,7 +85,7 @@ void TimingModel::set_binary_model(const std::string& name) {
     binary_model_ = binary_model_registry().create(normalized);
 }
 
-long_double TimingModel::binary_delay_seconds(MJD bbat) const {
+long_double TimingModel::binary_delay_seconds(const TimingContext& ctx) const {
     // TEMPO2 formResiduals.C gates the whole binary section on PB or FB0
     // being set (param_pb / param_fb paramSet[0]).
     const ParameterValue* pb = find_parameter("PB");
@@ -99,7 +99,7 @@ long_double TimingModel::binary_delay_seconds(MJD bbat) const {
         PHAMETRON_THROW(ParFileError,
                         "PB/FB0 is set but no BINARY model is configured in the .par file");
     }
-    return binary_model_->delay_seconds(*this, bbat);
+    return binary_model_->delay_seconds(ctx);
 }
 
 long_double TimingModel::phase_at_bat(MJD bat) const {
@@ -113,12 +113,15 @@ long_double TimingModel::phase_at_bat(MJD bat) const {
     ToaCache synthetic_cache;
     synthetic_cache.barycentric_arrival_time = bat;
     synthetic_cache.barycentric_time_ready   = true;
-    synthetic_cache.binary_delay_seconds     = binary_delay_seconds(bat);
 
     long_double total_phase = 0;
     for (const auto& component : phase_components_) {
         // Aggregate init in declaration order: model, input, cache, index.
         TimingContext ctx{*this, synthetic, synthetic_cache, 0};
+        // The binary orbit delay is evaluated here so the spin phase (TZR
+        // included) sees the same torb as a real TOA (TEMPO2 computes torb
+        // for every obsn entry).
+        synthetic_cache.binary_delay_seconds = binary_delay_seconds(ctx);
         total_phase += component->phase(ctx);
     }
     return total_phase;

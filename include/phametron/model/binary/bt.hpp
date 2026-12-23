@@ -10,7 +10,7 @@ namespace phametron {
 class BTModel final : public BinaryModel {
 public:
     std::string_view name() const override { return "BT"; }
-    long_double delay_seconds(const TimingModel& model, MJD bbat) const override;
+    long_double delay_seconds(const TimingContext& ctx) const override;
 };
 
 } // namespace phametron
