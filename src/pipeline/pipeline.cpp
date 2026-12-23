@@ -14,6 +14,7 @@
 #include "phametron/model/phase_reference.hpp"
 #include "phametron/model/solar_system.hpp"
 #include "phametron/model/spindown.hpp" 
+#include "phametron/fit/fitter.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -340,7 +341,8 @@ void stage_spin_phase(const TimingModel&     model,
     for (std::size_t i = 0; i < caches.size(); ++i) {
         // TEMPO2 formResiduals.C uses bbat = bat - shklovskii/86400; the
         // Shklovskii term is zero until DSHK+PM arrive (secularMotion port).
-        caches[i].model_phase_cycles = model.phase_at_bat(caches[i].barycentric_arrival_time);
+        caches[i].model_phase_cycles = model.phase_at_bat(
+            caches[i].barycentric_arrival_time, caches[i].jump_matches);
         if (static_cast<long long>(i) == traced_index) {
             const ParameterValue* pepoch = model.find_parameter("PEPOCH");
             // TEMPO2 deltaT = (bbat - PEPOCH)*86400 + torb.
@@ -514,6 +516,10 @@ std::vector<ToaCache> compute_residuals(const TimingModel&            model,
         }
     }
     stage_binary_delay(model, toas, caches, traced_index);
+    // Per-TOA jump matching must run for BOTH the fit and no-fit paths: the
+    // spin phase (phaseJ) and the design matrix both depend on it. TEMPO2
+    // does this in preProcessSimple.C "CHECK JUMPS", before any residuals.
+    match_jumps(model, toas, caches);
     stage_spin_phase(model, caches, traced_index);
     stage_residual_formation(model, ephem, time_ephemeris_ptr, sky_state, parallax,
                              toas, caches, traced_index);

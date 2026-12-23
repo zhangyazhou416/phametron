@@ -51,6 +51,7 @@ int main(int argc, char** argv) {
     std::string design_dump_path;
     long long   trace_index = -1;
     bool        nofit = false;
+    bool        weighted = false;
     bool        want_version = false;
 
     CLI::App app{"pham — pulsar timing engine (Phametron)"};
@@ -72,6 +73,8 @@ int main(int argc, char** argv) {
     app.add_option("--dump-design", design_dump_path,
                    "write the fit design matrix (TEMPO2 -writeres format)");
     app.add_flag("-n,--nofit", nofit, "disable fitting (TEMPO2 -nofit)");
+    app.add_flag("-w,--weighted", weighted,
+                 "weighted fit, psr_e = toaErr (TEMPO2 fitMode 1; default unweighted)");
     app.add_flag("-v,--version", want_version, "print version");
     if (argc < 2) {
         // No arguments: TEMPO2-style help (tempo2 with no args prints help).
@@ -125,6 +128,7 @@ int main(int argc, char** argv) {
         // TEMPO2 semantics: fit whenever any parameter has fitFlag=1 (the DC
         // offset is always part of the fit), unless -nofit. One linearised
         // solve per iteration; nits defaults to 1.
+        model.config().weighted_fit = weighted;
         const bool do_fit = !nofit && phametron::has_fitted_parameters(model);
         if (do_fit) {
             const phametron::DesignMatrix design =

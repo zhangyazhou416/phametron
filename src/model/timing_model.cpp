@@ -114,7 +114,8 @@ long_double TimingModel::binary_delay_seconds(const TimingContext& ctx) const {
     return binary_model_->delay_seconds(ctx);
 }
 
-long_double TimingModel::phase_at_bat(MJD bat) const {
+long_double TimingModel::phase_at_bat(
+    MJD bat, const std::vector<std::pair<int, double>>& jump_matches) const {
     // Synthetic observation context (TEMPO2's TZR trick): the dummy
     // input/cache live only for this call. The binary orbit delay is
     // evaluated here too so the spin phase (TTZR included) sees the same
@@ -125,6 +126,7 @@ long_double TimingModel::phase_at_bat(MJD bat) const {
     ToaCache synthetic_cache;
     synthetic_cache.barycentric_arrival_time = bat;
     synthetic_cache.barycentric_time_ready   = true;
+    synthetic_cache.jump_matches             = jump_matches;
 
     long_double total_phase = 0;
     for (const auto& component : phase_components_) {

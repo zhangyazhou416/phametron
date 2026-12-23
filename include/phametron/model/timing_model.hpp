@@ -97,7 +97,13 @@ public:
     /// Accumulated model phase (cycles) at a barycentric arrival time,
     /// sum over phase components. The pipeline calls this after computing
     /// the BAT (including for the synthetic TZR reference observation).
-    long_double phase_at_bat(MJD bat) const;
+    /// @param jump_matches per-TOA jump pairs (index 0-based, scale) for the
+    /// synthetic observation — pass the real TOA's matches when computing its
+    /// phase (TEMPO2's phaseJ uses obsn.jump[] which every obsn carries,
+    /// TZR included).
+    long_double phase_at_bat(
+        MJD bat,
+        const std::vector<std::pair<int, double>>& jump_matches = {}) const;
 
     /// Frequency derivatives F0..Fk as a vector, unset ones 0 (order kept for
     /// the spin kernel); callers check set_flags rather than comparing to 0.

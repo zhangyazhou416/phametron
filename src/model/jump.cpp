@@ -3,6 +3,9 @@
 
 #include "phametron/model/jump.hpp"
 #include "phametron/model/parameter.hpp"
+#include "phametron/model/timing_model.hpp"
+#include "phametron/model/toa.hpp"
+#include "phametron/fit/fitter.hpp"
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
@@ -117,5 +120,64 @@ JumpSpec parse_jump_spec(const std::string& rest) {
     }
     return jump;
 }
+
+void match_jumps(const TimingModel&            model,
+                 const std::vector<ToaInput>&  toas,
+                 std::vector<ToaCache>&        caches) {
+    // TEMPO2 preProcessSimple.C "CHECK JUMPS": every TOA x every JUMP;
+    // matches append (index, scale) pairs. Scale is 1.0 except when the
+    // condition is a -flag whose value carries the per-TOA scale.
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        const ToaInput& input = toas[i];
+        ToaCache& cache = caches[i];
+        const double sat = static_cast<double>(input.site_arrival_time.days);
+        for (std::size_t j = 0; j < model.jumps().size(); ++j) {
+            const JumpSpec& jump = model.jumps()[j];
+            bool matched = false;
+            double scale = 1.0;
+            switch (jump.kind) {
+                case JumpConditionKind::MjdRange:
+                    matched = sat >= jump.bound1 && sat < jump.bound2;
+                    break;
+                case JumpConditionKind::FreqRange:
+                    matched = input.observing_frequency_mhz >= jump.bound1 &&
+                              input.observing_frequency_mhz < jump.bound2;
+                    break;
+                case JumpConditionKind::NameMatch:
+                    matched = input.source_archive.find(jump.match_name) !=
+                              std::string::npos;
+                    break;
+                case JumpConditionKind::TelMatch:
+                    matched = normalize_param_name(input.observatory_id) ==
+                              normalize_param_name(jump.match_name);
+                    break;
+                case JumpConditionKind::FlagMatch:
+                case JumpConditionKind::Scaled:
+                    for (const ToaFlag& flag : input.flags) {
+                        if (("-" + flag.name) == jump.match_name &&
+                            flag.value == jump.match_value) {
+                            matched = true;
+                            // TEMPO2: the -flag value carries the per-TOA scale.
+                            try {
+                                scale = std::stod(flag.value);
+                            } catch (const std::invalid_argument&) {
+                                scale = 1.0;
+                            }
+                            break;
+                        }
+                    }
+                    break;
+            }
+            if (matched) {
+                if (jump.is_sat_jump) {
+                    cache.sat_jump_matches.emplace_back(static_cast<int>(j), scale);
+                } else {
+                    cache.jump_matches.emplace_back(static_cast<int>(j), scale);
+                }
+            }
+        }
+    }
+}
+
 
 } // namespace phametron

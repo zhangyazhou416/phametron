@@ -152,64 +152,6 @@ double fit_column_std_dm(const ToaCache& cache) {
     return 1.0 / (kDmConstLegacy * freq_mhz * freq_mhz);
 }
 
-void match_jumps(const TimingModel&            model,
-                 const std::vector<ToaInput>&  toas,
-                 std::vector<ToaCache>&        caches) {
-    // TEMPO2 preProcessSimple.C "CHECK JUMPS": every TOA x every JUMP;
-    // matches append (index, scale) pairs. Scale is 1.0 except when the
-    // condition is a -flag whose value carries the per-TOA scale.
-    for (std::size_t i = 0; i < toas.size(); ++i) {
-        const ToaInput& input = toas[i];
-        ToaCache& cache = caches[i];
-        const double sat = static_cast<double>(input.site_arrival_time.days);
-        for (std::size_t j = 0; j < model.jumps().size(); ++j) {
-            const JumpSpec& jump = model.jumps()[j];
-            bool matched = false;
-            double scale = 1.0;
-            switch (jump.kind) {
-                case JumpConditionKind::MjdRange:
-                    matched = sat >= jump.bound1 && sat < jump.bound2;
-                    break;
-                case JumpConditionKind::FreqRange:
-                    matched = input.observing_frequency_mhz >= jump.bound1 &&
-                              input.observing_frequency_mhz < jump.bound2;
-                    break;
-                case JumpConditionKind::NameMatch:
-                    matched = input.source_archive.find(jump.match_name) !=
-                              std::string::npos;
-                    break;
-                case JumpConditionKind::TelMatch:
-                    matched = normalize_param_name(input.observatory_id) ==
-                              normalize_param_name(jump.match_name);
-                    break;
-                case JumpConditionKind::FlagMatch:
-                case JumpConditionKind::Scaled:
-                    for (const ToaFlag& flag : input.flags) {
-                        if (("-" + flag.name) == jump.match_name &&
-                            flag.value == jump.match_value) {
-                            matched = true;
-                            // TEMPO2: the -flag value carries the per-TOA scale.
-                            try {
-                                scale = std::stod(flag.value);
-                            } catch (const std::invalid_argument&) {
-                                scale = 1.0;
-                            }
-                            break;
-                        }
-                    }
-                    break;
-            }
-            if (matched) {
-                if (jump.is_sat_jump) {
-                    cache.sat_jump_matches.emplace_back(static_cast<int>(j), scale);
-                } else {
-                    cache.jump_matches.emplace_back(static_cast<int>(j), scale);
-                }
-            }
-        }
-    }
-}
-
 DesignMatrix build_design_matrix(const TimingModel&          model,
                                  const std::vector<ToaInput>& toas,
                                  const std::vector<ToaCache>& caches) {
@@ -226,14 +168,15 @@ DesignMatrix build_design_matrix(const TimingModel&          model,
     // psr_e[i] = 1.0 ("if we are doing an unweighted fit then we should set
     // the errors to 1.0 to give uniform weighting") — the error bars do NOT
     // weight the solve (verified against tempo2: changing every toaErr leaves
-    // the post-fit parameters bit-identical). fitMode == 1 (weighted) joins
-    // with the noise-model work in M4b.
+    // the post-fit parameters bit-identical). fitMode == 1 weights by the
+    // TOA uncertainty in seconds (psr_e[i] = obsn.toaErr*1e-6, us -> s).
+    const bool weighted = model.config().weighted_fit;
     for (std::size_t i = 0; i < toas.size(); ++i) {
         if (toas[i].is_deleted) {
             continue;
         }
         design.residuals.push_back(static_cast<double>(caches[i].residual.value));
-        design.errors.push_back(1.0);
+        design.errors.push_back(weighted ? toas[i].toa_uncertainty_us * 1.0e-6 : 1.0);
         design.observation_indices.push_back(i);
     }
     const std::size_t nfit = design.residuals.size();

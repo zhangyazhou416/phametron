@@ -89,8 +89,17 @@ DM_CONST=2.41e-4（tempo2.h:116），此前误用太阳风的 DM_CONST_SI=7.436e
 列差 3×10¹⁰ 倍 → DM 拟合解发散到 2.6×10¹⁶。
 
 G6 结果（prefit，锚定差）：dmx（DM 15 + DMX 区间）24/24 底座级 ✅；
-nojump 24/24 ✅；jump 23/24（TOA15 单点 4.806 ms，DEVIATIONS #15）。
-数据：/tmp/g4/{jump,dmx,nojump}.par + rich.tim（24 TOA，间隔 1.1–1.5 天）。
+nojump 24/24 ✅；jump/j1only/j1all 24/24 ✅（TOA15 谜 = Phametron 的
+phase_at_bat 丢 jump_matches bug，修复后关闭，DEVIATIONS #15）。
+
+G6 拟合对拍（postfit）：jump.par — F0 一致到 3.1e-15 相对、
+JUMP1 = −0.0022969547 一致；dmx.par — 单频 DM/DMX 系统奇异（#16），
+prefit 不受影响。
+
+加权拟合（fitMode=1，par 里 MODE 1 / pham -w）：psr_e = toaErr（μs→s），
+F0 一致到 3.1e-15 相对（unweighted 的 G5 结果不变，两模式分别对拍）。
+
+数据：/tmp/g4/{jump,dmx,nojump,j1only,j1all}.par + rich.tim（24 TOA）。
 
 后续组（G7 noise…）随里程碑加入，流程相同。
 
