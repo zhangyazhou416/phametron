@@ -24,6 +24,7 @@
 
 #include "phametron/core/long_double.hpp"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -63,7 +64,9 @@ struct ParameterDescriptor {
     /// Apply a parsed line to the model. For Numeric: set value + fit flag.
     /// Must not throw except phametron::Error(ParFileError) on bad values —
     /// the caller's message already carries file:line context.
-    void (*apply)(TimingModel& model, const ParsedParLine& line) = nullptr;
+    /// std::function (not a plain function pointer) so descriptors can carry
+    /// per-descriptor state such as their canonical name and unit quirks.
+    std::function<void(TimingModel&, const ParsedParLine&)> apply;
 };
 
 /// Read-only registry of all known parameter kinds.

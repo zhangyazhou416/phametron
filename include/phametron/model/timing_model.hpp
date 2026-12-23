@@ -16,6 +16,7 @@
 
 #include "phametron/core/long_double.hpp"
 #include "phametron/core/time.hpp"
+#include "phametron/model/binary/binary_model.hpp"
 #include "phametron/model/component.hpp"
 #include "phametron/model/parameter.hpp"
 #include "phametron/model/phase_reference.hpp"
@@ -52,6 +53,7 @@ struct PulsarParConfig {
     std::string t2c;              ///< T2C    (IAU2000B | TEMPO)
     std::string refphs_text;      ///< REFPHS as written ("" = default)
     ReferencePolicy reference_policy = ReferencePolicy::Mean;
+    std::string binary_model_name;///< BINARY as written ("" / "NONE" = none)
     double      ne_sw = 4.0;      ///< solar wind density at 1 AU (TEMPO2 NE_SW_DEFAULT)
     bool        dilate_freq = true;   ///< TEMPO2 DILATEFREQ default
     bool        planet_shapiro = true; ///< TEMPO2 PLANET_SHAPIRO default
@@ -110,10 +112,28 @@ public:
     /// period epoch will be used instead.").
     MJD position_reference_epoch() const;
 
+    // --- binary orbit ---------------------------------------------------------
+
+    /// Create the binary model named by the BINARY par keyword (looked up in
+    /// the BinaryModelRegistry). "NONE"/"" clears it. Throws ParFileError
+    /// for unknown names.
+    void set_binary_model(const std::string& name);
+
+    /// The configured binary model, or nullptr when none is active.
+    const BinaryModel* binary_model() const { return binary_model_.get(); }
+
+    /// Binary orbit delay (TEMPO2's `torb`) in seconds at the barycentric
+    /// binary arrival time `bbat`. Zero when no binary model applies; TEMPO2
+    /// gates the whole binary section on PB or FB0 being set
+    /// (formResiduals.C). Throws ParFileError when PB/FB0 is set but no
+    /// BINARY model is configured.
+    long_double binary_delay_seconds(MJD bbat) const;
+
 private:
     std::map<std::string, ParameterValue> parameters_;
     std::vector<std::unique_ptr<PhaseComponent>> phase_components_;
     std::vector<std::unique_ptr<DelayComponent>> delay_components_;
+    std::unique_ptr<BinaryModel> binary_model_;
     PulsarParConfig config_;
     std::vector<std::string> unknown_lines_;
 };

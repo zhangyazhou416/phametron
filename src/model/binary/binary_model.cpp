@@ -1,0 +1,238 @@
+// Binary model registry + the binary parameter descriptors.
+//
+// The descriptors cover the binary parameters shared by the M3a models
+// (BT / ELL1 / DD). They are registered into the global ParameterRegistry so
+// the .par reader parses them like any other parameter; each model then
+// reads the values it needs from the TimingModel.
+
+#include "phametron/model/binary/binary_model.hpp"
+#include "phametron/model/binary/bt.hpp"
+#include "phametron/model/binary/dd.hpp"
+#include "phametron/model/binary/ell1.hpp"
+#include "phametron/model/timing_model.hpp"
+
+#include "internal/log_macros.hpp"
+#include "phametron/core/error.hpp"
+
+#include <cmath>
+
+namespace phametron {
+
+// ---------------------------------------------------------------------------
+// Registry
+// ---------------------------------------------------------------------------
+
+void BinaryModelRegistry::add(std::string name, Factory factory) {
+    entries_.emplace_back(std::move(name), factory);
+}
+
+std::unique_ptr<BinaryModel> BinaryModelRegistry::create(const std::string& name) const {
+    const std::string key = normalize_param_name(name);
+    for (const auto& entry : entries_) {
+        if (entry.first == key) {
+            return entry.second();
+        }
+    }
+    std::string known;
+    for (const auto& entry : entries_) {
+        known += entry.first + " ";
+    }
+    PHAMETRON_THROW(ParFileError,
+                    "unsupported binary model '{}' (registered: {})", name, known);
+}
+
+std::vector<std::string> BinaryModelRegistry::names() const {
+    std::vector<std::string> out;
+    out.reserve(entries_.size());
+    for (const auto& entry : entries_) {
+        out.push_back(entry.first);
+    }
+    return out;
+}
+
+namespace {
+std::unique_ptr<BinaryModel> make_bt() {
+    return std::make_unique<BTModel>();
+}
+std::unique_ptr<BinaryModel> make_ell1() {
+    return std::make_unique<ELL1Model>();
+}
+std::unique_ptr<BinaryModel> make_dd() {
+    return std::make_unique<DDModel>();
+}
+} // namespace
+
+const BinaryModelRegistry& binary_model_registry() {
+    static const BinaryModelRegistry registry = []() {
+        BinaryModelRegistry r;
+        r.add("BT", &make_bt);
+        r.add("ELL1", &make_ell1);
+        r.add("DD", &make_dd);
+        return r;
+    }();
+    return registry;
+}
+
+// ---------------------------------------------------------------------------
+// Parameter descriptors
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/// Build a numeric binary-parameter descriptor.
+/// @param legacy_rate_scale  TEMPO2 readParfile.C quirk: *_dot parameters with
+///        |value| > 1e-7 are assumed to be written in units of 1e-12 and
+///        rescaled (old PAR files used 1e-12-relative units).
+ParameterDescriptor make_binary_numeric(const std::string& canonical_name,
+                                        std::vector<std::string> aliases,
+                                        const std::string& units,
+                                        const std::string& description,
+                                        const std::string& reference,
+                                        bool legacy_rate_scale = false) {
+    ParameterDescriptor descriptor;
+    descriptor.name = canonical_name;
+    descriptor.aliases = std::move(aliases);
+    descriptor.units = units;
+    descriptor.description = description;
+    descriptor.reference = reference;
+    descriptor.apply = [canonical_name, legacy_rate_scale](TimingModel& model,
+                                                           const ParsedParLine& line) {
+        long_double value = parse_number_strict(line.value_text, canonical_name + " value");
+        if (legacy_rate_scale && std::fabs(value) > 1.0e-7L) {
+            value *= 1.0e-12L;
+        }
+        ParameterValue parameter;
+        parameter.name = canonical_name;
+        parameter.value = value;
+        parameter.is_set = true;
+        parameter.is_fitted = line.fit_flag > 0;
+        model.set_parameter(std::move(parameter));
+    };
+    return descriptor;
+}
+
+} // namespace
+
+void register_binary_descriptors(ParameterRegistry& registry) {
+    {
+        ParameterDescriptor descriptor;
+        descriptor.name = "BINARY";
+        descriptor.kind = ParamKind::Config;
+        descriptor.description = "Binary orbit model name (BT, ELL1, DD, ...)";
+        descriptor.apply = [](TimingModel& model, const ParsedParLine& line) {
+            model.set_binary_model(line.value_text);
+        };
+        registry.add(std::move(descriptor));
+    }
+
+    // BT / ELL1 / DD core orbital parameters.
+    registry.add(make_binary_numeric(
+        "PB", {}, "days",
+        "Orbital period",
+        "Blandford & Teukolsky 1976; Damour & Deruelle 1986"));
+    registry.add(make_binary_numeric(
+        "T0", {}, "MJD",
+        "Epoch of periastron (time of periastron passage)",
+        "Blandford & Teukolsky 1976"));
+    registry.add(make_binary_numeric(
+        "TASC", {}, "MJD",
+        "Time of ascending node (ELL1 parametrization)",
+        "Lange et al. 2001, MNRAS 326, 274"));
+    registry.add(make_binary_numeric(
+        "A1", {}, "lt-s",
+        "Projected semi-major axis of pulsar orbit, x = a sin i / c",
+        "Blandford & Teukolsky 1976"));
+    registry.add(make_binary_numeric(
+        "ECC", {"E"}, "",
+        "Orbital eccentricity",
+        "Damour & Deruelle 1986"));
+    registry.add(make_binary_numeric(
+        "OM", {}, "deg",
+        "Longitude of periastron",
+        "Blandford & Teukolsky 1976"));
+    registry.add(make_binary_numeric(
+        "OMDOT", {}, "deg/yr",
+        "Periastron advance rate",
+        "Damour & Deruelle 1986; BT post-Keplerian term"));
+    registry.add(make_binary_numeric(
+        "PBDOT", {}, "",
+        "Orbital period derivative",
+        "Damour & Deruelle 1986",
+        /*legacy_rate_scale=*/true));
+    registry.add(make_binary_numeric(
+        "XPBDOT", {}, "",
+        "Excess orbital period derivative (xdot term of PBDOT)",
+        "Damour & Deruelle 1986",
+        /*legacy_rate_scale=*/true));
+    registry.add(make_binary_numeric(
+        "A1DOT", {"XDOT"}, "",
+        "Projected semi-major axis derivative, dx/dt",
+        "Damour & Deruelle 1986",
+        /*legacy_rate_scale=*/true));
+    registry.add(make_binary_numeric(
+        "GAMMA", {}, "s",
+        "Relativistic time-dilation / gravitational-redshift parameter",
+        "Damour & Deruelle 1986"));
+    registry.add(make_binary_numeric(
+        "EDOT", {"ECCDOT"}, "",
+        "Eccentricity derivative, de/dt",
+        "Damour & Deruelle 1986",
+        /*legacy_rate_scale=*/true));
+
+    // DD post-Keplerian / orbital-shape parameters.
+    registry.add(make_binary_numeric(
+        "DR", {}, "",
+        "Relativistic deformation of the orbit (DD parameter delta_r)",
+        "Damour & Deruelle 1986"));
+    registry.add(make_binary_numeric(
+        "DTH", {}, "",
+        "Relativistic deformation of the orbit (DD parameter delta_theta)",
+        "Damour & Deruelle 1986"));
+    registry.add(make_binary_numeric(
+        "SINI", {}, "",
+        "Sine of the orbital inclination (Shapiro delay)",
+        "Damour & Deruelle 1986"));
+    registry.add(make_binary_numeric(
+        "M2", {}, "solar masses",
+        "Mass of the companion star (Shapiro delay)",
+        "Damour & Deruelle 1986"));
+
+    // ELL1 parameters.
+    registry.add(make_binary_numeric(
+        "EPS1", {}, "",
+        "First Laplace-Lagrange eccentricity parameter, e sin(omega)",
+        "Lange et al. 2001, MNRAS 326, 274"));
+    registry.add(make_binary_numeric(
+        "EPS2", {}, "",
+        "Second Laplace-Lagrange eccentricity parameter, e cos(omega)",
+        "Lange et al. 2001, MNRAS 326, 274"));
+    registry.add(make_binary_numeric(
+        "EPS1DOT", {}, "",
+        "Derivative of EPS1",
+        "Lange et al. 2001, MNRAS 326, 274",
+        /*legacy_rate_scale=*/true));
+    registry.add(make_binary_numeric(
+        "EPS2DOT", {}, "",
+        "Derivative of EPS2",
+        "Lange et al. 2001, MNRAS 326, 274",
+        /*legacy_rate_scale=*/true));
+
+    // Orbital frequency polynomial FB0..FB19 (TEMPO2 param_fb.aSize = 20);
+    // FB is an alias for FB0.
+    for (int index = 0; index < 20; ++index) {
+        std::string name = "FB" + std::to_string(index);
+        std::vector<std::string> aliases;
+        if (index == 0) {
+            aliases.push_back("FB");
+        }
+        registry.add(make_binary_numeric(
+            name, std::move(aliases),
+            index == 0 ? "Hz" : "Hz/s^" + std::to_string(index),
+            index == 0
+                ? "Orbital frequency (alternative to PB)"
+                : "Orbital frequency derivative of order " + std::to_string(index),
+            "Lange et al. 2001, MNRAS 326, 274"));
+    }
+}
+
+} // namespace phametron

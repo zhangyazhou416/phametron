@@ -46,4 +46,23 @@ M2 结果（2026-12-22）：锚定首 TOA 后 8/8 通过，最差逐 TOA 偏差 
 - Roemer/Shapiro(TOA4)：-499.035941102488 s / 9.27544146194732e-05 s ✓
 - 太阳风(TOA4)：1.00854983435658e-05 s（tempo2 tdis2=1.00855e-05）✓
 
-后续组（G3 binary、G5 fit…）随里程碑加入，流程相同。
+## G4 — binary models（BT / ELL1 / DD，M3a 验收）
+
+数据：`g4_binary/{bt,ell1,dd}.par` + 共享 `minimal.tim`（8 条 'coe' TOA，同 G2）。
+链路在 G2 之上增加：`BinaryModelRegistry` 分发 → torb（轨道延迟）→
+进入自转相位（deltaT = (bbat−PEPOCH)×86400 + torb，formResiduals.C 逐位复刻）。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g4_binary/* "$tmp"/ && cd "$tmp"
+for m in bt ell1 dd; do
+  tempo2 -f $m.par minimal.tim -residuals -nofit && cp residuals.dat ${m}_ref.dat
+  phametron/build/debug/apps/pham -f $m.par minimal.tim --resid pham_${m}.dat
+  python3 -I phametron/tests/golden/compare_residuals.py ${m}_ref.dat pham_${m}.dat 1e-8
+done
+```
+
+M3a 结果（2026-12-23）：三模型锚定对拍全部通过（worst 7.3e-9 s ≤ 1e-8，与 G2 底座同源）。
+torb 一致性的**直接验证**（二元−自转双重差分法，消去折叠影响）：
+BT 差 ≤ 0.001 ns、ELL1 ≤ 0.0003 ns（逐位一致）；DD ≤ 1.03 ns（DEVIATIONS #10）。
+
+后续组（G5 fit、G6 noise…）随里程碑加入，流程相同。

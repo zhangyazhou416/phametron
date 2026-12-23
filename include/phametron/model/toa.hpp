@@ -62,6 +62,9 @@ struct ToaCache {
     double tdis2_seconds = 0;          ///< solar wind delay (TEMPO2 obsn.tdis2)
     double psr_position[3] = {0, 0, 0};///< PM-propagated unit vector (obsn.psrPos)
 
+    // --- binary_delay stage ----------------------------------------------------
+    long_double binary_delay_seconds = 0; ///< TEMPO2 `torb`: orbit delay at bbat (s)
+
     // --- spin_phase stage ----------------------------------------------------
     long_double model_phase_cycles = 0;   ///< model phase at BAT, cycles since PEPOCH
 

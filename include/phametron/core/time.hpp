@@ -53,6 +53,11 @@ struct JulianYears {
     explicit JulianYears(long_double year_value) : value(year_value) {}
 };
 
+/// Sum of two durations.
+inline Seconds operator+(const Seconds& first, const Seconds& second) {
+    return Seconds(first.value + second.value);
+}
+
 /// Difference of two points in time, in seconds.
 /// (a - b) is positive when `a` is later than `b`.
 inline Seconds operator-(const MJD& later, const MJD& earlier) {

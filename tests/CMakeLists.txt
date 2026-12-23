@@ -51,3 +51,11 @@ target_link_libraries(test_pipeline PRIVATE
     phametron_warnings
 )
 add_test(NAME pipeline_residuals COMMAND test_pipeline)
+
+add_executable(test_binary unit/test_binary.cpp)
+target_compile_definitions(test_binary PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+target_link_libraries(test_binary PRIVATE
+    phametron::io
+    phametron_warnings
+)
+add_test(NAME binary_models COMMAND test_binary)

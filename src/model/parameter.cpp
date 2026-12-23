@@ -71,9 +71,10 @@ const ParameterDescriptor* ParameterRegistry::lookup(const std::string& name) co
     return nullptr;
 }
 
-// Forward declaration of the per-component registration hook defined in
-// astrometry.cpp (namespace phametron, not anonymous).
+// Forward declarations of the per-component registration hooks defined in
+// other translation units (namespace phametron, not anonymous).
 void register_astrometry_descriptors(ParameterRegistry& registry);
+void register_binary_descriptors(ParameterRegistry& registry);
 
 namespace {
 // Forward declarations of the per-component registration hooks.
@@ -88,6 +89,7 @@ const ParameterRegistry& global_registry() {
         register_spindown_descriptors(registry);
         register_phase_reference_descriptors(registry);
         register_astrometry_descriptors(registry);
+        register_binary_descriptors(registry);
         return registry;
     }();
     return instance;

@@ -1,0 +1,129 @@
+// ELL1 binary orbit model — faithful port of TEMPO2 ELL1model.C.
+//
+// Precision note: ELL1model.C declares all variables as `double`; the port
+// keeps double arithmetic throughout, rounding at the same assignments as
+// the original.
+//
+// Reference: Lange, Camilo, Wex & Kramer 2001, MNRAS 326, 274.
+
+#include "phametron/model/binary/ell1.hpp"
+#include "phametron/model/timing_model.hpp"
+
+#include "internal/log_macros.hpp"
+#include "phametron/core/error.hpp"
+
+#include <cmath>
+
+namespace phametron {
+
+namespace {
+// TEMPO2 ELL1model.C: `double SUNMASS = 4.925490947e-6;`.
+constexpr double kEll1SolarMassTime = 4.925490947e-6;
+// TEMPO2 param_fb.aSize = 20 -> FB0..FB19.
+constexpr int kMaxEll1FbIndex = 20;
+} // namespace
+
+long_double ELL1Model::delay_seconds(const TimingModel& model, MJD bbat) const {
+    // a0/b0 are always zero in ELL1model.C ("WHAT SHOULD THESE BE?").
+    const double a0 = 0.0;
+    const double b0 = 0.0;
+
+    // FB0 (orbital frequency) takes precedence over PB when set.
+    double pb;
+    const ParameterValue* fb0 = model.find_parameter("FB0");
+    if (fb0 != nullptr && fb0->is_set) {
+        pb = static_cast<double>(1.0L / fb0->value);
+    } else {
+        const long_double pb_ld = model.numeric_or("PB", 0.0L);
+        if (!(pb_ld > 0.0L)) {
+            PHAMETRON_THROW(ParFileError, "ELL1 model requires PB > 0 or FB0 (got {})", pb_ld);
+        }
+        pb = static_cast<double>(pb_ld * 86400.0L);
+    }
+
+    const double pbdot = static_cast<double>(model.numeric_or("PBDOT", 0.0L));
+    const double an    = 2.0 * M_PI / pb;
+
+    double si = static_cast<double>(model.numeric_or("SINI", 0.0L));
+    if (si > 1.0) {
+        // TEMPO2: "SIN I > 1.0, setting to 1: should probably use DDS model".
+        PHAMETRON_LOG_WARN("model.binary", "ELL1: SINI > 1.0, setting to 1");
+        si = 1.0;
+    }
+
+    const double x0    = static_cast<double>(model.numeric_or("A1", 0.0L));
+    const double xdot  = static_cast<double>(model.numeric_or("A1DOT", 0.0L));
+    const double t0asc = static_cast<double>(model.numeric_or("TASC", 0.0L));
+    const double am2   = static_cast<double>(model.numeric_or("M2", 0.0L));
+    const double m2    = am2 * kEll1SolarMassTime;
+    const double xpbdot = 0.0; // hardcoded in ELL1model.C
+
+    const double eps1    = static_cast<double>(model.numeric_or("EPS1", 0.0L));
+    const double eps2    = static_cast<double>(model.numeric_or("EPS2", 0.0L));
+    const double eps1dot = static_cast<double>(model.numeric_or("EPS1DOT", 0.0L));
+    const double eps2dot = static_cast<double>(model.numeric_or("EPS2DOT", 0.0L));
+
+    // ct/tt0 are double in the original (ct = bbat narrowed to double).
+    const double ct  = static_cast<double>(bbat.days);
+    const double tt0 = (ct - t0asc) * 86400.0;
+
+    // --- higher orbital-frequency derivatives (FB1..FB19) -------------------
+    bool use_higher_fb = false;
+    for (int j = 1; j < kMaxEll1FbIndex; ++j) {
+        const ParameterValue* fbj = model.find_parameter("FB" + std::to_string(j));
+        if (fbj != nullptr && fbj->is_set) {
+            use_higher_fb = true;
+            break;
+        }
+    }
+
+    double orbits = tt0 / pb;
+    if (use_higher_fb) {
+        double fac = 1.0;
+        for (int j = 1; j < kMaxEll1FbIndex; ++j) {
+            fac = fac / static_cast<double>(j + 1);
+            const ParameterValue* fbj = model.find_parameter("FB" + std::to_string(j));
+            if (fbj != nullptr && fbj->is_set) {
+                const double fbx = static_cast<double>(fbj->value);
+                orbits += fac * fbx * std::pow(tt0, j + 1);
+            } else if (j == 1 && model.find_parameter("PBDOT") != nullptr &&
+                       model.find_parameter("PBDOT")->is_set) {
+                const double fb1 = -pbdot / (pb * pb);
+                orbits += fac * fb1 * std::pow(tt0, 2);
+            }
+        }
+    } else {
+        orbits -= 0.5 * (pbdot + xpbdot) * std::pow(tt0 / pb, 2);
+    }
+
+    // NB: ELL1model.C also adds the ORBIFUNC interpolation here when
+    // param_orbifunc is set — not ported in M3a (see docs/DEVIATIONS.md #9).
+
+    int norbits = static_cast<int>(orbits);
+    if (orbits < 0.0) {
+        norbits = norbits - 1;
+    }
+    const double phase = 2.0 * M_PI * (orbits - norbits);
+
+    const double x  = x0 + xdot * tt0;
+    const double e1 = eps1 + eps1dot * tt0;
+    const double e2 = eps2 + eps2dot * tt0;
+
+    const double dre   = x * (std::sin(phase) -
+                              0.5 * (e1 * std::cos(2.0 * phase) - e2 * std::sin(2.0 * phase)));
+    const double drep  = x * std::cos(phase);
+    const double drepp = -x * std::sin(phase);
+
+    const double brace  = 1.0 - si * std::sin(phase);
+    const double dlogbr = std::log(brace);
+    const double ds     = -2.0 * m2 * dlogbr;
+
+    const double da = a0 * std::sin(phase) + b0 * std::cos(phase);
+
+    const double d2bar = dre * (1.0 - an * drep + std::pow(an * drep, 2) +
+                                0.5 * std::pow(an, 2) * dre * drepp) + ds + da;
+    const double torb = -d2bar;
+    return static_cast<long_double>(torb);
+}
+
+} // namespace phametron

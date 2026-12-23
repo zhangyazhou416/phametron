@@ -1,6 +1,10 @@
 # [L1] phametron_model — parameters, components, timing model, astrometry.
 set(PHAMETRON_MODEL_SOURCES
     astrometry.cpp
+    binary/binary_model.cpp
+    binary/bt.cpp
+    binary/dd.cpp
+    binary/ell1.cpp
     parameter.cpp
     phase_reference.cpp
     spindown.cpp

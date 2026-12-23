@@ -49,19 +49,21 @@ long_double spin_phase_derivative_cycles_per_hz(const std::vector<long_double>& 
 }
 
 long_double spin_phase_cycles(const std::vector<long_double>& frequencies,
-                                     const std::vector<bool>&        set_flags,
-                                     MJD                             bbat,
-                                     MJD                             pepoch,
-                                     long_double                     torb_days) {
-    // TEMPO2 formResiduals.C lines ~520-545, replicated line-for-line.
+                              const std::vector<bool>&        set_flags,
+                              MJD                             bbat,
+                              MJD                             pepoch,
+                              long_double                     torb_seconds) {
+    // TEMPO2 formResiduals.C lines ~524-528, replicated line-for-line:
+    //   deltaT = (bbat - pepoch)*86400.0 + torb;
+    //   ftpd   = fct + torb/86400.0;
     const long_double f0 = frequencies.empty() ? 0.0L : frequencies[0];
 
     const long_double delta_t =
-        (bbat.days - pepoch.days) * 86400.0L + torb_days * 86400.0L;
+        (bbat.days - pepoch.days) * 86400.0L + torb_seconds;
     const long_double fct =
         bbat.days - static_cast<long double>(static_cast<long long>(bbat.days)) -
         (pepoch.days - static_cast<long double>(static_cast<long long>(pepoch.days)));
-    const long_double ftpd = fct + torb_days;
+    const long_double ftpd = fct + torb_seconds / 86400.0L;
 
     const int nf0  = static_cast<int>(f0);
     const int ntpd = static_cast<int>(bbat.days) - static_cast<int>(pepoch.days);
@@ -97,9 +99,10 @@ long_double SpindownComponent::phase(const TimingContext& ctx) const {
     }
 
     return spin_phase_cycles(ctx.model.spin_frequencies(),
-                                    ctx.model.spin_frequency_set(),
-                                    ctx.cache.barycentric_arrival_time,
-                                    MJD(pepoch->value));
+                             ctx.model.spin_frequency_set(),
+                             ctx.cache.barycentric_arrival_time,
+                             MJD(pepoch->value),
+                             ctx.cache.binary_delay_seconds);
 }
 
 } // namespace phametron

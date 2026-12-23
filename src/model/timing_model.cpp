@@ -1,9 +1,11 @@
 // TimingModel implementation: parameter storage + component composition.
 
 #include "phametron/model/timing_model.hpp"
+#include "phametron/model/binary/binary_model.hpp"
 #include "phametron/model/spindown.hpp"
 
 #include "internal/log_macros.hpp"
+#include "phametron/core/error.hpp"
 
 namespace phametron {
 
@@ -73,15 +75,45 @@ MJD TimingModel::position_reference_epoch() const {
     return spin_reference_epoch();
 }
 
+void TimingModel::set_binary_model(const std::string& name) {
+    const std::string normalized = normalize_param_name(name);
+    config_.binary_model_name = normalized;
+    if (normalized.empty() || normalized == "NONE") {
+        binary_model_.reset();
+        return;
+    }
+    binary_model_ = binary_model_registry().create(normalized);
+}
+
+long_double TimingModel::binary_delay_seconds(MJD bbat) const {
+    // TEMPO2 formResiduals.C gates the whole binary section on PB or FB0
+    // being set (param_pb / param_fb paramSet[0]).
+    const ParameterValue* pb = find_parameter("PB");
+    const ParameterValue* fb0 = find_parameter("FB0");
+    const bool binary_active = (pb != nullptr && pb->is_set) ||
+                               (fb0 != nullptr && fb0->is_set);
+    if (!binary_active) {
+        return 0.0L;
+    }
+    if (binary_model_ == nullptr) {
+        PHAMETRON_THROW(ParFileError,
+                        "PB/FB0 is set but no BINARY model is configured in the .par file");
+    }
+    return binary_model_->delay_seconds(*this, bbat);
+}
+
 long_double TimingModel::phase_at_bat(MJD bat) const {
     // Synthetic observation context (TEMPO2's TZR trick): the dummy
-    // input/cache live only for this call.
+    // input/cache live only for this call. The binary orbit delay is
+    // evaluated here too so the spin phase (TTZR included) sees the same
+    // torb as a real TOA (TEMPO2 computes torb for every obsn entry).
     ToaInput synthetic;
     synthetic.site_arrival_time = bat;
 
     ToaCache synthetic_cache;
     synthetic_cache.barycentric_arrival_time = bat;
     synthetic_cache.barycentric_time_ready   = true;
+    synthetic_cache.binary_delay_seconds     = binary_delay_seconds(bat);
 
     long_double total_phase = 0;
     for (const auto& component : phase_components_) {

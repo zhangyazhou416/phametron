@@ -42,15 +42,16 @@ inline constexpr int kMaxFrequencyDerivatives = 13;
 ///
 /// @param frequencies F0..Fk in Hz
 /// @param set_flags   which Fk are actually set (unset -> not accumulated)
-/// @param bbat        barycentric arrival time (days)
+/// @param bbat        barycentric binary arrival time (days)
 /// @param pepoch      PEPOCH (days)
-/// @param torb_days   binary delay contribution to deltaT, in days (0 without
-///                    a binary model)
+/// @param torb_seconds orbital binary delay (TEMPO2 `torb`) in seconds; it
+///                    enters deltaT and ftpd exactly as formResiduals.C does
+///                    (0 without a binary model)
 long_double spin_phase_cycles(const std::vector<long_double>& frequencies,
-                                     const std::vector<bool>&        set_flags,
-                                     MJD                             bbat,
-                                     MJD                             pepoch,
-                                     long_double                     torb_days = 0);
+                              const std::vector<bool>&        set_flags,
+                              MJD                             bbat,
+                              MJD                             pepoch,
+                              long_double                     torb_seconds = 0);
 
 /// Naive analytic kernel (F0*dt + sum F_k dt^(k+1)/(k+1)!) kept for the
 /// derivative unit tests — mathematically identical to spin_phase_cycles,

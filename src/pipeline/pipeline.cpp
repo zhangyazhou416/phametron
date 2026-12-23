@@ -285,6 +285,35 @@ void stage_solar_system(const TimingModel&    model,
                         elapsed_ms_since(start));
 }
 
+// --- stage: binary orbit delay -----------------------------------------------
+
+void stage_binary_delay(const TimingModel&     model,
+                        std::vector<ToaCache>& caches,
+                        long long              traced_index) {
+    const Clock::time_point start = Clock::now();
+
+    const BinaryModel* binary = model.binary_model();
+    for (std::size_t i = 0; i < caches.size(); ++i) {
+        // TEMPO2 formResiduals.C: torb is evaluated at bbat (== bat while the
+        // Shklovskii term is zero) and fed into the spin phase as deltaT.
+        caches[i].binary_delay_seconds =
+            model.binary_delay_seconds(caches[i].barycentric_arrival_time);
+        if (static_cast<long long>(i) == traced_index) {
+            if (binary == nullptr) {
+                trace_add(caches[i], "binary_delay", "none (no binary model)");
+            } else {
+                char torb[64];
+                std::snprintf(torb, sizeof(torb), "%.17Lg s",
+                              caches[i].binary_delay_seconds);
+                trace_add(caches[i], "binary_delay",
+                          std::string(binary->name()) + " model: torb = " + torb);
+            }
+        }
+    }
+    PHAMETRON_LOG_DEBUG("pipeline", "binary_delay completed ({:.2f} ms)",
+                        elapsed_ms_since(start));
+}
+
 // --- stage: spin phase --------------------------------------------------------
 
 void stage_spin_phase(const TimingModel&     model,
@@ -298,8 +327,10 @@ void stage_spin_phase(const TimingModel&     model,
         caches[i].model_phase_cycles = model.phase_at_bat(caches[i].barycentric_arrival_time);
         if (static_cast<long long>(i) == traced_index) {
             const ParameterValue* pepoch = model.find_parameter("PEPOCH");
+            // TEMPO2 deltaT = (bbat - PEPOCH)*86400 + torb.
             const Seconds delta_t =
-                (caches[i].barycentric_arrival_time - MJD(pepoch->value));
+                (caches[i].barycentric_arrival_time - MJD(pepoch->value)) +
+                Seconds(caches[i].binary_delay_seconds);
             char dt[64], phase[96];
             std::snprintf(dt, sizeof(dt), "%.17Lg s", delta_t.value);
             std::snprintf(phase, sizeof(phase), "%.17Lg cycles",
@@ -466,6 +497,7 @@ std::vector<ToaCache> compute_residuals(const TimingModel&            model,
             }
         }
     }
+    stage_binary_delay(model, caches, traced_index);
     stage_spin_phase(model, caches, traced_index);
     stage_residual_formation(model, ephem, time_ephemeris_ptr, sky_state, parallax,
                              toas, caches, traced_index);
