@@ -101,58 +101,46 @@ int main(int argc, char** argv)
         log_level_spec,
         "log level spec: 'debug' or 'module:level,...' (e.g. 'io.parfile:debug')");
     app.add_option("--resid", resid_path, "write residuals to this file");
-    app.add_option("-o,--outpar",
-                   outpar_path,
-                   "write post-fit par file (TEMPO2 -outpar)");
-    app.add_option("--dump-design",
-                   design_dump_path,
-                   "write the fit design matrix (TEMPO2 -writeres format)");
+    app.add_option("-o,--outpar", outpar_path, "write post-fit par file");
+    app.add_option("--dump-design", design_dump_path, "write the fit design matrix");
     app.add_option("--plot",
                    plot_device,
                    "plot residuals to this PGPLOT device (e.g. /tmp/r.ps/cps)");
     app.add_option("--plot-kind",
                    plot_kind_text,
                    "plot kind: 'time' (default) or 'freq'");
-    app.add_flag("-n,--nofit", nofit, "disable fitting (TEMPO2 -nofit)");
+    app.add_flag("-n,--nofit", nofit, "disable fitting");
     app.add_flag("-w,--weighted",
                  weighted,
-                 "weighted fit, psr_e = toaErr (TEMPO2 fitMode 1; default unweighted)");
+                 "weighted fit, psr_e = toaErr (default unweighted)");
     app.add_option("--clock",
                    clock_realization,
-                   "clock realization override (TEMPO2 -clock, beats par CLK)");
+                   "clock realization override (beats par CLK)");
     app.add_option("--clkdir",
                    clock_dirs,
-                   "extra clock-file search directory (TEMPO2 -clkdir, repeatable)");
+                   "extra clock-file search directory (repeatable)");
     app.add_option("--ephemeris",
                    ephemeris_override,
                    "solar system ephemeris name (DE440) or explicit file path");
-    app.add_option(
-        "--fit",
-        fit_params,
-        "add a parameter to the fit set, value 0 if unset (TEMPO2 -fit, repeatable)");
+    app.add_option("--fit",
+                   fit_params,
+                   "add a parameter to the fit set, value 0 if unset (repeatable)");
     app.add_option(
            "--set",
            set_tokens,
            "set a parameter: -set <NAME> <value>; NITS sets fit iterations (repeatable)")
         ->expected(2);
-    app.add_flag("--nojump", nojump, "remove all JUMPs (TEMPO2 -nojump)");
-    app.add_flag("--norescale",
-                 norescale,
-                 "do not rescale errors by sqrt(chisq/ndof) (TEMPO2 -norescale)");
-    app.add_option(
-        "--epoch",
-        epoch_spec,
-        "re-reference the model: centre|center|left|right|MJD (TEMPO2 -epoch)");
+    app.add_flag("--nojump", nojump, "remove all JUMPs");
+    app.add_flag("--norescale", norescale, "do not rescale errors by sqrt(chisq/ndof)");
+    app.add_option("--epoch",
+                   epoch_spec,
+                   "re-reference the model: centre|center|left|right|MJD");
     app.add_flag("--residuals",
                  residuals_flag,
-                 "write residuals.dat in the TEMPO2 -residuals format");
-    app.add_flag("--writetim",
-                 write_tim,
-                 "write the TOAs back to out.tim (TEMPO2 -writetim)");
-    app.add_flag("--newpar",
-                 newpar_default,
-                 "write the post-fit par to new.par (TEMPO2 -newpar)");
-    app.add_flag("--qrfit", qrfit, "accepted; QR is already the solver (TEMPO2 -qrfit)");
+                 "write residuals.dat (bat-PEPOCH, residual, error)");
+    app.add_flag("--writetim", write_tim, "write the TOAs back to out.tim");
+    app.add_flag("--newpar", newpar_default, "write the post-fit par to new.par");
+    app.add_flag("--qrfit", qrfit, "accepted; QR is already the solver");
     app.add_flag("--svdfit",
                  svdfit,
                  "SVD solver requested — not implemented, QR is used with a warning");
@@ -161,20 +149,14 @@ int main(int argc, char** argv)
                    "covariance function file for cholesky fitting (M5+ — errors out)");
     app.add_flag("--allglitch",
                  allglitch,
-                 "fit glitch parameters even outside the data span (TEMPO2 -allglitch)");
-    app.add_flag("--tempo1", tempo1, "TEMPO1 emulation mode (TEMPO2 -tempo1)");
-    app.add_flag("--debug",
-                 debug_flag,
-                 "full debug logging + residuals.dat (TEMPO2 -debug)");
+                 "fit glitch parameters even outside the data span");
+    app.add_flag("--tempo1", tempo1, "legacy TEMPO1 emulation mode");
+    app.add_flag("--debug", debug_flag, "full debug logging + residuals.dat");
     app.add_flag("--tcheck", debug_flag, "stage timing (accepted; not implemented yet)");
     // Accepted and ignored — no fixed pulsar/observation arrays to size.
     int ignored_alloc = 0;
-    app.add_option("--npsr",
-                   ignored_alloc,
-                   "accepted, ignored (no fixed array; TEMPO2 -npsr)");
-    app.add_option("--nobs",
-                   ignored_alloc,
-                   "accepted, ignored (no fixed array; TEMPO2 -nobs)");
+    app.add_option("--npsr", ignored_alloc, "accepted, ignored (no fixed array)");
+    app.add_option("--nobs", ignored_alloc, "accepted, ignored (no fixed array)");
     app.add_flag("-v,--version", want_version, "print version");
 
     if (argc < 2) {
@@ -197,7 +179,7 @@ int main(int argc, char** argv)
     }
 
     if (want_version) {
-        std::printf("pham %s (Phametron: TEMPO2-parity pulsar timing engine)\n", "0.1.0");
+        std::printf("pham %s (Phametron: pulsar timing engine)\n", "0.1.0");
         return 0;
     }
 

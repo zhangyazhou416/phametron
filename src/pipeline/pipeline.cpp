@@ -9,6 +9,7 @@
 #include "phametron/clock/time_ephemeris.hpp"
 #include "phametron/clock/tt_tdb.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/core/runtime_data.hpp"
 #include "phametron/core/units.hpp"
 #include "phametron/fit/fitter.hpp"
 #include "phametron/model/astrometry.hpp"
@@ -566,8 +567,7 @@ void stage_residual_formation(const TimingModel& model,
             const TimeEphemeris* te = time_ephemeris;
             std::unique_ptr<TimeEphemeris> opened_here;
             if (te == nullptr) {
-                const char* phametron_root = std::getenv("TEMPO2");
-                opened_here = TimeEphemeris::open(std::string(phametron_root)
+                opened_here = TimeEphemeris::open(runtime_data_root()
                                                   + "/ephemeris/TIMEEPH_short.te405");
                 te = opened_here.get();
             }
@@ -655,14 +655,14 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
     std::unique_ptr<TimeEphemeris> time_ephemeris;
     const TimeEphemeris* time_ephemeris_ptr = nullptr;
     if (any_chain_site) {
-        const char* phametron_root = std::getenv("TEMPO2");
-        if (phametron_root == nullptr || phametron_root[0] == '\0') {
+        const std::string data_root = runtime_data_root();
+        if (data_root.empty()) {
             PHAMETRON_THROW(EphemerisError,
-                            "TEMPO2 environment path is not set (needed for "
-                            "ephemeris/TIMEEPH_short.te405)");
+                            "PHAMETRON environment path is not set "
+                            "(needed for ephemeris/TIMEEPH_short.te405)");
         }
-        time_ephemeris = TimeEphemeris::open(std::string(phametron_root)
-                                             + "/ephemeris/TIMEEPH_short.te405");
+        time_ephemeris =
+            TimeEphemeris::open(data_root + "/ephemeris/TIMEEPH_short.te405");
         time_ephemeris_ptr = time_ephemeris.get();
     }
 

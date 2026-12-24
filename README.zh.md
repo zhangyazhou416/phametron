@@ -22,12 +22,13 @@ golden 基准逐一对拍验证。
 
 ## 构建
 
-依赖：CMake ≥ 3.18、C++17 编译器、`$TEMPO2` 运行时数据目录（钟文件、历表——
-与 TEMPO2 共享同一套 T2runtime 数据）。
+依赖：CMake ≥ 3.18、C++17 编译器、运行时数据目录（源码树内 `config/`：钟文件、
+历表、观测台表、EOP 等）。Phametron 通过 `$PHAMETRON` 定位它：
 
 ```bash
+export PHAMETRON=$PWD/config        # 构建树内运行
 cmake --preset debug && cmake --build --preset debug -j
-ctest --preset debug          # 9/9 单元测试
+ctest --preset debug          # 10/10 单元测试
 ```
 
 Presets：`debug` / `release` / `asan`（ASan+UBSan）。第三方库全部源码入树
@@ -56,13 +57,25 @@ cmake --install build/release --prefix ~/.local --component dev       # 只要�
 
 | 组件 | 文件 |
 |------|------|
-| `runtime` | `<prefix>/bin/pham` —— 命令行程序 |
+| `runtime` | `<prefix>/bin/pham` —— 命令行程序 · `<prefix>/config/` —— 运行时数据目录 |
 | `dev` | `<prefix>/include/phametron/` —— 库头文件 |
 
-装好后指向运行时数据目录并做冒烟测试：
+安装时同时把数据目录位置写入你的 shell 启动文件，按 `$SHELL` 自动选择：
+
+| Shell | 启动文件 | 写入内容 |
+|-------|----------|----------|
+| `zsh` | `~/.zshrc` | `export PHAMETRON="<prefix>/config"` |
+| `bash` | `~/.bashrc` | `export PHAMETRON="<prefix>/config"` |
+| `fish` | `~/.config/fish/config.fish` | `set -gx PHAMETRON "<prefix>/config"` |
+| 其他 | `~/.profile` | `export PHAMETRON="<prefix>/config"` |
+
+写入内容包在 `# >>> phametron >>> … # <<< phametron <<<` 标记块里，重复安装会
+替换该块（换 prefix 时更新而非重复追加）。设 `PHAMETRON_SKIP_SHELL_ENV=1`
+可跳过；`DESTDIR` 打包安装自动跳过。
+
+新开终端（或 `source` 该文件）后冒烟测试：
 
 ```bash
-export TEMPO2=/path/to/tempo2/T2runtime      # 钟文件、历表（建议写入 ~/.zshrc）
 pham -v && pham -f pulsar.par observations.tim -n
 ```
 
@@ -159,7 +172,7 @@ TEMPO2 的输出上——纯自转残差、完整天文链、二元模型、拟�
 
 | 现象 | 原因 / 处理 |
 |------|-------------|
-| `TEMPO2 environment path is not set` | Phametron 读 TEMPO2 的运行时数据（钟文件、历表）。`export TEMPO2=/path/to/T2runtime`。 |
+| `PHAMETRON environment path is not set` | 运行时数据目录未配置。`export PHAMETRON=/path/to/config`（安装程序会自动写入 shell rc）。 |
 | `ClockFileError` 报出缺失区间 | 钟文件没覆盖某条 TOA 的历元——错误会列出缺口区间与受影响 TOA 数（TEMPO2 是警告后继续，我们是显式报错）。 |
 | `-svdfit: SVD solver not implemented` | 预期行为：改用 QR 求解器；奇异系统可能取不同的（仍然合法的）最小范数解。`-dcf`/cholesky 拟合在 M5 噪声里程碑前会显式报错。 |
 | 无显示器的机器上绘图失败 | 用文件设备：`--plot /tmp/r.ps/cps` 或 `--plot /tmp/r.png/png`（PostScript 只依赖 libc）。 |

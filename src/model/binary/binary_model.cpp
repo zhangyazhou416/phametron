@@ -354,7 +354,7 @@ void register_binary_descriptors(ParameterRegistry& registry)
         d.name = "JUMP";
         d.kind = ParamKind::Config;
         d.description = "Time jump with condition (MJD/FREQ/NAME/TEL/-flag)";
-        d.reference = "TEMPO2 readParfile.C";
+        d.reference = "Edwards et al. 2006, Section 3";
         registry.add(std::move(d));
         ParameterDescriptor s;
         s.name = "SATJUMP";

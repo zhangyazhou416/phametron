@@ -2,6 +2,7 @@
 
 set(PHAMETRON_CORE_SOURCES
     log.cpp
+    runtime_data.cpp
     time.cpp
 )
 

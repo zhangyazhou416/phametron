@@ -6,6 +6,7 @@
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/core/runtime_data.hpp"
 #include "phametron/core/units.hpp"
 
 #include <dirent.h>
@@ -196,11 +197,11 @@ struct MetTable {
 std::vector<MetTable> load_met_tables(const std::string& extension)
 {
     std::vector<MetTable> tables;
-    const char* phametron_root = std::getenv("TEMPO2");
-    if (phametron_root == nullptr || phametron_root[0] == '\0') {
+    const std::string data_root = runtime_data_root();
+    if (data_root.empty()) {
         return tables;
     }
-    const std::string dir_path = std::string(phametron_root) + "/atmosphere";
+    const std::string dir_path = data_root + "/atmosphere";
     DIR* dir = opendir(dir_path.c_str());
     if (dir == nullptr) {
         return tables;

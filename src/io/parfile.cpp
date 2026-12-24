@@ -113,7 +113,7 @@ TimingModel read_par_file(const std::string& path)
             if (index < 1) {
                 PHAMETRON_THROW(ParFileError,
                                 "{}:{}: ORBIFUNC index must be a positive integer "
-                                "glued to the keyword (TEMPO2: 'ORBIFUNC3 ...')",
+                                "glued to the keyword (e.g. 'ORBIFUNC3 ...')",
                                 path,
                                 line_number);
             }

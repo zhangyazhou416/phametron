@@ -13,6 +13,7 @@
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/core/runtime_data.hpp"
 #include "phametron/core/units.hpp"
 
 #include <cmath>
@@ -45,13 +46,13 @@ constexpr const char* kDefaultEopFile = "/earth/eopc04_IAU2000.62-now";
 /// the current column layouts; see eop.C).
 void load_eop_file(std::vector<EopSample>& samples, const std::string& eop_file)
 {
-    const char* phametron_root = std::getenv("TEMPO2");
-    if (phametron_root == nullptr || phametron_root[0] == '\0') {
+    const std::string data_root = runtime_data_root();
+    if (data_root.empty()) {
         PHAMETRON_THROW(FileNotFound,
-                        "TEMPO2 environment path is not set (needed for the "
-                        "EOP file)");
+                        "PHAMETRON environment path is not set "
+                        "(needed for the EOP file)");
     }
-    const std::string path = std::string(phametron_root) + "/" + eop_file;
+    const std::string path = data_root + "/" + eop_file;
     std::FILE* file = std::fopen(path.c_str(), "r");
     if (file == nullptr) {
         PHAMETRON_THROW(FileNotFound, "cannot open EOP file '{}'", path);

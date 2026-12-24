@@ -23,13 +23,14 @@ reference.
 
 ## Build
 
-Requires CMake ≥ 3.18, a C++17 compiler, and `$TEMPO2` pointing at the TEMPO2
-runtime tree (clock files, ephemerides — Phametron reads the same data files
-as TEMPO2).
+Requires CMake ≥ 3.18, a C++17 compiler, and the runtime data tree
+(`config/` in the source tree: clock files, ephemerides, observatory and EOP
+tables). Phametron locates it through `$PHAMETRON`:
 
 ```bash
+export PHAMETRON=$PWD/config        # build-tree runs
 cmake --preset debug && cmake --build --preset debug -j
-ctest --preset debug          # 9/9 unit tests
+ctest --preset debug          # 10/10 unit tests
 ```
 
 Presets: `debug` / `release` / `asan` (ASan+UBSan). Vendored third-party code
@@ -58,13 +59,27 @@ What lands where (GNUInstallDirs layout):
 
 | Component | Files |
 |-----------|-------|
-| `runtime` | `<prefix>/bin/pham` — the CLI |
+| `runtime` | `<prefix>/bin/pham` — the CLI · `<prefix>/config/` — the runtime data tree |
 | `dev` | `<prefix>/include/phametron/` — library headers |
 
-Then point it at the runtime data tree and smoke-test:
+The install also records the data-tree location in your shell startup file,
+detected from `$SHELL`:
+
+| Shell | Startup file | Line written |
+|-------|--------------|--------------|
+| `zsh` | `~/.zshrc` | `export PHAMETRON="<prefix>/config"` |
+| `bash` | `~/.bashrc` | `export PHAMETRON="<prefix>/config"` |
+| `fish` | `~/.config/fish/config.fish` | `set -gx PHAMETRON "<prefix>/config"` |
+| other | `~/.profile` | `export PHAMETRON="<prefix>/config"` |
+
+The lines sit in a delimited block (`# >>> phametron >>> … # <<< phametron <<<`)
+that is replaced on re-install, so a new prefix updates the existing entry
+instead of duplicating it. `PHAMETRON_SKIP_SHELL_ENV=1` opts out; `DESTDIR`
+installs (packaging) skip it automatically.
+
+Then smoke-test in a new terminal (or `source` the file):
 
 ```bash
-export TEMPO2=/path/to/tempo2/T2runtime      # clock files, ephemerides (e.g. in ~/.zshrc)
 pham -v && pham -f pulsar.par observations.tim -n
 ```
 
@@ -166,7 +181,7 @@ nothing silently drifts.
 
 | Symptom | Cause / fix |
 |---------|-------------|
-| `TEMPO2 environment path is not set` | Phametron reads TEMPO2's runtime data (clock files, ephemerides). `export TEMPO2=/path/to/T2runtime`. |
+| `PHAMETRON environment path is not set` | The runtime data tree isn't configured. `export PHAMETRON=/path/to/config` (the installer writes this to your shell rc automatically). |
 | `ClockFileError` naming a missing interval | The clock files don't cover some TOA's epoch — the error lists the gap and the affected TOA count, unlike TEMPO2's warn-and-continue. |
 | `-svdfit: SVD solver not implemented` | Expected: phametron's QR solver is used instead; singular systems may pick a different (still valid) minimum-norm solution. `-dcf`/-cholesky fitting errors out until the M5 noise milestone. |
 | Plot fails on a headless machine | Use a file device, e.g. `--plot /tmp/r.ps/cps` or `--plot /tmp/r.png/png` (PostScript needs nothing beyond libc). |

@@ -13,6 +13,7 @@
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/core/runtime_data.hpp"
 
 #include <dirent.h>
 #include <unordered_map>
@@ -239,12 +240,13 @@ void ensure_index_initialized()
         }
     }
 
-    const char* phametron_root = std::getenv("TEMPO2");
-    if (phametron_root == nullptr || phametron_root[0] == '\0') {
+    const std::string data_root = runtime_data_root();
+    if (data_root.empty()) {
         PHAMETRON_THROW(ClockFileError,
-                        "TEMPO2 environment path is not set (needed for clock files)");
+                        "PHAMETRON environment path is not set "
+                        "(needed for clock files)");
     }
-    const std::string clock_dir = std::string(phametron_root) + "/clock";
+    const std::string clock_dir = data_root + "/clock";
     for (const std::string& path : list_clk_files(clock_dir)) {
         add_clock_file(path, default_badness_offset);
     }

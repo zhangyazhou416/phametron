@@ -18,6 +18,7 @@
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/core/runtime_data.hpp"
 #include "phametron/core/units.hpp"
 
 #include <cmath>
@@ -152,15 +153,15 @@ std::unique_ptr<Ephemeris> Ephemeris::open(const std::string& path, bool si_unit
 
 std::string resolve_ephemeris_path(const std::string& ephem_name)
 {
-    const char* phametron_root = std::getenv("TEMPO2");
-    if (phametron_root == nullptr || phametron_root[0] == '\0') {
-        PHAMETRON_THROW(
-            EphemerisError,
-            "TEMPO2 environment path is not set (needed for ephemeris files)");
+    const std::string data_root = runtime_data_root();
+    if (data_root.empty()) {
+        PHAMETRON_THROW(EphemerisError,
+                        "PHAMETRON environment path is not set "
+                        "(needed for ephemeris files)");
     }
     // TEMPO2 setupParameterFileDefaults: $TEMPO2/ephemeris/<EPHEM>.1950.2050.
     const std::string name = ephem_name.empty() ? std::string("DE405") : ephem_name;
-    return std::string(phametron_root) + "/ephemeris/" + name + ".1950.2050";
+    return data_root + "/ephemeris/" + name + ".1950.2050";
 }
 
 } // namespace phametron

@@ -1,5 +1,8 @@
 # Golden 对拍（tests/golden/）
 
+> 运行 pham 前设 `export PHAMETRON=$PWD/config`（Phametron 的数据树；
+> 本文里 `tempo2` 命令与 `$TEMPO2` 仅用于生成本地参考文件）。
+
 基准组与验收矩阵见 docs/PARITY.md §10。G1、G2 已落地：
 
 ## G1 — spin（barycentric '@' TOAs，M1 验收）

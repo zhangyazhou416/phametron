@@ -76,3 +76,19 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/phametron"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
     COMPONENT dev
 )
+
+# Runtime data tree: installed to <prefix>/config (the code finds it through
+# $PHAMETRON — see include/phametron/core/runtime_data.hpp).
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/config")
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/config/"
+        DESTINATION "config"
+        COMPONENT runtime
+    )
+endif()
+
+# Shell startup hook: writes `export PHAMETRON="<prefix>/config"` into the
+# user's rc file (zsh -> ~/.zshrc, bash -> ~/.bashrc, fish -> config.fish)
+# detected from $SHELL. Runs at `cmake --install` time.
+install(SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallShellEnv.cmake"
+    COMPONENT runtime
+)

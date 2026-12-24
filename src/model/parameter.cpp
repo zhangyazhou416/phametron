@@ -224,7 +224,7 @@ void register_core_descriptors(ParameterRegistry& registry)
         d.name = "UNITS";
         d.kind = ParamKind::Config;
         d.units = "";
-        d.description = "Unit convention: SI (TEMPO2 native) or TDB (TEMPO emulation)";
+        d.description = "Unit convention: SI or TDB (legacy emulation)";
         d.apply = &apply_units;
         registry.add(std::move(d));
     }
@@ -250,7 +250,7 @@ void register_core_descriptors(ParameterRegistry& registry)
         ParameterDescriptor d;
         d.name = "EOP_FILE";
         d.kind = ParamKind::Config;
-        d.description = "Earth orientation parameter file (relative to $TEMPO2)";
+        d.description = "Earth orientation parameter file (relative to $PHAMETRON)";
         d.apply = [](TimingModel& model, const ParsedParLine& line) {
             model.config().eop_file = line.value_text;
         };
@@ -263,7 +263,7 @@ void register_core_descriptors(ParameterRegistry& registry)
         ParameterDescriptor d;
         d.name = "EPHVER";
         d.units = "";
-        d.description = "Ephemeris version: 2/TEMPO1 (TEMPO1 emulation) or 5/TEMPO2";
+        d.description = "Ephemeris version: 2 (legacy emulation) or 5";
         d.apply = [](TimingModel& model, const ParsedParLine& line) {
             const std::string upper = normalize_param_name(line.value_text);
             ParameterValue value;
@@ -274,7 +274,7 @@ void register_core_descriptors(ParameterRegistry& registry)
                 value.value = 5;
             } else {
                 PHAMETRON_THROW(ParFileError,
-                                "unknown EPHVER '{}' (expected 2/5 or TEMPO1/TEMPO2)",
+                                "unknown EPHVER '{}' (expected 2 or 5)",
                                 line.value_text);
             }
             value.is_set = true;
@@ -286,7 +286,7 @@ void register_core_descriptors(ParameterRegistry& registry)
         ParameterDescriptor d;
         d.name = "PLANET_SHAPIRO";
         d.kind = ParamKind::Config;
-        d.description = "Include Shapiro delays from planets (Y/N, TEMPO2 default Y)";
+        d.description = "Include Shapiro delays from planets (Y/N, default Y)";
         d.apply = [](TimingModel& model, const ParsedParLine& line) {
             model.config().planet_shapiro = line.value_text[0] == '1'
                                             || line.value_text[0] == 'y'
@@ -298,7 +298,7 @@ void register_core_descriptors(ParameterRegistry& registry)
         ParameterDescriptor d;
         d.name = "DILATEFREQ";
         d.kind = ParamKind::Config;
-        d.description = "Apply Einstein-rate frequency dilation (Y/N, TEMPO2 default Y)";
+        d.description = "Apply Einstein-rate frequency dilation (Y/N, default Y)";
         d.apply = [](TimingModel& model, const ParsedParLine& line) {
             model.config().dilate_freq = line.value_text[0] == '1'
                                          || line.value_text[0] == 'y'

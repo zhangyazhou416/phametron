@@ -5,6 +5,7 @@
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/core/runtime_data.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -61,14 +62,13 @@ void itrf_to_grs80(Observatory& obs)
 const std::vector<Observatory>& observatory_table()
 {
     static const std::vector<Observatory> table = []() {
-        const char* phametron_root = std::getenv("TEMPO2");
-        if (phametron_root == nullptr || phametron_root[0] == '\0') {
+        const std::string data_root = runtime_data_root();
+        if (data_root.empty()) {
             PHAMETRON_THROW(FileNotFound,
-                            "TEMPO2 environment path is not set (needed for "
-                            "observatory/observatories.dat)");
+                            "PHAMETRON environment path is not set "
+                            "(needed for observatory/observatories.dat)");
         }
-        const std::string path =
-            std::string(phametron_root) + "/observatory/observatories.dat";
+        const std::string path = data_root + "/observatory/observatories.dat";
         std::FILE* f = std::fopen(path.c_str(), "r");
         if (f == nullptr) {
             PHAMETRON_THROW(FileNotFound,
