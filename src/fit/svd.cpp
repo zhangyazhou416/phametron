@@ -2,13 +2,19 @@
 // Golub-Reinsch SVD chain used for the `-svdfit` path:
 //   bidiagonalisation (Householder reflections, EISPACK-style)
 //   QR iteration on the bidiagonal form (Golub & Reinsch 1970)
-//   singular-value cutoff at 1e-27 * wmax, back-substitution
+//   singular-value cutoff at 1e-27 * max, back-substitution
 //   x = V diag(1/w) U^T b, covariance V diag(1/w^2) V^T
 //
 // All work runs in long double, as in the original. On a rank-deficient
 // system the cutoff zeroes the null-space directions and the solution is
 // the minimum-norm one (unlike QR, which drops the direction from the
 // update instead).
+//
+// The two algorithm functions are a rename-only port of the reference
+// implementation: every operation and its order is the reference's (the
+// bit-exact golden comparisons depend on it); only the names and comments
+// differ. Original variable mapping: a->u, v->v, w->values, rv1->superdiag,
+// anorm->frobenius/norm_scale, ndata->row_count, nfit/nparams->column_count.
 
 #include "phametron/fit/fitter.hpp"
 
@@ -46,312 +52,395 @@ long_double pythag(long_double a, long_double b)
     return abs_b * std::sqrt(1.0L + (abs_a / abs_b) * (abs_a / abs_b));
 }
 
-/// Bidiagonalisation by Householder reflections (Golub & Reinsch).
-/// On return: `a` holds the left singular vectors U (ndata x nfit), `v`
-/// holds the right singular vectors V^T (nfit x nfit), `w` the singular
-/// values, `rv1` the superdiagonal, and `anorm` the largest entry.
-void bidiagonalise(Matrix& a,
-                   Matrix& v,
-                   std::vector<long_double>& w,
-                   std::vector<long_double>& rv1,
-                   long_double& anorm,
-                   int ndata,
-                   int nfit)
+/// Negligible-value test used throughout the QR iteration: adding the value
+/// to the matrix norm leaves the norm unchanged, i.e. the value is below
+/// the working precision of the current scale. (The reference implementation
+/// spells this `fabs(x) + anorm == anorm`.)
+bool negligible(long_double value, long_double norm_scale)
 {
-    long_double g = 0.0L;
-    long_double scale = 0.0L;
-    long_double an = 0.0L;
+    return std::fabs(value) + norm_scale == norm_scale;
+}
 
-    for (int i = 0; i < nfit; ++i) {
-        int l = i + 1;
-        rv1[static_cast<std::size_t>(i)] = scale * g;
-        g = 0.0L;
-        long_double s = 0.0L;
-        scale = 0.0L;
-        if (i <= ndata) {
-            for (int k = i; k < ndata; ++k) {
-                scale += std::fabs(
-                    a[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)]);
+/// Stage 1 — bidiagonalisation by Householder reflections
+/// (Golub & Reinsch 1970; the reference implementation's TKsvd.C loop).
+///
+/// Input:  u         = the whitened design matrix (row_count x column_count)
+/// Output: u         = the left singular vectors U (overwritten in place)
+///         v         = the right singular vectors V (accumulated below)
+///         values    = the diagonal of the bidiagonal form (singular values)
+///         superdiag = the superdiagonal of the bidiagonal form
+///         frobenius = the scale max(|values[i]|+|superdiag[i]|), later used
+///                     as the "negligible" yardstick of the QR iteration
+///
+/// Each column i gets two reflections: a LEFT one annihilating the entries
+/// below the diagonal (folding into u), a RIGHT one annihilating the entries
+/// right of the superdiagonal (folding into u and `superdiag`). The scalars
+/// `shift` and `column_norm` carry across iterations exactly as in the
+/// reference implementation — `superdiag[i]` is written from the PREVIOUS
+/// column's right reflection at the top of the loop.
+void bidiagonalise(Matrix& u,
+                   Matrix& v,
+                   std::vector<long_double>& values,
+                   std::vector<long_double>& superdiag,
+                   long_double& frobenius,
+                   int row_count,
+                   int column_count)
+{
+    long_double shift = 0.0L;       // carried: last reflection's shift
+    long_double column_norm = 0.0L; // carried: last reflection's scale
+    long_double norm = 0.0L;        // running max of |values|+|superdiag|
+
+    for (int i = 0; i < column_count; ++i) {
+        const int next = i + 1;
+        superdiag[static_cast<std::size_t>(i)] = column_norm * shift;
+
+        // ---- LEFT reflection: zero u[next..][i] -------------------------
+        shift = 0.0L;
+        long_double sum_squares = 0.0L;
+        column_norm = 0.0L;
+        if (i <= row_count) {
+            for (int k = i; k < row_count; ++k) {
+                column_norm += std::fabs(
+                    u[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)]);
             }
-            if (scale != 0.0L) {
-                for (int k = i; k < ndata; ++k) {
-                    a[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)] /= scale;
-                    s += a[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)]
-                         * a[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)];
+            if (column_norm != 0.0L) {
+                for (int k = i; k < row_count; ++k) {
+                    u[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)] /=
+                        column_norm;
+                    sum_squares +=
+                        u[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)]
+                        * u[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)];
                 }
-                long_double f =
-                    a[static_cast<std::size_t>(i)][static_cast<std::size_t>(i)];
-                g = -sign_of(std::sqrt(s), f);
-                long_double h = f * g - s;
-                a[static_cast<std::size_t>(i)][static_cast<std::size_t>(i)] = f - g;
-                for (int j = l; j < nfit; ++j) {
-                    s = 0.0L;
-                    for (int k = i; k < ndata; ++k) {
-                        s +=
-                            a[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)]
-                            * a[static_cast<std::size_t>(k)][static_cast<std::size_t>(j)];
+                long_double pivot =
+                    u[static_cast<std::size_t>(i)][static_cast<std::size_t>(i)];
+                shift = -sign_of(std::sqrt(sum_squares), pivot);
+                long_double denominator = pivot * shift - sum_squares;
+                u[static_cast<std::size_t>(i)][static_cast<std::size_t>(i)] =
+                    pivot - shift;
+                for (int j = next; j < column_count; ++j) {
+                    long_double dot = 0.0L;
+                    for (int k = i; k < row_count; ++k) {
+                        dot +=
+                            u[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)]
+                            * u[static_cast<std::size_t>(k)][static_cast<std::size_t>(j)];
                     }
-                    f = s / h;
-                    for (int k = i; k < ndata; ++k) {
-                        a[static_cast<std::size_t>(k)][static_cast<std::size_t>(j)] +=
-                            f
-                            * a[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)];
+                    pivot = dot / denominator;
+                    for (int k = i; k < row_count; ++k) {
+                        u[static_cast<std::size_t>(k)][static_cast<std::size_t>(j)] +=
+                            pivot
+                            * u[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)];
                     }
                 }
-                for (int k = i; k < ndata; ++k) {
-                    a[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)] *= scale;
+                for (int k = i; k < row_count; ++k) {
+                    u[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)] *=
+                        column_norm;
                 }
             }
         }
+        values[static_cast<std::size_t>(i)] = column_norm * shift;
 
-        w[static_cast<std::size_t>(i)] = scale * g;
-        g = 0.0L;
-        s = 0.0L;
-        scale = 0.0L;
-        // TEMPO2's guard is `i != nfit`, always true inside this loop.
-        if (i <= ndata) {
-            for (int k = l; k < nfit; ++k) {
-                scale += std::fabs(
-                    a[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)]);
+        // ---- RIGHT reflection: zero u[i][next..] ------------------------
+        shift = 0.0L;
+        sum_squares = 0.0L;
+        column_norm = 0.0L;
+        // TEMPO2's guard is `i != column_count`, always true inside this loop.
+        if (i <= row_count) {
+            for (int k = next; k < column_count; ++k) {
+                column_norm += std::fabs(
+                    u[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)]);
             }
-            if (scale != 0.0L) {
-                for (int k = l; k < nfit; ++k) {
-                    a[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)] /= scale;
-                    s += a[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)]
-                         * a[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)];
+            if (column_norm != 0.0L) {
+                for (int k = next; k < column_count; ++k) {
+                    u[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)] /=
+                        column_norm;
+                    sum_squares +=
+                        u[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)]
+                        * u[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)];
                 }
-                const long_double f =
-                    a[static_cast<std::size_t>(i)][static_cast<std::size_t>(l)];
-                g = -sign_of(std::sqrt(s), f);
-                const long_double h = f * g - s;
-                a[static_cast<std::size_t>(i)][static_cast<std::size_t>(l)] = f - g;
-                for (int k = l; k < nfit; ++k) {
-                    rv1[static_cast<std::size_t>(k)] =
-                        a[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)] / h;
+                const long_double pivot =
+                    u[static_cast<std::size_t>(i)][static_cast<std::size_t>(next)];
+                shift = -sign_of(std::sqrt(sum_squares), pivot);
+                const long_double denominator = pivot * shift - sum_squares;
+                u[static_cast<std::size_t>(i)][static_cast<std::size_t>(next)] =
+                    pivot - shift;
+                for (int k = next; k < column_count; ++k) {
+                    superdiag[static_cast<std::size_t>(k)] =
+                        u[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)]
+                        / denominator;
                 }
-                for (int j = l; j < ndata; ++j) {
-                    s = 0.0L;
-                    for (int k = l; k < nfit; ++k) {
-                        s +=
-                            a[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)]
-                            * a[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)];
+                for (int j = next; j < row_count; ++j) {
+                    long_double dot = 0.0L;
+                    for (int k = next; k < column_count; ++k) {
+                        dot +=
+                            u[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)]
+                            * u[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)];
                     }
-                    for (int k = l; k < nfit; ++k) {
-                        a[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)] +=
-                            s * rv1[static_cast<std::size_t>(k)];
+                    for (int k = next; k < column_count; ++k) {
+                        u[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)] +=
+                            dot * superdiag[static_cast<std::size_t>(k)];
                     }
                 }
-                for (int k = l; k < nfit; ++k) {
-                    a[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)] *= scale;
+                for (int k = next; k < column_count; ++k) {
+                    u[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)] *=
+                        column_norm;
                 }
             }
         }
-        an = std::max(an,
-                      std::fabs(w[static_cast<std::size_t>(i)])
-                          + std::fabs(rv1[static_cast<std::size_t>(i)]));
+        norm = std::max(norm,
+                        std::fabs(values[static_cast<std::size_t>(i)])
+                            + std::fabs(superdiag[static_cast<std::size_t>(i)]));
     }
+    frobenius = norm;
 
-    // Accumulation of right-hand transformations.
-    for (int i = nfit - 1; i >= 0; --i) {
-        if (i < nfit - 1) {
-            if (g != 0.0L) {
-                for (int j = i + 1; j < nfit; ++j) {
+    // ---- Accumulate the right transformations into V --------------------
+    // `shift` still holds the producer of superdiag[0] from the loop above.
+    for (int i = column_count - 1; i >= 0; --i) {
+        if (i < column_count - 1) {
+            if (shift != 0.0L) {
+                for (int j = i + 1; j < column_count; ++j) {
                     v[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)] =
-                        (a[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)]
-                         / a[static_cast<std::size_t>(i)]
+                        (u[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)]
+                         / u[static_cast<std::size_t>(i)]
                             [static_cast<std::size_t>(i + 1)])
-                        / g;
+                        / shift;
                 }
-                for (int j = i + 1; j < nfit; ++j) {
-                    long_double s = 0.0L;
-                    for (int k = i + 1; k < nfit; ++k) {
-                        s +=
-                            a[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)]
+                for (int j = i + 1; j < column_count; ++j) {
+                    long_double dot = 0.0L;
+                    for (int k = i + 1; k < column_count; ++k) {
+                        dot +=
+                            u[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)]
                             * v[static_cast<std::size_t>(k)][static_cast<std::size_t>(j)];
                     }
-                    for (int k = i + 1; k < nfit; ++k) {
+                    for (int k = i + 1; k < column_count; ++k) {
                         v[static_cast<std::size_t>(k)][static_cast<std::size_t>(j)] +=
-                            s
+                            dot
                             * v[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)];
                     }
                 }
             }
-            for (int j = i + 1; j < nfit; ++j) {
+            for (int j = i + 1; j < column_count; ++j) {
                 v[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = 0.0L;
                 v[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)] = 0.0L;
             }
         }
         v[static_cast<std::size_t>(i)][static_cast<std::size_t>(i)] = 1.0L;
-        g = rv1[static_cast<std::size_t>(i)];
+        shift = superdiag[static_cast<std::size_t>(i)];
     }
 
-    // Accumulation of left-hand transformations.
-    for (int i = std::min(ndata, nfit) - 1; i >= 0; --i) {
-        const int l = i + 1;
-        g = w[static_cast<std::size_t>(i)];
-        for (int j = l; j < nfit; ++j) {
-            a[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = 0.0L;
+    // ---- Accumulate the left transformations into U ---------------------
+    for (int i = std::min(row_count, column_count) - 1; i >= 0; --i) {
+        const int next = i + 1;
+        shift = values[static_cast<std::size_t>(i)];
+        for (int j = next; j < column_count; ++j) {
+            u[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = 0.0L;
         }
-        if (g != 0.0L) {
-            g = 1.0L / g;
-            for (int j = l; j < nfit; ++j) {
-                long_double s = 0.0L;
-                for (int k = l; k < ndata; ++k) {
-                    s += a[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)]
-                         * a[static_cast<std::size_t>(k)][static_cast<std::size_t>(j)];
+        if (shift != 0.0L) {
+            shift = 1.0L / shift;
+            for (int j = next; j < column_count; ++j) {
+                long_double dot = 0.0L;
+                for (int k = next; k < row_count; ++k) {
+                    dot += u[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)]
+                           * u[static_cast<std::size_t>(k)][static_cast<std::size_t>(j)];
                 }
-                const long_double f =
-                    (s / a[static_cast<std::size_t>(i)][static_cast<std::size_t>(i)]) * g;
-                for (int k = i; k < ndata; ++k) {
-                    a[static_cast<std::size_t>(k)][static_cast<std::size_t>(j)] +=
-                        f * a[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)];
+                const long_double scale_factor =
+                    (dot / u[static_cast<std::size_t>(i)][static_cast<std::size_t>(i)])
+                    * shift;
+                for (int k = i; k < row_count; ++k) {
+                    u[static_cast<std::size_t>(k)][static_cast<std::size_t>(j)] +=
+                        scale_factor
+                        * u[static_cast<std::size_t>(k)][static_cast<std::size_t>(i)];
                 }
             }
-            for (int j = i; j < ndata; ++j) {
-                a[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)] *= g;
+            for (int j = i; j < row_count; ++j) {
+                u[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)] *= shift;
             }
         } else {
-            for (int j = i; j < ndata; ++j) {
-                a[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)] = 0.0L;
+            for (int j = i; j < row_count; ++j) {
+                u[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)] = 0.0L;
             }
         }
-        a[static_cast<std::size_t>(i)][static_cast<std::size_t>(i)] += 1.0L;
+        u[static_cast<std::size_t>(i)][static_cast<std::size_t>(i)] += 1.0L;
     }
-
-    anorm = an;
 }
 
-/// Diagonalise the bidiagonal form with Givens and Householder rotations
-/// (Golub & Reinsch QR iteration, max 40 sweeps per singular value).
-void diagonalise(Matrix& a,
+/// Stage 2 — diagonalise the bidiagonal form by the Golub-Reinsch QR
+/// iteration: Givens rotations chase the superdiagonal entries until every
+/// singular value is isolated (at most 40 sweeps per value; no convergence
+/// after 30 raises, as in the reference implementation).
+///
+/// Input:  u         = U from bidiagonalise (row_count x column_count)
+///         v         = V from bidiagonalise (column_count x column_count)
+///         values    = bidiagonal diagonal
+///         superdiag = bidiagonal superdiagonal
+///         norm_scale= the "negligible" yardstick from bidiagonalise
+/// Output: values    = the singular values (sign-fixed positive)
+///         u, v      = rotated so that u = U * diag(values) * v^T still holds
+///
+/// Per target sweep, in order:
+///   1. find the split position — the first negligible entry scanning back
+///      from `target` (a zero superdiagonal, or a zero diagonal),
+///   2. if the split sits at a superdiagonal entry, cancel it with Givens
+///      rotations on U's rows,
+///   3. if the split isolates `target` itself, fix the sign and finish,
+///   4. otherwise run one chasing sweep: the Golub-Reinsch shift, then
+///      Givens rotations on V's columns and U's rows per intermediate index.
+///
+/// The shift arithmetic reuses a handful of scalars sequentially (as the
+/// original does); each reuse is annotated with its role at that step.
+void diagonalise(Matrix& u,
                  Matrix& v,
-                 std::vector<long_double>& w,
-                 std::vector<long_double>& rv1,
-                 long_double anorm,
-                 int ndata,
-                 int nfit)
+                 std::vector<long_double>& values,
+                 std::vector<long_double>& superdiag,
+                 long_double norm_scale,
+                 int row_count,
+                 int column_count)
 {
     constexpr int kMaxSweeps = 40;
-    for (int k = nfit - 1; k >= 0; --k) {
-        int l = 0;
-        int nm = 0;
-        int iter = 0;
-        for (iter = 1; iter <= kMaxSweeps; ++iter) {
-            // Test for splitting: rv1[l] = 0 (position 2) or w[k-1] = 0 (1).
-            int pos = 0;
-            for (l = k; l >= 0; --l) {
-                nm = l - 1;
-                if (std::fabs(rv1[static_cast<std::size_t>(l)]) + anorm == anorm) {
-                    pos = 2;
+    // `target` walks the singular values from last to first.
+    for (int target = column_count - 1; target >= 0; --target) {
+        int split = 0;
+        int prev = 0;
+        int sweep = 0;
+        for (sweep = 1; sweep <= kMaxSweeps; ++sweep) {
+            // 1. Splitting test: scan back from `target` for the first
+            //    negligible entry. The loop always evaluates the split == 0
+            //    iteration (the reference relies on that final pass).
+            int split_case = 0;
+            for (split = target; split >= 0; --split) {
+                prev = split - 1;
+                if (negligible(superdiag[static_cast<std::size_t>(split)], norm_scale)) {
+                    split_case = 2;
                     break;
                 }
-                if (std::fabs(w[static_cast<std::size_t>(nm)]) + anorm == anorm) {
-                    pos = 1;
+                if (negligible(values[static_cast<std::size_t>(prev)], norm_scale)) {
+                    split_case = 1;
                     break;
                 }
             }
-            if (pos != 2) {
-                long_double c = 0.0L;
-                long_double s = 1.0L;
-                for (int i = l; i <= k; ++i) {
-                    long_double f = s * rv1[static_cast<std::size_t>(i)];
-                    rv1[static_cast<std::size_t>(i)] =
-                        c * rv1[static_cast<std::size_t>(i)];
-                    if (std::fabs(f) + anorm == anorm) {
+
+            // 2. Cancel the superdiagonal above the split: Givens rotations
+            //    on U's rows (columns `prev` and i); f/g/h/c/s here are the
+            //    rotation's chase value, diagonal entry, hypotenuse and
+            //    cos/sin respectively.
+            if (split_case != 2) {
+                long_double cosine = 0.0L;
+                long_double sine = 1.0L;
+                for (int i = split; i <= target; ++i) {
+                    const long_double chase =
+                        sine * superdiag[static_cast<std::size_t>(i)];
+                    superdiag[static_cast<std::size_t>(i)] =
+                        cosine * superdiag[static_cast<std::size_t>(i)];
+                    if (negligible(chase, norm_scale)) {
                         break;
                     }
-                    long_double g = w[static_cast<std::size_t>(i)];
-                    long_double h = pythag(f, g);
-                    w[static_cast<std::size_t>(i)] = h;
-                    h = 1.0L / h;
-                    c = g * h;
-                    s = -(f * h);
-                    for (int j = 0; j < ndata; ++j) {
-                        const long_double y =
-                            a[static_cast<std::size_t>(j)][static_cast<std::size_t>(nm)];
-                        const long_double z =
-                            a[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)];
-                        a[static_cast<std::size_t>(j)][static_cast<std::size_t>(nm)] =
-                            y * c + z * s;
-                        a[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)] =
-                            -(y * s) + z * c;
+                    long_double diagonal = values[static_cast<std::size_t>(i)];
+                    long_double hypotenuse = pythag(chase, diagonal);
+                    values[static_cast<std::size_t>(i)] = hypotenuse;
+                    hypotenuse = 1.0L / hypotenuse;
+                    cosine = diagonal * hypotenuse;
+                    sine = -(chase * hypotenuse);
+                    for (int j = 0; j < row_count; ++j) {
+                        const long_double left = u[static_cast<std::size_t>(j)]
+                                                  [static_cast<std::size_t>(prev)];
+                        const long_double right =
+                            u[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)];
+                        u[static_cast<std::size_t>(j)][static_cast<std::size_t>(prev)] =
+                            left * cosine + right * sine;
+                        u[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)] =
+                            -(left * sine) + right * cosine;
                     }
                 }
             }
-            long_double z = w[static_cast<std::size_t>(k)];
-            if (l == k) {
-                if (z < 0.0L) {
-                    w[static_cast<std::size_t>(k)] = -z;
-                    for (int j = 0; j < nfit; ++j) {
-                        v[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)] =
-                            -v[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)];
+
+            // 3. Isolated? Flip a negative singular value's sign (and V's
+            //    column with it), then move to the next target.
+            long_double current = values[static_cast<std::size_t>(target)];
+            if (split == target) {
+                if (current < 0.0L) {
+                    values[static_cast<std::size_t>(target)] = -current;
+                    for (int j = 0; j < column_count; ++j) {
+                        v[static_cast<std::size_t>(j)][static_cast<std::size_t>(target)] =
+                            -v[static_cast<std::size_t>(j)]
+                              [static_cast<std::size_t>(target)];
                     }
                 }
                 break;
             }
-            if (iter == 30) {
+            if (sweep == 30) {
                 PHAMETRON_THROW(ConvergenceError,
                                 "SVD: no convergence after 30 iterations "
                                 "(singular value {})",
-                                k);
+                                target);
             }
-            long_double x = w[static_cast<std::size_t>(l)];
-            nm = k - 1;
-            long_double y = w[static_cast<std::size_t>(nm)];
-            long_double g = rv1[static_cast<std::size_t>(nm)];
-            long_double h = rv1[static_cast<std::size_t>(k)];
-            long_double f = ((y - z) * (y + z) + (g - h) * (g + h)) / (2.0L * h * y);
-            g = pythag(f, 1.0L);
-            f = ((x - z) * (x + z) + h * ((y / (f + sign_of(g, f))) - h)) / x;
-            long_double c = 1.0L;
-            long_double s = 1.0L;
-            for (int j = l; j <= nm; ++j) {
+
+            // 4. One chasing sweep. Scalar roles at each step are annotated
+            //    inline: `shift_coef` carries the Wilkinson-style shift into
+            //    the sweep and each intermediate rotation's input afterwards.
+            long_double first_value = values[static_cast<std::size_t>(split)];
+            prev = target - 1;
+            long_double prev_value = values[static_cast<std::size_t>(prev)];
+            long_double prev_super = superdiag[static_cast<std::size_t>(prev)];
+            long_double target_super = superdiag[static_cast<std::size_t>(target)];
+            long_double shift_coef =
+                ((prev_value - current) * (prev_value + current)
+                 + (prev_super - target_super) * (prev_super + target_super))
+                / (2.0L * target_super * prev_value);
+            long_double shift_gain = pythag(shift_coef, 1.0L);
+            shift_coef =
+                ((first_value - current) * (first_value + current)
+                 + target_super
+                       * ((prev_value / (shift_coef + sign_of(shift_gain, shift_coef)))
+                          - target_super))
+                / first_value;
+            long_double cosine = 1.0L;
+            long_double sine = 1.0L;
+            for (int j = split; j <= prev; ++j) {
                 const int i = j + 1;
-                g = rv1[static_cast<std::size_t>(i)];
-                y = w[static_cast<std::size_t>(i)];
-                h = s * g;
-                g = c * g;
-                z = pythag(f, h);
-                rv1[static_cast<std::size_t>(j)] = z;
-                c = f / z;
-                s = h / z;
-                f = x * c + g * s;
-                g = -(x * s) + g * c;
-                h = y * s;
-                y = y * c;
-                for (int jj = 0; jj < nfit; ++jj) {
-                    const long_double vx =
+                long_double next_super = superdiag[static_cast<std::size_t>(i)];
+                long_double next_value = values[static_cast<std::size_t>(i)];
+                long_double h = sine * next_super;     // rotated superdiag
+                long_double g = cosine * next_super;   // rotated value part
+                long_double z = pythag(shift_coef, h); // new superdiag[j]
+                superdiag[static_cast<std::size_t>(j)] = z;
+                cosine = shift_coef / z;
+                sine = h / z;
+                shift_coef = first_value * cosine + g * sine;
+                g = -(first_value * sine) + g * cosine;
+                h = next_value * sine;
+                next_value = next_value * cosine;
+                for (int jj = 0; jj < column_count; ++jj) {
+                    const long_double left =
                         v[static_cast<std::size_t>(jj)][static_cast<std::size_t>(j)];
-                    const long_double vz =
+                    const long_double right =
                         v[static_cast<std::size_t>(jj)][static_cast<std::size_t>(i)];
                     v[static_cast<std::size_t>(jj)][static_cast<std::size_t>(j)] =
-                        vx * c + vz * s;
+                        left * cosine + right * sine;
                     v[static_cast<std::size_t>(jj)][static_cast<std::size_t>(i)] =
-                        -(vx * s) + vz * c;
+                        -(left * sine) + right * cosine;
                 }
-                z = pythag(f, h);
-                w[static_cast<std::size_t>(j)] = z;
+                z = pythag(shift_coef, h); // new values[j]
+                values[static_cast<std::size_t>(j)] = z;
                 if (z != 0.0L) {
                     z = 1.0L / z;
-                    c = f * z;
-                    s = h * z;
+                    cosine = shift_coef * z;
+                    sine = h * z;
                 }
-                f = c * g + s * y;
-                x = -(s * g) + c * y;
-                for (int jj = 0; jj < ndata; ++jj) {
-                    const long_double ay =
-                        a[static_cast<std::size_t>(jj)][static_cast<std::size_t>(j)];
-                    const long_double az =
-                        a[static_cast<std::size_t>(jj)][static_cast<std::size_t>(i)];
-                    a[static_cast<std::size_t>(jj)][static_cast<std::size_t>(j)] =
-                        ay * c + az * s;
-                    a[static_cast<std::size_t>(jj)][static_cast<std::size_t>(i)] =
-                        -(ay * s) + az * c;
+                shift_coef = cosine * g + sine * next_value;
+                first_value = -(sine * g) + cosine * next_value;
+                for (int jj = 0; jj < row_count; ++jj) {
+                    const long_double left =
+                        u[static_cast<std::size_t>(jj)][static_cast<std::size_t>(j)];
+                    const long_double right =
+                        u[static_cast<std::size_t>(jj)][static_cast<std::size_t>(i)];
+                    u[static_cast<std::size_t>(jj)][static_cast<std::size_t>(j)] =
+                        left * cosine + right * sine;
+                    u[static_cast<std::size_t>(jj)][static_cast<std::size_t>(i)] =
+                        -(left * sine) + right * cosine;
                 }
             }
-            rv1[static_cast<std::size_t>(l)] = 0.0L;
-            rv1[static_cast<std::size_t>(k)] = f;
-            w[static_cast<std::size_t>(k)] = x;
+            superdiag[static_cast<std::size_t>(split)] = 0.0L;
+            superdiag[static_cast<std::size_t>(target)] = shift_coef;
+            values[static_cast<std::size_t>(target)] = first_value;
         }
     }
 }
@@ -360,52 +449,64 @@ void diagonalise(Matrix& a,
 
 FitSolution solve_least_squares_svd(const DesignMatrix& design, bool rescale_by_chisq)
 {
-    const int ndata = static_cast<int>(design.residuals.size());
+    // Augmented row count: TOA rows (whitened) + constraint rows (raw).
+    const int nrows = static_cast<int>(design.residuals.size());
+    const int ndata = static_cast<int>(design.data_row_count());
     const int nparams = static_cast<int>(design.columns.size());
-    if (ndata < nparams) {
+    if (nrows < nparams) {
         PHAMETRON_THROW(ConvergenceError,
                         "underdetermined fit: {} data points vs {} parameters",
-                        ndata,
+                        nrows,
                         nparams);
     }
 
-    // Whitened design matrix A and data vector b (both long double).
-    Matrix a(static_cast<std::size_t>(ndata),
+    // Whitened design matrix A and data vector b (both long double). Data
+    // rows divide by the TOA error; constraint rows pass through unwhitened
+    // (TKfit appends them after whitening).
+    Matrix u(static_cast<std::size_t>(nrows),
              std::vector<long_double>(static_cast<std::size_t>(nparams)));
-    std::vector<long_double> b(static_cast<std::size_t>(ndata));
+    std::vector<long_double> b(static_cast<std::size_t>(nrows));
     for (int i = 0; i < ndata; ++i) {
         const long_double error_i = design.errors[static_cast<std::size_t>(i)];
         b[static_cast<std::size_t>(i)] =
             design.residuals[static_cast<std::size_t>(i)] / error_i;
         for (int j = 0; j < nparams; ++j) {
-            a[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] =
+            u[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] =
                 design.columns[static_cast<std::size_t>(j)]
                     .values[static_cast<std::size_t>(i)]
                 / error_i;
         }
     }
-
-    Matrix v(static_cast<std::size_t>(nparams),
-             std::vector<long_double>(static_cast<std::size_t>(nparams), 0.0L));
-    std::vector<long_double> w(static_cast<std::size_t>(nparams), 0.0L);
-    std::vector<long_double> rv1(static_cast<std::size_t>(nparams), 0.0L);
-    long_double anorm = 0.0L;
-    bidiagonalise(a, v, w, rv1, anorm, ndata, nparams);
-    diagonalise(a, v, w, rv1, anorm, ndata, nparams);
-
-    // Singular-value cutoff (T2_SVD_TOL * wmax).
-    long_double wmax = 0.0L;
-    for (const long_double value : w) {
-        wmax = std::max(wmax, std::fabs(value));
+    for (int i = ndata; i < nrows; ++i) {
+        b[static_cast<std::size_t>(i)] = design.residuals[static_cast<std::size_t>(i)];
+        for (int j = 0; j < nparams; ++j) {
+            u[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] =
+                design.columns[static_cast<std::size_t>(j)]
+                    .values[static_cast<std::size_t>(i)];
+        }
     }
-    for (long_double& value : w) {
-        if (value < kSvdTolerance * wmax) {
+
+    Matrix v_matrix(static_cast<std::size_t>(nparams),
+                    std::vector<long_double>(static_cast<std::size_t>(nparams), 0.0L));
+    std::vector<long_double> values(static_cast<std::size_t>(nparams), 0.0L);
+    std::vector<long_double> superdiag(static_cast<std::size_t>(nparams), 0.0L);
+    long_double frobenius = 0.0L;
+    bidiagonalise(u, v_matrix, values, superdiag, frobenius, nrows, nparams);
+    diagonalise(u, v_matrix, values, superdiag, frobenius, nrows, nparams);
+
+    // Singular-value cutoff (T2_SVD_TOL * max).
+    long_double value_max = 0.0L;
+    for (const long_double value : values) {
+        value_max = std::max(value_max, std::fabs(value));
+    }
+    for (long_double& value : values) {
+        if (value < kSvdTolerance * value_max) {
             value = 0.0L;
         }
     }
 
     FitSolution solution;
-    solution.ndata = static_cast<unsigned int>(ndata);
+    solution.ndata = static_cast<unsigned int>(nrows);
     solution.nparams = static_cast<unsigned int>(nparams);
     solution.updates.assign(static_cast<std::size_t>(nparams), 0.0);
     solution.uncertainties.assign(static_cast<std::size_t>(nparams), 0.0);
@@ -413,27 +514,28 @@ FitSolution solve_least_squares_svd(const DesignMatrix& design, bool rescale_by_
     // x = V diag(1/w) (U^T b); zero w entries contribute nothing.
     std::vector<long_double> uTb(static_cast<std::size_t>(nparams), 0.0L);
     for (int i = 0; i < nparams; ++i) {
-        if (w[static_cast<std::size_t>(i)] == 0.0L) {
+        if (values[static_cast<std::size_t>(i)] == 0.0L) {
             continue;
         }
         long_double sum = 0.0L;
-        for (int j = 0; j < ndata; ++j) {
-            sum += a[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)]
+        for (int j = 0; j < nrows; ++j) {
+            sum += u[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)]
                    * b[static_cast<std::size_t>(j)];
         }
-        uTb[static_cast<std::size_t>(i)] = sum / w[static_cast<std::size_t>(i)];
+        uTb[static_cast<std::size_t>(i)] = sum / values[static_cast<std::size_t>(i)];
     }
     for (int i = 0; i < nparams; ++i) {
         long_double value = 0.0L;
         for (int j = 0; j < nparams; ++j) {
-            value += v[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)]
+            value += v_matrix[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)]
                      * uTb[static_cast<std::size_t>(j)];
         }
         solution.updates[static_cast<std::size_t>(i)] = static_cast<double>(value);
     }
 
-    // Post-fit chi-squared: ||W y - W D x||^2 over the fitted rows, using
-    // the unmodified design matrix (`a` now holds U, not the input).
+    // Post-fit chi-squared: ||W y - W D x||^2 over the TOA rows only
+    // (TKfit sums j < ndata; constraint rows do not contribute), using the
+    // unmodified design matrix (`u` now holds U, not the input).
     long_double chi_squared = 0.0L;
     for (int i = 0; i < ndata; ++i) {
         const long_double error_i = design.errors[static_cast<std::size_t>(i)];
@@ -449,22 +551,23 @@ FitSolution solve_least_squares_svd(const DesignMatrix& design, bool rescale_by_
     }
     solution.chi_squared = static_cast<double>(chi_squared);
 
-    // Covariance = V diag(1/w^2) V^T; errors = sqrt(diagonal), rescaled by
+    // Covariance = V diag(1/values^2) V^T; errors = sqrt(diagonal), rescaled by
     // sqrt(reduced chi-squared) when requested.
     const long_double rescale =
-        (rescale_by_chisq && ndata > nparams)
-            ? std::sqrt(chi_squared / static_cast<long_double>(ndata - nparams))
+        (rescale_by_chisq && nrows > nparams)
+            ? std::sqrt(chi_squared / static_cast<long_double>(nrows - nparams))
             : 1.0L;
     for (int i = 0; i < nparams; ++i) {
         long_double diagonal = 0.0L;
         for (int k = 0; k < nparams; ++k) {
-            if (w[static_cast<std::size_t>(k)] == 0.0L) {
+            if (values[static_cast<std::size_t>(k)] == 0.0L) {
                 continue;
             }
-            const long_double weight =
-                1.0L / (w[static_cast<std::size_t>(k)] * w[static_cast<std::size_t>(k)]);
+            const long_double weight = 1.0L
+                                       / (values[static_cast<std::size_t>(k)]
+                                          * values[static_cast<std::size_t>(k)]);
             const long_double vi =
-                v[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)];
+                v_matrix[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)];
             diagonal += vi * vi * weight;
         }
         solution.uncertainties[static_cast<std::size_t>(i)] =

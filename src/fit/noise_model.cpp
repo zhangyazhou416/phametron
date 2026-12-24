@@ -10,6 +10,7 @@
 #include "phametron/core/error.hpp"
 #include "phametron/core/long_double.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -154,31 +155,48 @@ FitSolution solve_least_squares_gls(const DesignMatrix& design,
                                     const std::string& covariance_file,
                                     bool rescale_by_chisq)
 {
-    const std::size_t ndata = design.residuals.size();
+    const std::size_t nrows = design.residuals.size();
+    const std::size_t ndata = design.data_row_count();
     PHAMETRON_LOG_INFO("fit.gls", "Doing a FULL COVARIANCE MATRIX fit");
     PHAMETRON_LOG_INFO("fit.gls", "Parsing '{}' as covariance function", covariance_file);
 
     if (design.x_days.size() != ndata || ndata == 0
-        || design.x_days.back() < design.x_days.front()) {
+        || design.x_days[ndata - 1] < design.x_days.front()) {
         PHAMETRON_THROW(InvalidState,
                         "GLS fit needs TOAs sorted by SAT (-dcf covariance "
                         "interpolation assumes ascending x)");
     }
+    const auto first = [](const std::vector<double>& v, std::size_t n) {
+        return std::vector<double>(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(n));
+    };
+    const std::vector<double> x_data = first(design.x_days, ndata);
+    const std::vector<double> e_data = first(design.errors, ndata);
     const CovarianceFunction covar =
-        read_covariance_function(covariance_file,
-                                 design.x_days.back() - design.x_days.front());
+        read_covariance_function(covariance_file, x_data.back() - x_data.front());
     const CholeskyFactor l =
-        cholesky_decompose(build_covariance_matrix(covar, design.x_days, design.errors));
+        cholesky_decompose(build_covariance_matrix(covar, x_data, e_data));
 
-    // Whiten residuals and every column (TKforwardSub / TKforwardSubVec).
+    // Whiten the TOA rows (TKforwardSub / TKforwardSubVec); constraint rows
+    // (beyond data_rows) pass through unwhitened, exactly as TKfit appends
+    // them to the whitened arrays.
     DesignMatrix whitened;
-    whitened.residuals = forward_substitute(l, design.residuals);
+    whitened.residuals = forward_substitute(l, first(design.residuals, ndata));
+    whitened.residuals.insert(whitened.residuals.end(),
+                              design.residuals.begin()
+                                  + static_cast<std::ptrdiff_t>(ndata),
+                              design.residuals.end());
     whitened.x_days = design.x_days;
     whitened.observation_indices = design.observation_indices;
-    whitened.errors.assign(ndata, 1.0); // the system is already whitened
+    whitened.errors.assign(nrows, 1.0); // the system is already whitened
+    whitened.data_rows = ndata;
     whitened.columns = design.columns;
-    for (FitColumn& column : whitened.columns) {
-        column.values = forward_substitute(l, column.values);
+    for (std::size_t j = 0; j < whitened.columns.size(); ++j) {
+        FitColumn& column = whitened.columns[j];
+        const FitColumn& source = design.columns[j];
+        column.values = forward_substitute(l, first(source.values, ndata));
+        column.values.insert(column.values.end(),
+                             source.values.begin() + static_cast<std::ptrdiff_t>(ndata),
+                             source.values.end());
     }
     return solve_least_squares_svd(whitened, rescale_by_chisq);
 }

@@ -37,14 +37,27 @@ struct FitColumn {
 };
 
 /// The assembled linearised problem (unwhitened; the fitter whitens).
+/// Rows [0, data_rows) are TOA rows (whitened by `errors` / the -dcf
+/// cholesky factor); rows [data_rows, residuals.size()) are Gaussian-prior
+/// constraint rows appended AFTER whitening (TEMPO2's TKfit augmented
+/// assembly: unwhitened constraint equations with RHS `constraintValue`).
 struct DesignMatrix {
     std::vector<FitColumn> columns;               ///< includes the DC-offset column 0
-    std::vector<double> residuals;                ///< prefit residuals (seconds)
+    std::vector<double> residuals;                ///< prefit residuals (seconds);
+                                                  ///  constraint rows carry their RHS
     std::vector<double> errors;                   ///< toaErr * 1e-6 (seconds)
     std::vector<double> x_days;                   ///< bbat - PEPOCH (days) per row —
                                                   ///  the lag axis of the -dcf
                                                   ///  covariance function
     std::vector<std::size_t> observation_indices; ///< into the TOA sequence
+    std::size_t data_rows = 0;                    ///< TOA rows; 0 = all rows are data
+                                                  ///  (set by build_design_matrix)
+
+    /// Number of TOA (whitenable) rows.
+    std::size_t data_row_count() const
+    {
+        return data_rows == 0 ? residuals.size() : data_rows;
+    }
 };
 
 /// Solved updates in the *scaled fit-variable* space plus per-column
@@ -112,6 +125,18 @@ void match_jumps(const TimingModel& model,
 void apply_parameter_updates(TimingModel& model,
                              const DesignMatrix& design,
                              const FitSolution& solution);
+
+/// Postfit step of the TempoNest Fourier-GP fit (t2fit_postfit +
+/// subtractTNPoly, t2fit.C:560-745): with TNsubtractPoly&1 (the default),
+/// the polynomial projection of the accumulated red-noise realisation is
+/// removed from F0/F1 (and the DM analogue from DM). Refits the standard
+/// F0/F1/DM columns (+ a constant for the spin family) against the
+/// realisation with the errors as weights, then applies the solution
+/// through the ordinary update functions. Runs once per fit iteration,
+/// after apply_parameter_updates.
+void subtract_tn_poly(TimingModel& model,
+                      const std::vector<ToaInput>& toas,
+                      const std::vector<ToaCache>& caches);
 
 /// Dump the design matrix to a text file: one `i j value white` line per
 /// cell, rows separated by blank lines (the `--dump-design` format).

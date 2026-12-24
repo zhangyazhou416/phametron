@@ -248,6 +248,42 @@ M5j 结果（2026-12-24）：
   （tests/unit/test_noise.cpp）同时覆盖 base/EFAC/乱序三组与
   解析/插值/分解/白化/膨胀的单元数学
 
+## G6-N — TempoNest 傅里叶 GP 拟合（M5k，g6_nestlike/）
+
+TNRedAmp+TNRedGam（及 TNDMAmp+TNDMGam）启用傅里叶 GP：2·(TNRedC+TNRedFLog)
+条 sin/cos 幅度列（t2FitFunc_nestlike_red 的频率阶梯）+ 每幅度一条高斯先验
+约束行（constraints_nestlike_red：rho = A²/12π²·f1yr⁻³·(f·365.25)^(−γ)·df，
+含 log 频段差分、corner、第二幂律、QP 项）。约束行以**增广行**进入求解器
+（数据行白化、约束行原样附加——TKfit augmented assembly），误差自由度
+= 行数 − 参数数。默认 TNsubtractPoly flags=1：**subtractTNPoly** 在每轮拟合后
+把红噪实现的多项式投影从 F0/F1（DM 家族从 DM）中扣减（t2fit.C:605-745 逐式
+移植）——输出的 F0/F1 是扣减后的值。
+
+数据：`g6_nestlike/`——24 条 '@' TOA（40 天跨度），三变体：
+`nestlike.par`（TNRedC=6 线性阶梯）、`nestlike_full.par`（+log 频段/corner/
+第二幂律/QP）、`nestlike_dm.par`（+TNDM 家族，检验 DM 列的 κ·freqSSB² 除子
+——freqSSB 按观测路径原始单位使用：'@' 为 MHz）。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_nestlike/* "$tmp"/ && cd "$tmp"
+# 参考已入库（重生成需 tempo2）：
+#   tempo2 -f nestlike.par nestlike.tim -outpar t2_nestlike.par
+#   tempo2 -f nestlike_full.par nestlike.tim -outpar t2_nestlike_full.par
+#   tempo2 -f nestlike_dm.par nestlike.tim -outpar t2_nestlike_dm.par
+phametron/build/debug/apps/pham -f nestlike.par nestlike.tim -o pham.par
+```
+
+M5k 结果（2026-12-24）：三变体 **F0 与 tempo2 逐位一致**（rel 0.0），
+F1 一致到 1.3e-14 / 1.6e-12 / 2.6e-11 相对（弱约束参数的底座投影，
+DEVIATIONS #11 同征）；误差列一致到 9e-15 / 9e-15 / 5e-11。设计矩阵与
+constraints.matrix 与 tempo2 `-writeres` 转储逐格一致（360/180 格）。
+CTEST 回归点：tests/unit/test_noise.cpp（G6-N 段，三变体）。
+
+**实现注记**：QR/SVD 求解器的增广行界（数据行白化、约束行参与分解、
+chisq 只计数据行、dof = 总行数 − 参数数）；第二傅里叶家族的列必须补齐
+到先前约束行之后的全行数（对先前约束零耦合）；ECORR 拟合显式报错
+（DEVIATIONS #28）。
+
 后续组（G7 global…）随里程碑加入，流程相同。
 
 ## G5 — fitting（M4 验收）

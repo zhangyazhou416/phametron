@@ -33,6 +33,7 @@
 
 #include "phametron/model/parameter.hpp"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -67,6 +68,45 @@ struct NoiseParameters {
     std::vector<NoiseSpec> ecorr;    ///< ECORR/TNECORR lines (stored; round-trips
                                      ///  back into the .par as "TNECORR")
     std::vector<NoiseSpec> nsecorr;  ///< ESCORR/TNSECORR lines (stored only)
+
+    // --- TempoNest spectral hyperparameters (readParfile.C:1784-1860) -------
+    // TNRedAmp/Gam enable the Fourier-GP fit: 2*TNRedC linear + 2*TNRed_log_freqs
+    // log-spaced sin/cos amplitudes become fitted columns with Gaussian-prior
+    // constraint rows (constraints_nestlike_red).
+    double tn_red_amp = 0;        ///< TNRedAmp  (log10 amplitude)
+    double tn_red_gam = 0;        ///< TNRedGam  (spectral index)
+    int tn_red_c = 0;             ///< TNRedC    (linear-frequency modes)
+    double tn_red_amp2 = 0;       ///< TNRedAmp2 (second power law)
+    double tn_red_gam2 = 0;       ///< TNRedGam2
+    double tn_red_flow = 0;       ///< TNRedFLow (log10 of the flow factor)
+    int tn_red_log_freqs = 0;     ///< TNRedFLog
+    double tn_red_log_factor = 0; ///< TNRedFLog_factor
+    double tn_red_corner = 0;     ///< TNRedCorner (in units of 1/Tspan)
+    int tn_subtract_red = 0;      ///< TNsubtractRed (subtract the fitted
+                                  ///  realisation from residuals)
+    double tn_dm_amp = 0;         ///< TNDMAmp
+    double tn_dm_gam = 0;         ///< TNDMGam
+    int tn_dm_c = 0;              ///< TNDMC
+    int tn_dm_log_freqs = 0;      ///< TNDMFLog
+    double tn_dm_log_factor = 0;  ///< TNDMFLog_factor
+    int tn_subtract_dm = 0;       ///< TNsubtractDM
+    double tn_qp_period = 0;      ///< TN_QpPeriod (gate: > 0 adds the QP term)
+    double tn_qp_ratio = 0;       ///< TN_QpRatio
+    double tn_qp_sig = 0;         ///< TN_QpSig
+    double tn_qp_lam = 0;         ///< TN_QpLam
+    /// TNsubtractPoly packed word (t2fit_nestlike.h): bits 0-7 flags
+    /// (bit0 = postfit subtraction, bit1 = basis subtraction), bits 8-15
+    /// red Legendre order, 16-23 DM, 24-31 chromatic. initialise.C:231
+    /// default: flags 1, all orders 2.
+    std::uint64_t tn_subtract_poly = 1 | (2ULL << 8) | (2ULL << 16) | (2ULL << 24);
+
+    // Fitted-realisation state (obsn.TNRedSignal/TNDMSignal): accumulated by
+    // the Fourier update handlers each fit iteration (zeroed at fit entry —
+    // t2fit_prefit), parallel to the TOA sequence. Only consumed by
+    // subtract_tn_poly (the polynomial projection removed from F0/F1/DM)
+    // and the reference engine's average-residual diagnostic helpers.
+    std::vector<double> tn_red_signal;
+    std::vector<double> tn_dm_signal;
 };
 
 /// Register the noise .par descriptors (T2EFAC, T2EQUAD, TNEF, TNEQ,

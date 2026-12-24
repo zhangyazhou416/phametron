@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace phametron {
 
@@ -291,6 +292,29 @@ void apply_parameter_updates(TimingModel& model,
                             binary_name);
         }
 
+        // --- TempoNest Fourier amplitudes (t2UpdateFunc_nestlike_red) ------
+        // The reference engine's update function does not store the
+        // amplitude; it accumulates the fitted realisation per observation:
+        // TNRedSignal += basis(x_i, k) * val (t2fit_nestlike.C:398-401).
+        // The basis values are exactly this column's design-matrix entries,
+        // so the accumulation walks the column against the fit rows. The
+        // realisation feeds subtract_tn_poly (the postfit polynomial
+        // projection removed from F0/F1/DM) — the only mainline consumer.
+        const bool is_red_fourier = name == "TNREDSIN" || name == "TNREDCOS";
+        const bool is_dm_fourier = name == "TNREDDMSIN" || name == "TNREDDMCOS";
+        if (is_red_fourier || is_dm_fourier) {
+            NoiseParameters& fit_noise = model.noise();
+            std::vector<double>& signal =
+                is_dm_fourier ? fit_noise.tn_dm_signal : fit_noise.tn_red_signal;
+            signal.resize(design.data_row_count(), 0.0);
+            const std::size_t rows = design.data_row_count();
+            for (std::size_t row = 0; row < rows; ++row) {
+                const std::size_t obs = design.observation_indices[row];
+                signal[obs] += design.columns[column_index].values[row] * val;
+            }
+            continue;
+        }
+
         PHAMETRON_LOG_WARN("fit",
                            "update for fitted parameter '{}' ignored "
                            "(no update function)",
@@ -302,6 +326,168 @@ void apply_parameter_updates(TimingModel& model,
                             "DC offset = {} +- {} s",
                             dc_offset,
                             dc_offset_error >= 0 ? dc_offset_error : 0.0);
+    }
+}
+
+
+namespace {
+
+/// One family's postfit projection: refit <fit columns> + [constant] against
+/// the accumulated realisation (whitened by the TOA errors), apply the
+/// solution to the parameters, and remove the projection from the
+/// realisation. Verbatim subtractTNPoly(t2fit.C:605-745) behaviour for one
+/// param label; `fitted_names` maps the fitted k's to update-dispatch names
+/// (F0/F1/DM) in k order.
+void subtract_tn_poly_family(TimingModel& model,
+                             NoiseParameters& noise,
+                             const std::vector<ToaInput>& toas,
+                             const std::vector<ToaCache>& caches,
+                             bool red_family,
+                             const std::vector<std::pair<int, std::string>>& fitted_names)
+{
+    // Fit rows: t2Fit_getFitData's selection (the bounds were written back
+    // by build_design_matrix, so they are set here).
+    constexpr long_double kStartFinishDelta = 1.0e-11L;
+    const auto* start_param = model.find_parameter("START");
+    const auto* finish_param = model.find_parameter("FINISH");
+    std::vector<std::size_t> rows;
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        if (toas[i].is_deleted) {
+            continue;
+        }
+        const long_double sat = toas[i].site_arrival_time.days;
+        const long_double bat = caches[i].barycentric_arrival_time.days;
+        const bool start_sat =
+            start_param != nullptr && start_param->is_set && start_param->fit_flag == 1;
+        const bool start_bat =
+            start_param != nullptr && start_param->is_set && start_param->fit_flag == 2;
+        const bool finish_sat = finish_param != nullptr && finish_param->is_set
+                                && finish_param->fit_flag == 1;
+        const bool finish_bat = finish_param != nullptr && finish_param->is_set
+                                && finish_param->fit_flag == 2;
+        if (start_sat && sat < start_param->value - kStartFinishDelta) {
+            continue;
+        }
+        if (finish_sat && sat > finish_param->value + kStartFinishDelta) {
+            continue;
+        }
+        if (start_bat && bat < start_param->value - kStartFinishDelta) {
+            continue;
+        }
+        if (finish_bat && bat > finish_param->value + kStartFinishDelta) {
+            continue;
+        }
+        rows.push_back(i);
+    }
+    if (rows.empty()) {
+        return;
+    }
+
+    // Design: one column per fitted k (stdFreq/stdDm conventions), plus the
+    // constant term for the spin family (t2fit.C:658-666).
+    DesignMatrix design;
+    design.residuals.resize(rows.size());
+    design.errors.resize(rows.size());
+    design.observation_indices = rows;
+    const int family_column_base = static_cast<int>(fitted_names.size());
+    const int ncolumns = family_column_base + (red_family ? 1 : 0);
+    for (int j = 0; j < ncolumns; ++j) {
+        FitColumn column;
+        const bool is_constant = red_family && j == family_column_base;
+        column.parameter_name = is_constant
+                                    ? "TNRED_CONST"
+                                    : fitted_names[static_cast<std::size_t>(j)].second;
+        column.element =
+            is_constant ? 0 : fitted_names[static_cast<std::size_t>(j)].first;
+        column.values.resize(rows.size());
+        for (std::size_t r = 0; r < rows.size(); ++r) {
+            const std::size_t obs = rows[r];
+            const double x = static_cast<double>(caches[obs].barycentric_arrival_time.days
+                                                 - model.numeric_or("PEPOCH", 0.0L));
+            if (red_family) {
+                column.values[r] =
+                    is_constant ? 1.0 : fit_column_std_freq(model, x, column.element);
+            } else {
+                ColumnContext ctx{ model, toas[obs], caches[obs], std::string("DM"),
+                                   obs,   x };
+                column.values[r] = fit_column_value(ColumnFamily::Std, ctx);
+            }
+        }
+        design.columns.push_back(std::move(column));
+    }
+    // The realisation is the data vector; the TOA errors whiten it.
+    for (std::size_t r = 0; r < rows.size(); ++r) {
+        const std::size_t obs = rows[r];
+        design.residuals[r] =
+            red_family ? noise.tn_red_signal[obs] : noise.tn_dm_signal[obs];
+        design.errors[r] = toas[obs].toa_uncertainty_us * 1.0e-6;
+    }
+
+    const FitSolution solution = solve_least_squares_svd(design, false);
+
+    // Apply the fitted-parameter updates in k order (the constant term's
+    // solution is discarded — t2fit.C's update loop walks param fitFlags).
+    DesignMatrix update_design;
+    FitSolution update_solution;
+    for (std::size_t j = 0; j < fitted_names.size(); ++j) {
+        FitColumn column;
+        column.parameter_name = fitted_names[j].second;
+        update_design.columns.push_back(std::move(column));
+        update_solution.updates.push_back(solution.updates[j]);
+        // error = -1: the reference engine's updatefunc call passes -1 so
+        // the ordinary update functions leave the fit's error bars alone.
+        update_solution.uncertainties.push_back(-1.0);
+    }
+    apply_parameter_updates(model, update_design, update_solution);
+
+    // Remove the projected polynomial from the stored realisation.
+    std::vector<double>& signal = red_family ? noise.tn_red_signal : noise.tn_dm_signal;
+    for (std::size_t j = 0; j < fitted_names.size(); ++j) {
+        const FitColumn& column = design.columns[static_cast<std::size_t>(j)];
+        const double out = solution.updates[j];
+        for (std::size_t r = 0; r < rows.size(); ++r) {
+            signal[rows[r]] -= column.values[r] * out;
+        }
+    }
+}
+
+} // namespace
+
+void subtract_tn_poly(TimingModel& model,
+                      const std::vector<ToaInput>& toas,
+                      const std::vector<ToaCache>& caches)
+{
+    NoiseParameters& noise = model.noise();
+    if (noise.tn_red_signal.size() < toas.size()) {
+        noise.tn_red_signal.resize(toas.size(), 0.0);
+    }
+    if (noise.tn_dm_signal.size() < toas.size()) {
+        noise.tn_dm_signal.resize(toas.size(), 0.0);
+    }
+    const std::uint64_t postfit_flag = noise.tn_subtract_poly & 1;
+
+    // t2fit_postfit: red noise family (param_f: stdFreq columns + constant,
+    // t2UpdateFunc_stdFreq), then the DM family (param_dm: stdDm column,
+    // t2UpdateFunc_simpleAdd).
+    if (noise.tn_red_amp != 0 && noise.tn_red_gam != 0 && postfit_flag != 0U) {
+        std::vector<std::pair<int, std::string>> fitted;
+        if (model.find_parameter("F0") != nullptr
+            && model.find_parameter("F0")->is_fitted) {
+            fitted.emplace_back(0, "F0");
+        }
+        if (model.find_parameter("F1") != nullptr
+            && model.find_parameter("F1")->is_fitted) {
+            fitted.emplace_back(1, "F1");
+        }
+        subtract_tn_poly_family(model, noise, toas, caches, true, fitted);
+    }
+    if (noise.tn_dm_amp != 0 && noise.tn_dm_gam != 0 && postfit_flag != 0U) {
+        std::vector<std::pair<int, std::string>> fitted;
+        if (model.find_parameter("DM") != nullptr
+            && model.find_parameter("DM")->is_fitted) {
+            fitted.emplace_back(0, "DM");
+        }
+        subtract_tn_poly_family(model, noise, toas, caches, false, fitted);
     }
 }
 

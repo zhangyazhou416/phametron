@@ -29,6 +29,7 @@
 #include <CLI/CLI.hpp>
 
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -140,6 +141,10 @@ int main(int argc, char** argv)
                                                              !options.norescale,
                                                              solver);
                     phametron::apply_parameter_updates(model, design, solution);
+                    // t2fit_postfit: the Fourier-GP realisation's polynomial
+                    // projection leaves F0/F1/DM before the next iteration's
+                    // residuals (and the reported post-fit values).
+                    phametron::subtract_tn_poly(model, tim.toas, caches);
                 }
                 // post-fit residuals at the updated parameters
                 caches =

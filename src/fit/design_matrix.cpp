@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 
 namespace phametron {
 
@@ -196,6 +197,432 @@ write_back_bound(TimingModel& model, const char* name, long_double effective)
 }
 
 // ---------------------------------------------------------------------------
+// TempoNest Fourier-GP columns + Gaussian-prior constraints
+// (t2Fit_fillFitInfo's nestlike section + t2FitFunc_nestlike_red +
+// constraints_nestlike_red, verbatim; f1yr is the reference file's
+// seconds-per-year constant 1/3.16e7 — deliberately not 365.25 days).
+// ---------------------------------------------------------------------------
+
+constexpr double kFourierF1yr = 1.0 / 3.16e7;
+constexpr double kDmConstNestlike = 2.41e-4; // legacy DM_CONST (tempo2.h:116)
+
+double legendre_poly(double x, int n)
+{
+    switch (n) {
+    case 0:
+        return 1.0;
+    case 1:
+        return x;
+    case 2:
+        return 0.5 * (3 * x * x - 1);
+    case 3:
+        return 0.5 * (5 * x * x * x - 3 * x);
+    default:
+        return 0.0; // t2fit_nestlike supports orders 0..3 only
+    }
+}
+
+/// t2FitFunc_nestlike_red's frequency ladder: TNRedC linear harmonics at
+/// flow*(k+1)/Tspan, then TNRed_log_freqs log-spaced modes.
+double nestlike_red_freq(const NoiseParameters& noise, int k, double maxtspan)
+{
+    const double red_flow = std::pow(10.0, noise.tn_red_flow);
+    if (k >= noise.tn_red_c) { // log freq zone
+        const int subharm = k - noise.tn_red_c + 1;
+        const double freq0 = red_flow * (1.0 / maxtspan);
+        return freq0 * std::pow(noise.tn_red_log_factor, -subharm);
+    }
+    return red_flow * (static_cast<double>(k) + 1.0) / maxtspan;
+}
+
+/// t2FitFunc_nestlike_red_dm's ladder: no FLow factor, flow = 1/Tspan.
+double nestlike_dm_freq(const NoiseParameters& noise, int k, double maxtspan)
+{
+    if (k >= noise.tn_dm_c) {
+        const int subharm = k - noise.tn_dm_c + 1;
+        const double freq0 = 1.0 / maxtspan;
+        return freq0 * std::pow(noise.tn_dm_log_factor, -subharm);
+    }
+    return (static_cast<double>(k) + 1.0) / maxtspan;
+}
+
+/// computePolySubtractCoeffs port (t2fit_nestlike.C:37-113): best-fit
+/// Legendre coefficients of the pure trig basis over ALL observations
+/// (deleted included — the original loops i < psr->nobs), by normal
+/// equations + Gauss-Jordan with partial pivoting. Recomputed fresh per
+/// column build; the original caches per (pulsar, k, label) but the values
+/// are a deterministic function of the same inputs.
+void legendre_subtract_coeffs(const std::vector<ToaInput>& toas,
+                              const std::vector<ToaCache>& caches,
+                              double freq,
+                              bool is_cos,
+                              double alpha,
+                              double beta,
+                              double pepoch,
+                              int max_order,
+                              double c[4])
+{
+    for (int n = 0; n < 4; ++n) {
+        c[n] = 0.0;
+    }
+    const int n = static_cast<int>(toas.size());
+    if (n < 2 || alpha == 0.0) {
+        return;
+    }
+    max_order = max_order < 0 ? 0 : max_order > 3 ? 3 : max_order;
+    const int nfit = max_order + 1;
+
+    std::vector<double> xi(n);
+    std::vector<double> f(n);
+    for (int i = 0; i < n; ++i) {
+        const double xj =
+            static_cast<double>(caches[i].barycentric_arrival_time.days) - pepoch;
+        xi[i] = (xj - beta) / alpha;
+        f[i] =
+            is_cos ? std::cos(2.0 * M_PI * freq * xj) : std::sin(2.0 * M_PI * freq * xj);
+    }
+
+    double ata[4][4] = { { 0 } };
+    double atf[4] = { 0 };
+    for (int i = 0; i < n; ++i) {
+        double p[4];
+        for (int j = 0; j < nfit; ++j) {
+            p[j] = legendre_poly(xi[i], j);
+        }
+        for (int j = 0; j < nfit; ++j) {
+            atf[j] += p[j] * f[i];
+            for (int l = 0; l < nfit; ++l) {
+                ata[j][l] += p[j] * p[l];
+            }
+        }
+    }
+
+    double aug[4][5] = { { 0 } };
+    for (int j = 0; j < nfit; ++j) {
+        for (int l = 0; l < nfit; ++l) {
+            aug[j][l] = ata[j][l];
+        }
+        aug[j][nfit] = atf[j];
+    }
+    for (int col = 0; col < nfit; ++col) {
+        int pivot = col;
+        for (int row = col + 1; row < nfit; ++row) {
+            if (std::fabs(aug[row][col]) > std::fabs(aug[pivot][col])) {
+                pivot = row;
+            }
+        }
+        for (int l = 0; l <= nfit; ++l) {
+            std::swap(aug[col][l], aug[pivot][l]);
+        }
+        if (std::fabs(aug[col][col]) < 1e-14) {
+            continue; // singular column
+        }
+        const double inv = 1.0 / aug[col][col];
+        for (int row = 0; row < nfit; ++row) {
+            if (row == col) {
+                continue;
+            }
+            const double factor = aug[row][col] * inv;
+            for (int l = col; l <= nfit; ++l) {
+                aug[row][l] -= factor * aug[col][l];
+            }
+        }
+        for (int l = col + 1; l <= nfit; ++l) {
+            aug[col][l] *= inv;
+        }
+        aug[col][col] = 1.0;
+    }
+    for (int j = 0; j < nfit; ++j) {
+        c[j] = aug[j][nfit];
+    }
+}
+
+double nestlike_red_column(const TimingModel& model,
+                           const NoiseParameters& noise,
+                           const std::vector<ToaInput>& toas,
+                           const std::vector<ToaCache>& caches,
+                           int k,
+                           bool is_cos,
+                           double x);
+double nestlike_dm_column(const TimingModel& model,
+                          const NoiseParameters& noise,
+                          int k,
+                          bool is_cos,
+                          double x,
+                          double freq_ssb);
+double nestlike_red_prior(const NoiseParameters& noise, int k, double maxtspan);
+double nestlike_dm_prior(const NoiseParameters& noise, int k, double maxtspan);
+
+/// One Fourier basis kind: red noise (seconds) or its DM analogue.
+enum class FourierKind { Red, Dm };
+
+/// Column basis value for (kind, k, sin/cos) at one TOA row.
+double nestlike_column_value(FourierKind kind,
+                             const TimingModel& model,
+                             const NoiseParameters& noise,
+                             const std::vector<ToaInput>& toas,
+                             const std::vector<ToaCache>& caches,
+                             int k,
+                             bool is_cos,
+                             double x,
+                             double freq_ssb_hz)
+{
+    if (kind == FourierKind::Dm) {
+        return nestlike_dm_column(model, noise, k, is_cos, x, freq_ssb_hz);
+    }
+    return nestlike_red_column(model, noise, toas, caches, k, is_cos, x);
+}
+
+/// Gaussian-prior weight 1/sqrt(rho) of harmonic k.
+double nestlike_prior_weight(FourierKind kind,
+                             const NoiseParameters& noise,
+                             int k,
+                             double maxtspan)
+{
+    return kind == FourierKind::Dm ? nestlike_dm_prior(noise, k, maxtspan)
+                                   : nestlike_red_prior(noise, k, maxtspan);
+}
+
+/// Append one row to the augmented system: RHS = 0 (constraintValue), the
+/// matched column carrying the prior weight.
+void append_prior_row(DesignMatrix& design, int matched_column, double weight)
+{
+    design.residuals.push_back(0.0);
+    design.errors.push_back(1.0);
+    design.x_days.push_back(0.0);
+    design.observation_indices.push_back(SIZE_MAX);
+    const int nparams = static_cast<int>(design.columns.size());
+    for (int j = 0; j < nparams; ++j) {
+        design.columns[static_cast<std::size_t>(j)].values.push_back(
+            j == matched_column ? weight : 0.0);
+    }
+}
+
+/// Append one Fourier family: sin columns k=0..count-1, then cos columns
+/// k=0..count-1 (t2Fit_fillFitInfo_INNER's enum walk), then one prior row
+/// per amplitude (sin k, cos k interleaved — fillFitInfo's constraint
+/// order). Column order matters: the SVD rounding depends on it.
+void append_fourier_family(DesignMatrix& design,
+                           FourierKind kind,
+                           const TimingModel& model,
+                           const NoiseParameters& noise,
+                           const std::vector<ToaInput>& toas,
+                           const std::vector<ToaCache>& caches,
+                           const std::vector<std::size_t>& observation_indices,
+                           double pepoch,
+                           const char* sin_name,
+                           const char* cos_name,
+                           int count,
+                           double maxtspan)
+{
+    // Basis values cover the DATA rows only — observation_indices already
+    // includes earlier families' constraint rows, so the count comes from
+    // the design, not from the index list.
+    const std::size_t nfit = design.data_row_count();
+    // Rows added by earlier families' constraint rows carry no coupling to
+    // this family — the new columns must span the full current row count.
+    const std::size_t existing_rows = design.residuals.size();
+    const char* names[2] = { sin_name, cos_name };
+    const int base_column = static_cast<int>(design.columns.size());
+    for (int which = 0; which < 2; ++which) {
+        for (int k = 0; k < count; ++k) {
+            FitColumn column;
+            column.parameter_name = names[which];
+            column.element = k;
+            column.values.assign(existing_rows, 0.0);
+            for (std::size_t row = 0; row < nfit; ++row) {
+                const std::size_t obs = observation_indices[row];
+                const double x = static_cast<double>(
+                    caches[obs].barycentric_arrival_time.days - pepoch);
+                column.values[row] = nestlike_column_value(kind,
+                                                           model,
+                                                           noise,
+                                                           toas,
+                                                           caches,
+                                                           k,
+                                                           which == 1,
+                                                           x,
+                                                           caches[obs].freq_ssb_hz);
+            }
+            design.columns.push_back(std::move(column));
+        }
+    }
+    for (int k = 0; k < count; ++k) {
+        const double weight = nestlike_prior_weight(kind, noise, k, maxtspan);
+        append_prior_row(design, base_column + k, weight);         // sin k
+        append_prior_row(design, base_column + count + k, weight); // cos k
+    }
+}
+
+/// t2FitFunc_nestlike_red verbatim: trig basis (optionally orthogonalised
+/// against the fitted Legendre orders when TNsubtractPoly&2).
+double nestlike_red_column(const TimingModel& model,
+                           const NoiseParameters& noise,
+                           const std::vector<ToaInput>& toas,
+                           const std::vector<ToaCache>& caches,
+                           int k,
+                           bool is_cos,
+                           double x)
+{
+    const double maxtspan = static_cast<double>(model.numeric_or("FINISH", 0.0L)
+                                                - model.numeric_or("START", 0.0L));
+    const double freq = nestlike_red_freq(noise, k, maxtspan);
+    double trig =
+        is_cos ? std::cos(2.0 * M_PI * freq * x) : std::sin(2.0 * M_PI * freq * x);
+    if ((noise.tn_subtract_poly & 2) != 0U) {
+        const double pepoch = static_cast<double>(model.numeric_or("PEPOCH", 0.0L));
+        const double a = static_cast<double>(model.numeric_or("START", 0.0L)) - pepoch;
+        const double b = static_cast<double>(model.numeric_or("FINISH", 0.0L)) - pepoch;
+        const double alpha = (b - a) / 2.0;
+        const double beta = (b + a) / 2.0;
+        const int order = static_cast<int>((noise.tn_subtract_poly >> 8) & 0xFFULL);
+        double c[4];
+        legendre_subtract_coeffs(toas,
+                                 caches,
+                                 freq,
+                                 is_cos,
+                                 alpha,
+                                 beta,
+                                 pepoch,
+                                 order,
+                                 c);
+        if (alpha != 0.0) {
+            const double xi_val = (x - beta) / alpha;
+            for (int n = 0; n < 4; ++n) {
+                trig -= c[n] * legendre_poly(xi_val, n);
+            }
+        }
+    }
+    return trig;
+}
+
+/// t2FitFunc_nestlike_red_dm verbatim: same basis, no FLow, divided by
+/// DM_CONST*1e-12*freqSSB^2 — freqSSB taken RAW (no /1e6; unlike the
+/// standard DM column, the nestlike DM divisor keeps the observatory
+/// path's own units, MHz on '@' TOAs and Hz on chain TOAs).
+double nestlike_dm_column(const TimingModel& model,
+                          const NoiseParameters& noise,
+                          int k,
+                          bool is_cos,
+                          double x,
+                          double freq_ssb)
+{
+    const double maxtspan = static_cast<double>(model.numeric_or("FINISH", 0.0L)
+                                                - model.numeric_or("START", 0.0L));
+    const double freq = nestlike_dm_freq(noise, k, maxtspan);
+    const double trig =
+        is_cos ? std::cos(2.0 * M_PI * freq * x) : std::sin(2.0 * M_PI * freq * x);
+    const double kappa = kDmConstNestlike * 1e-12;
+    return trig / (kappa * freq_ssb * freq_ssb);
+}
+
+/// constraints_nestlike_red verbatim: the Gaussian-prior weight
+/// 1/sqrt(rho) of harmonic k, including the log-zone df cases, the corner
+/// frequency, the second power law and the quasi-periodic term.
+double nestlike_red_prior(const NoiseParameters& noise, int k, double maxtspan)
+{
+    const double red_flow = std::pow(10.0, noise.tn_red_flow);
+    const double freq0 = red_flow * (1.0 / maxtspan);
+    double freq = freq0 * (static_cast<double>(k) + 1.0);
+    double df = red_flow / (maxtspan * 86400.0); // per second
+
+    const double red_amp = std::pow(10.0, noise.tn_red_amp);
+    const double red_index = noise.tn_red_gam;
+    const double red_amp2 = std::pow(10.0, noise.tn_red_amp2);
+    const double red_index2 = noise.tn_red_gam2;
+    const bool have2powerlaw = noise.tn_red_amp2 != 0;
+    if (k == 0 && noise.tn_red_log_freqs > 0) {
+        df = (freq - freq0 * std::pow(noise.tn_red_log_factor, -1)) / 86400.0;
+    }
+    if (k >= noise.tn_red_c) { // log freq zone
+        const int subharm = k - noise.tn_red_c + 1;
+        freq = freq0 * std::pow(noise.tn_red_log_factor, -subharm);
+        if (subharm == noise.tn_red_log_freqs) {
+            df = freq / 86400.0; // difference from zero
+        } else {
+            df = (freq - freq0 * std::pow(noise.tn_red_log_factor, -subharm - 1))
+                 / 86400.0;
+        }
+    }
+    double rho;
+    if (noise.tn_red_corner > 0) {
+        const double red_corner = noise.tn_red_corner / maxtspan;
+        rho = std::pow((1 + (std::pow((1.0 / 365.25) / red_corner, red_index / 2))), 2)
+              * (red_amp * red_amp / 12.0 / (M_PI * M_PI))
+              / std::pow((1 + (std::pow(freq / red_corner, red_index / 2))), 2) * df
+              * std::pow(kFourierF1yr, -3.0);
+        if (have2powerlaw) {
+            rho +=
+                std::pow((1 + (std::pow((1.0 / 365.25) / red_corner, red_index2 / 2))), 2)
+                * (red_amp2 * red_amp2 / 12.0 / (M_PI * M_PI))
+                / std::pow((1 + (std::pow(freq / red_corner, red_index2 / 2))), 2) * df
+                * std::pow(kFourierF1yr, -3.0);
+        }
+    } else {
+        rho = (red_amp * red_amp / 12.0 / (M_PI * M_PI)) * std::pow(kFourierF1yr, -3.0)
+              * std::pow(freq * 365.25, -red_index) * df;
+        if (have2powerlaw) {
+            rho += (red_amp2 * red_amp2 / 12.0 / (M_PI * M_PI))
+                   * std::pow(kFourierF1yr, -3.0) * std::pow(freq * 365.25, -red_index2)
+                   * df;
+        }
+    }
+    if (noise.tn_qp_period > 0) {
+        const double qp_f0 = 1.0 / noise.tn_qp_period;
+        double log_p_qp = noise.tn_qp_ratio
+                          + std::log10((red_amp * red_amp / 12.0 / (M_PI * M_PI))
+                                       * std::pow(kFourierF1yr, -3.0)
+                                       * std::pow(qp_f0 * 365.25, -red_index) * df);
+        if (have2powerlaw) {
+            log_p_qp += std::log10((red_amp2 * red_amp2 / 12.0 / (M_PI * M_PI))
+                                   * std::pow(kFourierF1yr, -3.0)
+                                   * std::pow(qp_f0 * 365.25, -red_index2) * df);
+        }
+        // qp_term_cutoff (constraints_nestlike.C:7-18)
+        const double a = std::pow(10.0, log_p_qp);
+        const double sig_f0 = std::fmax(qp_f0 * noise.tn_qp_sig, 0.5 * df);
+        double qp = 0.0;
+        if (freq > 0.5 * (qp_f0 - std::sqrt(qp_f0 * qp_f0 - 16 * sig_f0 * sig_f0))) {
+            for (int ih = 1; ih <= 10; ++ih) {
+                qp += a * std::exp(-(ih - 1) / noise.tn_qp_lam)
+                      * std::exp(-std::pow(freq - qp_f0 * ih, 2)
+                                 / (2 * std::pow(ih * sig_f0, 2)))
+                      / ih;
+            }
+        }
+        rho += std::pow(freq / qp_f0, -4) * qp;
+    }
+    return 1.0 / std::sqrt(rho);
+}
+
+/// constraints_nestlike_red_dm verbatim (no corner, no second power law,
+/// no 12pi^2 in rho).
+double nestlike_dm_prior(const NoiseParameters& noise, int k, double maxtspan)
+{
+    const double dm_amp = std::pow(10.0, noise.tn_dm_amp);
+    double freq = (static_cast<double>(k) + 1.0) / maxtspan;
+    const double freq0 = 1.0 / maxtspan;
+    const double dm_index = noise.tn_dm_gam;
+    double df = freq0 / 86400.0;
+    if (k == 0 && noise.tn_dm_log_freqs > 0) {
+        df = (freq - freq0 * std::pow(noise.tn_dm_log_factor, -1)) / 86400.0;
+    }
+    if (k >= noise.tn_dm_c) {
+        const int subharm = k - noise.tn_dm_c + 1;
+        freq = freq0 * std::pow(noise.tn_dm_log_factor, -subharm);
+        if (subharm == noise.tn_dm_log_freqs) {
+            df = freq / 86400.0;
+        } else {
+            df =
+                (freq - freq0 * std::pow(noise.tn_dm_log_factor, -subharm - 1)) / 86400.0;
+        }
+    }
+    const double rho = (dm_amp * dm_amp) * std::pow(kFourierF1yr, -3)
+                       * std::pow(freq * 365.25, -dm_index) * df;
+    return 1.0 / std::sqrt(rho);
+}
+
+// ---------------------------------------------------------------------------
 // Column dispatch — t2fit.C fillFitInfo's param->derivative switch, shaped
 // as a name -> family -> per-row value function table.
 // ---------------------------------------------------------------------------
@@ -302,6 +729,15 @@ DesignMatrix build_design_matrix(TimingModel& model,
     DesignMatrix design;
     // Per-TOA jump matching precedes everything (columns depend on it).
     match_jumps(model, toas, const_cast<std::vector<ToaCache>&>(caches));
+
+    // t2fit_prefit: the fitted-realisation state resets at every fit entry
+    // (the Fourier update handlers of THIS iteration re-accumulate it).
+    NoiseParameters& fit_noise = model.noise();
+    if ((fit_noise.tn_red_amp != 0 && fit_noise.tn_red_gam != 0)
+        || (fit_noise.tn_dm_amp != 0 && fit_noise.tn_dm_gam != 0)) {
+        fit_noise.tn_red_signal.assign(toas.size(), 0.0);
+        fit_noise.tn_dm_signal.assign(toas.size(), 0.0);
+    }
     const std::size_t ndata = toas.size();
     design.residuals.reserve(ndata);
     design.errors.reserve(ndata);
@@ -509,6 +945,64 @@ DesignMatrix build_design_matrix(TimingModel& model,
             continue; // DMX: empty range skips silently (as before)
         }
         design.columns.push_back(std::move(column));
+    }
+
+    // --- TempoNest Fourier-GP columns + Gaussian-prior constraints ---------
+    // t2Fit_fillFitInfo's nestlike section: TNRedAmp+TNRedGam enable
+    // 2*(TNRedC + TNRed_log_freqs) sin/cos amplitude columns with one
+    // Gaussian-prior constraint row per amplitude. The columns sit at
+    // param_red_sin/cos's enum position — after every standard family —
+    // and the constraint rows are appended beyond data_rows (TKfit's
+    // augmented assembly: whitened data rows, unwhitened constraint rows).
+    const NoiseParameters& noise = model.noise();
+    const bool red_enabled = noise.tn_red_amp != 0 && noise.tn_red_gam != 0;
+    const bool dm_enabled = noise.tn_dm_amp != 0 && noise.tn_dm_gam != 0;
+    if (!red_enabled && !dm_enabled) {
+        return design;
+    }
+    // The reference engine adds per-epoch jitter columns + jitter
+    // constraints whenever ECORR is set (constraints_nestlike jitter path);
+    // that machinery is a later milestone — fail loudly rather than
+    // silently dropping the epochs.
+    if (!noise.ecorr.empty()) {
+        PHAMETRON_THROW(NotImplemented,
+                        "ECORR Fourier-jitter fitting arrives with the "
+                        "constraint follow-up milestone; remove the ECORR "
+                        "lines or wait for it");
+    }
+
+    const double maxtspan = static_cast<double>(model.numeric_or("FINISH", 0.0L)
+                                                - model.numeric_or("START", 0.0L));
+    design.data_rows = nfit;
+    const int red_count = red_enabled ? noise.tn_red_c + noise.tn_red_log_freqs : 0;
+    const int dm_count = dm_enabled ? noise.tn_dm_c + noise.tn_dm_log_freqs : 0;
+    if (red_count > 0) {
+        append_fourier_family(design,
+                              FourierKind::Red,
+                              model,
+                              noise,
+                              toas,
+                              caches,
+                              design.observation_indices,
+                              static_cast<double>(pepoch),
+                              "TNREDSIN",
+                              "TNREDCOS",
+                              red_count,
+                              maxtspan);
+    }
+    if (dm_count > 0) {
+        append_fourier_family(design,
+                              FourierKind::Dm,
+                              model,
+                              noise,
+                              toas,
+                              caches,
+                              design.observation_indices,
+                              static_cast<double>(pepoch),
+                              "TNREDDMSIN",
+                              "TNREDDMCOS",
+                              dm_count,
+                              maxtspan);
     }
     return design;
 }

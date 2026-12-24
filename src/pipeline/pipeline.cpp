@@ -636,6 +636,14 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
     }
 
     std::vector<ToaCache> caches(toas.size());
+    // TEMPO2 formBats: barycentric TOAs carry their own observing frequency
+    // as freqSSB (the solar-system stage only fills it for chain sites, and
+    // is skipped entirely for '@'-only sequences).
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        if (is_barycentric_site(toas[i].observatory_id)) {
+            caches[i].freq_ssb_hz = toas[i].observing_frequency_mhz;
+        }
+    }
     if (traced_index >= 0 && static_cast<std::size_t>(traced_index) < toas.size()) {
         caches[static_cast<std::size_t>(traced_index)].trace.reserve(16);
     }

@@ -290,6 +290,52 @@ int main()
         CHECK(std::fabs(f1s - f1) / std::fabs(f1) < 1e-14);
     }
 
+    // --- G6-N golden fixture: TempoNest Fourier-GP fit ------------------------
+    testkit::section("G6-N golden: TNRed Fourier fit vs committed tempo2 reference");
+
+    {
+        // The app-level fit loop (apps/pham.cpp): residuals -> design ->
+        // solve -> updates -> the postfit polynomial projection (t2fit_postfit).
+        auto run_fourier = [&](const std::string& par_file, const std::string& tim_file) {
+            TimingModel model = read_par_file(par_file);
+            TimFile tim = read_tim_file(tim_file);
+            DesignMatrix design;
+            const std::vector<ToaCache> caches =
+                compute_residuals(model, tim.toas, nullptr);
+            design = build_design_matrix(model, tim.toas, caches);
+            const FitSolution solution =
+                solve_least_squares(design, true, SolverKind::Qr);
+            apply_parameter_updates(model, design, solution);
+            subtract_tn_poly(model, tim.toas, caches);
+            return std::pair<double, double>{
+                static_cast<double>(model.numeric_or("F0", 0.0L)),
+                static_cast<double>(model.numeric_or("F1", 0.0L))
+            };
+        };
+
+        const std::string nl = std::string(PHAMETRON_TEST_DATA) + "/golden/g6_nestlike/";
+        struct Case {
+            const char* par;
+            const char* ref;
+            double tolerance;
+        };
+        // F1 is a weakly-constrained parameter: its relative agreement sits
+        // at the projected floor of the shared residual base (the same
+        // pattern as the G5 fit comparisons in docs/DEVIATIONS.md #11).
+        const Case cases[] = {
+            { "nestlike.par", "t2_nestlike.par", 1e-13 },
+            { "nestlike_full.par", "t2_nestlike_full.par", 1e-11 },
+            { "nestlike_dm.par", "t2_nestlike_dm.par", 1e-10 },
+        };
+        for (const Case& case_ : cases) {
+            const double f0_ref = read_par_value(nl + case_.ref, "F0");
+            const double f1_ref = read_par_value(nl + case_.ref, "F1");
+            const auto [f0, f1] = run_fourier(nl + case_.par, nl + "nestlike.tim");
+            CHECK(std::fabs(f0 - f0_ref) / std::fabs(f0_ref) < case_.tolerance);
+            CHECK(std::fabs(f1 - f1_ref) / std::fabs(f1_ref) < case_.tolerance);
+        }
+    }
+
     const int status = testkit::report("test_noise");
     return status;
 }

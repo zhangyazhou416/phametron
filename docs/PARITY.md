@@ -37,7 +37,7 @@ TEMPO2 乱的部分（上帝对象、全局变量、strcmp 分发、定长数组
 | 计时模型 | ~150 参数、3026 行解析、12 连 strcmp | `ParameterRegistry` + `PhaseComponent` 组合 | 残差逐 TOA 对拍 |
 | 二元模型 | 13 个模型，无接口、复制粘贴参数处理 | `BinaryModel` 注册表 | 每模型残差对拍 |
 | 拟合 | t2fit.C 2277 行 + stdFitFuncs if-else | `fit` 模块：LinearFitter 接口 + 约束表 | 拟合参数/误差对拍 |
-| 噪声 | EFAC/EQUAD/TNEF/TNEQ/ECORR/cholesky 协方差 | `fit/noise_model` 值对象 + `model/noise` 膨胀（preProcess 移植；**已落地 M5j**：EFAC/EQUAD 家族入 toaErr + `-dcf` GLS 白化拟合，G6n 逐位对拍；TNRed\* nestlike 约束拟合待约束系统里程碑） | 权重与 chisq 对拍（G6n ✅） |
+| 噪声 | EFAC/EQUAD/TNEF/TNEQ/ECORR/cholesky 协方差 | `fit/noise_model` 值对象 + `model/noise` 膨胀（preProcess 移植；**已落地 M5j/M5k**：EFAC/EQUAD 家族入 toaErr + `-dcf` GLS 白化拟合 + TNRed\*/TNDM\* 傅里叶 GP 约束拟合，均逐位对拍；ECORR 逐 epoch jitter 显式报错待后续） | 权重与 chisq 对拍（G6n/G6-N ✅） |
 | 输出 | 残差/新 par/polyco 等 13 种文件，textOutput.C 2175 行 | `io` 写出器（格式兼容） | 文件逐值对拍 |
 | CLI | ~31 选项（tempo2.C 14 + preProcess.C 17）+ 插件入口 | `pham` 兼容核心集 | 脚本无感迁移 |
 | 多脉冲星全局拟合 | forceGlobalFit 全局变量 | `Session` 多模型 + GlobalFitContext | 全局拟合对拍 |
@@ -125,7 +125,11 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 - 拟合器接口三实现：NormalEquations / QR（`-qrfit`）/ SVD（`-svdfit`），底层 BLAS/LAPACK，
   保留手写路径仅作对拍参照。
 - 约束系统：TEMPO2 的 `enum constraint`（ifunc 协方差、DMMODEL 均值、红噪声正弦约束…）
-  → `ConstraintDescriptor` 表，与参数注册表同构。
+  → 与参数注册表同构的描述符表。**已落地 M5k**：约束行以增广行形式进入求解器
+  （数据行白化、约束行原样附加——TKfit 的 augmented assembly），红噪声/DM 谱的
+  高斯先验权重（constraints_nestlike_red/_dm 逐式移植，含 log 频段 df、corner、
+  第二幂律、QP 项）驱动 TNRed\*/TNDM\* 傅里叶列；ifunc/DMMODEL/ECORR-jitter
+  约束待后续里程碑。
 - 噪声：
   - 白噪声：`T2EFAC/T2EQUAD/TNEF/TNEQ/ECORR`（按 flag 匹配）→ `NoiseModel::weight(index)`；
   - 协方差拟合（`-dcf`/cholesky 文件、TNRed/TNDM/TNGroup/TNChrom 谱参数）→
@@ -184,7 +188,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | G3 clock | 多观测台、88 钟文件子集、闰秒边界 | ✅ M5h（g3_clocks/：gbt+pks 跨 MJD 57754 闰秒边界，8/8 差 ≤ 4.6e-13 s（打印 0.0000 μs）） |
 | G4 binary | 13 个二元模型各一组文献算例 | M3 |
 | G5 fit | F0/F1/RAJ/DECJ/PX/DM 联合拟合、jump、DMX | M4 |
-| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；TNRed\* 谱参数的 nestlike 约束拟合随约束系统里程碑落地） |
+| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致） |
 | G7 global | 双脉冲星全局拟合、台站全局参数 | M5 |
 | G8 output | residuals/new.par/polyco 文件逐值 | 各里程碑 |
 

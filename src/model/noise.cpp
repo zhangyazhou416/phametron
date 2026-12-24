@@ -38,22 +38,27 @@ bool flag_id_matches(const std::string& toa_flag_name, const std::string& spec_i
 /// strcasecmp(flagID,"-tobs")). "UNKNOWN" (case-insensitive) or a missing
 /// flag gives 0 — TEMPO2 then divides by it and the TNSQ term degenerates to
 /// +inf, failing loudly downstream in both implementations.
+std::string upper_copy(std::string text)
+{
+    for (char& c : text) {
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+    return text;
+}
+
+/// tobs of a TOA from its own -tobs flag (preProcess.C TNSQ block:
+/// strcasecmp(flagID,"-tobs")); the loop keeps scanning, so the LAST
+/// -tobs wins as in the original. "UNKNOWN" or a missing flag gives 0 —
+/// TEMPO2 then divides by it and the TNSQ term degenerates to +inf,
+/// failing loudly downstream in both implementations.
 double tobs_of(const ToaInput& toa)
 {
     double tobs = 0;
     for (const ToaFlag& flag : toa.flags) {
-        std::string name = flag.name;
-        for (char& c : name) {
-            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        }
-        if (name != "TOBS") {
+        if (upper_copy(flag.name) != "TOBS") {
             continue;
         }
-        std::string value = flag.value;
-        for (char& c : value) {
-            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        }
-        tobs = value == "UNKNOWN" ? 1 : std::atof(flag.value.c_str());
+        tobs = upper_copy(flag.value) == "UNKNOWN" ? 1 : std::atof(flag.value.c_str());
     }
     return tobs;
 }
@@ -72,8 +77,70 @@ std::vector<NoiseSpec>& tneq_pool(TimingModel& m) { return m.noise().tneq; }
 std::vector<NoiseSpec>& tnsq_pool(TimingModel& m) { return m.noise().tnsq; }
 std::vector<NoiseSpec>& ecorr_pool(TimingModel& m) { return m.noise().ecorr; }
 std::vector<NoiseSpec>& nsecorr_pool(TimingModel& m) { return m.noise().nsecorr; }
-double& tn_global_ef_field(TimingModel& m) { return m.noise().tn_global_ef; }
-double& tn_global_eq_field(TimingModel& m) { return m.noise().tn_global_eq; }
+void tn_global_ef_field(TimingModel& m, double v) { m.noise().tn_global_ef = v; }
+void tn_global_eq_field(TimingModel& m, double v) { m.noise().tn_global_eq = v; }
+
+void tn_red_amp_field(TimingModel& m, double v) { m.noise().tn_red_amp = v; }
+void tn_red_gam_field(TimingModel& m, double v) { m.noise().tn_red_gam = v; }
+void tn_red_amp2_field(TimingModel& m, double v) { m.noise().tn_red_amp2 = v; }
+void tn_red_gam2_field(TimingModel& m, double v) { m.noise().tn_red_gam2 = v; }
+void tn_red_flow_field(TimingModel& m, double v) { m.noise().tn_red_flow = v; }
+void tn_red_log_factor_field(TimingModel& m, double v)
+{
+    m.noise().tn_red_log_factor = v;
+}
+void tn_red_corner_field(TimingModel& m, double v) { m.noise().tn_red_corner = v; }
+void tn_dm_amp_field(TimingModel& m, double v) { m.noise().tn_dm_amp = v; }
+void tn_dm_gam_field(TimingModel& m, double v) { m.noise().tn_dm_gam = v; }
+void tn_dm_log_factor_field(TimingModel& m, double v) { m.noise().tn_dm_log_factor = v; }
+void tn_qp_period_field(TimingModel& m, double v) { m.noise().tn_qp_period = v; }
+void tn_qp_ratio_field(TimingModel& m, double v) { m.noise().tn_qp_ratio = v; }
+void tn_qp_sig_field(TimingModel& m, double v) { m.noise().tn_qp_sig = v; }
+void tn_qp_lam_field(TimingModel& m, double v) { m.noise().tn_qp_lam = v; }
+
+void tn_red_c_set(TimingModel& m, double v) { m.noise().tn_red_c = static_cast<int>(v); }
+void tn_red_log_freqs_set(TimingModel& m, double v)
+{
+    m.noise().tn_red_log_freqs = static_cast<int>(v);
+}
+void tn_subtract_red_set(TimingModel& m, double v)
+{
+    m.noise().tn_subtract_red = static_cast<int>(v);
+}
+void tn_dm_c_set(TimingModel& m, double v) { m.noise().tn_dm_c = static_cast<int>(v); }
+void tn_dm_log_freqs_set(TimingModel& m, double v)
+{
+    m.noise().tn_dm_log_freqs = static_cast<int>(v);
+}
+void tn_subtract_dm_set(TimingModel& m, double v)
+{
+    m.noise().tn_subtract_dm = static_cast<int>(v);
+}
+void tn_subtract_poly_set(TimingModel& m, double v)
+{
+    // readParfile: strtoull & 0xFF for the flags, preserving the stored
+    // per-family Legendre orders.
+    const std::uint64_t flags = static_cast<std::uint64_t>(v) & 0xFFULL;
+    NoiseParameters& n = m.noise();
+    const std::uint64_t red = (n.tn_subtract_poly >> 8) & 0xFFULL;
+    const std::uint64_t dm = (n.tn_subtract_poly >> 16) & 0xFFULL;
+    const std::uint64_t chrom = (n.tn_subtract_poly >> 24) & 0xFFULL;
+    n.tn_subtract_poly = flags | (red << 8) | (dm << 16) | (chrom << 24);
+}
+void tn_red_sub_poly_ord_set(TimingModel& m, double v)
+{
+    NoiseParameters& n = m.noise();
+    const int order = v < 0 ? 0 : v > 3 ? 3 : static_cast<int>(v);
+    n.tn_subtract_poly &= ~(0xFFULL << 8);
+    n.tn_subtract_poly |= static_cast<std::uint64_t>(order) << 8;
+}
+void tn_dm_sub_poly_ord_set(TimingModel& m, double v)
+{
+    NoiseParameters& n = m.noise();
+    const int order = v < 0 ? 0 : v > 3 ? 3 : static_cast<int>(v);
+    n.tn_subtract_poly &= ~(0xFFULL << 16);
+    n.tn_subtract_poly |= static_cast<std::uint64_t>(order) << 16;
+}
 
 /// Build one flag-matched noise descriptor (value = 3rd token: the line
 /// reads `NAME <flagID> <flagVal> <value>`).
@@ -106,15 +173,16 @@ make_flag_noise_descriptor(const std::string& name,
 /// Build one scalar noise descriptor (`NAME <value>`).
 ParameterDescriptor
 make_scalar_noise_descriptor(const std::string& name,
-                             std::function<double&(TimingModel&)> field)
+                             std::function<void(TimingModel&, double)> setter)
 {
     ParameterDescriptor descriptor;
     descriptor.name = name;
     descriptor.units = "\"\"";
-    descriptor.description = "scalar white-noise parameter (preProcess inflation)";
-    descriptor.apply = [name, field](TimingModel& model, const ParsedParLine& line) {
-        field(model) =
-            static_cast<double>(parse_number_strict(line.value_text, name + " value"));
+    descriptor.description = "scalar noise parameter (preProcess/TempoNest)";
+    descriptor.apply = [name, setter](TimingModel& model, const ParsedParLine& line) {
+        setter(
+            model,
+            static_cast<double>(parse_number_strict(line.value_text, name + " value")));
     };
     return descriptor;
 }
@@ -132,6 +200,32 @@ void register_noise_descriptors(ParameterRegistry& registry)
     registry.add(make_flag_noise_descriptor("TNSECORR", { "ESCORR" }, nsecorr_pool));
     registry.add(make_scalar_noise_descriptor("TNGlobalEF", tn_global_ef_field));
     registry.add(make_scalar_noise_descriptor("TNGlobalEQ", tn_global_eq_field));
+    // TempoNest red-noise hyperparameters (readParfile.C:1784-1860).
+    registry.add(make_scalar_noise_descriptor("TNRedAmp", tn_red_amp_field));
+    registry.add(make_scalar_noise_descriptor("TNRedGam", tn_red_gam_field));
+    registry.add(make_scalar_noise_descriptor("TNRedC", tn_red_c_set));
+    registry.add(make_scalar_noise_descriptor("TNRedAmp2", tn_red_amp2_field));
+    registry.add(make_scalar_noise_descriptor("TNRedGam2", tn_red_gam2_field));
+    registry.add(make_scalar_noise_descriptor("TNRedFLow", tn_red_flow_field));
+    registry.add(make_scalar_noise_descriptor("TNRedFLog", tn_red_log_freqs_set));
+    registry.add(
+        make_scalar_noise_descriptor("TNRedFLog_factor", tn_red_log_factor_field));
+    registry.add(make_scalar_noise_descriptor("TNRedCorner", tn_red_corner_field));
+    registry.add(make_scalar_noise_descriptor("TNsubtractRed", tn_subtract_red_set));
+    registry.add(make_scalar_noise_descriptor("TN_QpPeriod", tn_qp_period_field));
+    registry.add(make_scalar_noise_descriptor("TN_QpRatio", tn_qp_ratio_field));
+    registry.add(make_scalar_noise_descriptor("TN_QpSig", tn_qp_sig_field));
+    registry.add(make_scalar_noise_descriptor("TN_QpLam", tn_qp_lam_field));
+    registry.add(make_scalar_noise_descriptor("TNDMAmp", tn_dm_amp_field));
+    registry.add(make_scalar_noise_descriptor("TNDMGam", tn_dm_gam_field));
+    registry.add(make_scalar_noise_descriptor("TNDMC", tn_dm_c_set));
+    registry.add(make_scalar_noise_descriptor("TNDMFLog", tn_dm_log_freqs_set));
+    registry.add(make_scalar_noise_descriptor("TNDMFLog_factor", tn_dm_log_factor_field));
+    registry.add(make_scalar_noise_descriptor("TNsubtractDM", tn_subtract_dm_set));
+    registry.add(make_scalar_noise_descriptor("TNsubtractPoly", tn_subtract_poly_set));
+    registry.add(
+        make_scalar_noise_descriptor("TNRedSubPolyOrd", tn_red_sub_poly_ord_set));
+    registry.add(make_scalar_noise_descriptor("TNDMSubPolyOrd", tn_dm_sub_poly_ord_set));
 }
 
 void merge_tim_noise(TimingModel& model, const NoiseParameters& tim_noise)
@@ -146,71 +240,87 @@ void merge_tim_noise(TimingModel& model, const NoiseParameters& tim_noise)
     noise.t2_global_efac = tim_noise.t2_global_efac;
 }
 
+/// First flag matching (spec id, value) — the flag loop reads once per spec.
+const ToaFlag* matching_flag(const ToaInput& toa, const NoiseSpec& spec)
+{
+    for (const ToaFlag& flag : toa.flags) {
+        if (flag_id_matches(flag.name, spec.flag_id) && flag.value == spec.flag_val) {
+            return &flag;
+        }
+    }
+    return nullptr;
+}
+
+/// The T2 block of preProcess.C:314-357 for one TOA: T2EQUAD quadrature
+/// (us), T2EFAC scale, then the unconditional T2GLOBALEFAC.
+double inflate_t2_error(const ToaInput& toa, const NoiseParameters& noise)
+{
+    double err = toa.toa_uncertainty_us;
+    for (const NoiseSpec& equad : noise.t2_equad) {
+        if (matching_flag(toa, equad) != nullptr) {
+            err = std::sqrt(err * err + equad.value * equad.value);
+        }
+    }
+    for (const NoiseSpec& efac : noise.t2_efac) {
+        if (matching_flag(toa, efac) != nullptr) {
+            err *= efac.value;
+        }
+    }
+    return err * noise.t2_global_efac;
+}
+
+/// The TN block of preProcess.C:359-415 for one TOA: TNGlobalEF (>0 gate),
+/// TNGlobalEQ quadrature, then flag-matched TNEF/TNEQ/TNSQ.
+double inflate_tn_error(const ToaInput& toa, const NoiseParameters& noise)
+{
+    double err = toa.toa_uncertainty_us;
+    if (noise.tn_global_ef > 0) {
+        err *= noise.tn_global_ef;
+    }
+    if (noise.tn_global_eq != 0) {
+        err = std::sqrt(err * err + tn_equad_us_squared(noise.tn_global_eq));
+    }
+    const double tobs = tobs_of(toa);
+    for (const NoiseSpec& efac : noise.tnef) {
+        if (matching_flag(toa, efac) != nullptr) {
+            err *= efac.value;
+        }
+    }
+    for (const NoiseSpec& equad : noise.tneq) {
+        if (matching_flag(toa, equad) != nullptr) {
+            err = std::sqrt(err * err + tn_equad_us_squared(equad.value));
+        }
+    }
+    for (const NoiseSpec& squad : noise.tnsq) {
+        if (matching_flag(toa, squad) != nullptr) {
+            err = std::sqrt(err * err + tn_equad_us_squared(squad.value) / tobs);
+        }
+    }
+    return err;
+}
+
 void apply_noise_inflation(const TimingModel& model, std::vector<ToaInput>& toas)
 {
     const NoiseParameters& noise = model.noise();
 
-    // --- T2 block (preProcess.C:314-357) -----------------------------------
-    if (!noise.t2_efac.empty() || !noise.t2_equad.empty()
-        || noise.t2_global_efac != 1.0) {
+    // T2 gate: nT2efac>0 || nT2equad>0 || T2globalEfac!=1.
+    const bool t2_gate =
+        !noise.t2_efac.empty() || !noise.t2_equad.empty() || noise.t2_global_efac != 1.0;
+    if (t2_gate) {
         PHAMETRON_LOG_INFO("model.noise",
                            "Updating TOA errors using T2EFAC, T2EQUAD and T2GLOBALEFAC");
         for (ToaInput& toa : toas) {
-            double err = toa.toa_uncertainty_us;
-            for (const ToaFlag& flag : toa.flags) {
-                for (const NoiseSpec& equad : noise.t2_equad) {
-                    if (flag_id_matches(flag.name, equad.flag_id)
-                        && flag.value == equad.flag_val) {
-                        err = std::sqrt(err * err + equad.value * equad.value);
-                    }
-                }
-                for (const NoiseSpec& efac : noise.t2_efac) {
-                    if (flag_id_matches(flag.name, efac.flag_id)
-                        && flag.value == efac.flag_val) {
-                        err *= efac.value;
-                    }
-                }
-            }
-            err *= noise.t2_global_efac;
-            toa.toa_uncertainty_us = err;
+            toa.toa_uncertainty_us = inflate_t2_error(toa, noise);
         }
     }
 
-    // --- TN block (preProcess.C:359-415) ------------------------------------
-    if (!noise.tnef.empty() || !noise.tneq.empty() || !noise.tnsq.empty()
-        || noise.tn_global_ef > 0 || noise.tn_global_eq != 0) {
+    // TN gate: nTNEF>0 || nTNEQ>0 || nTNSQ>0 || TNGlobalEF>0 || TNGlobalEQ!=0.
+    const bool tn_gate = !noise.tnef.empty() || !noise.tneq.empty() || !noise.tnsq.empty()
+                         || noise.tn_global_ef > 0 || noise.tn_global_eq != 0;
+    if (tn_gate) {
         PHAMETRON_LOG_INFO("model.noise", "Updating TOA errors using TN parameters.");
         for (ToaInput& toa : toas) {
-            double err = toa.toa_uncertainty_us;
-            if (noise.tn_global_ef > 0) {
-                err *= noise.tn_global_ef;
-            }
-            if (noise.tn_global_eq != 0) {
-                err = std::sqrt(err * err + tn_equad_us_squared(noise.tn_global_eq));
-            }
-            const double tobs = tobs_of(toa);
-            for (const ToaFlag& flag : toa.flags) {
-                for (const NoiseSpec& efac : noise.tnef) {
-                    if (flag_id_matches(flag.name, efac.flag_id)
-                        && flag.value == efac.flag_val) {
-                        err *= efac.value;
-                    }
-                }
-                for (const NoiseSpec& equad : noise.tneq) {
-                    if (flag_id_matches(flag.name, equad.flag_id)
-                        && flag.value == equad.flag_val) {
-                        err = std::sqrt(err * err + tn_equad_us_squared(equad.value));
-                    }
-                }
-                for (const NoiseSpec& squad : noise.tnsq) {
-                    if (flag_id_matches(flag.name, squad.flag_id)
-                        && flag.value == squad.flag_val) {
-                        const double tn_squad = tn_equad_us_squared(squad.value) / tobs;
-                        err = std::sqrt(err * err + tn_squad);
-                    }
-                }
-            }
-            toa.toa_uncertainty_us = err;
+            toa.toa_uncertainty_us = inflate_tn_error(toa, noise);
         }
     }
 }
