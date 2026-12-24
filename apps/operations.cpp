@@ -17,6 +17,7 @@
 
 #include "internal/log_macros.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -89,18 +90,8 @@ int prepare_run(Options& options)
         return 1;
     }
 
-    // Compatibility errors for requested-but-absent machinery.
-    try {
-        if (!options.covariance_file.empty()) {
-            PHAMETRON_THROW(NotImplemented,
-                            "-dcf/-chol covariance fitting arrives with the noise "
-                            "milestone; file '{}' not applied",
-                            options.covariance_file);
-        }
-    } catch (const phametron::Error&) {
-        phametron::log::flush();
-        return 1;
-    }
+    // Compatibility errors for requested-but-absent machinery: none left in
+    // the -dcf wave (-dcf/-chol GLS fitting landed with the noise milestone).
     return 0;
 }
 
@@ -129,8 +120,9 @@ long long apply_set_tokens(phametron::TimingModel& model,
 
 void apply_toa_selection(std::vector<ToaInput>& toas, const Options& options)
 {
-    // Order follows the pre-process chain: -del (tim read), -filter/-pass
-    // (preProcessSimple1), -modify, then -select (preProcessSimple2/3).
+    // Order follows the pre-process chain: -del (tim read), then
+    // -filter/-pass (preProcessSimple1). The noise inflation sits between
+    // this and apply_toa_modifications; -modify/-select come last.
     if (!options.delete_file.empty()) {
         apply_delete_file(toas, options.delete_file);
         PHAMETRON_LOG_INFO("cli", "-del {}", options.delete_file);
@@ -143,6 +135,10 @@ void apply_toa_selection(std::vector<ToaInput>& toas, const Options& options)
         apply_pass_flags(toas, options.pass_flags);
         PHAMETRON_LOG_INFO("cli", "-pass applied");
     }
+}
+
+void apply_toa_modifications(std::vector<ToaInput>& toas, const Options& options)
+{
     if (!options.modify_file.empty()) {
         apply_modify_file(toas, options.modify_file);
         PHAMETRON_LOG_INFO("cli", "-modify {}", options.modify_file);
@@ -151,6 +147,18 @@ void apply_toa_selection(std::vector<ToaInput>& toas, const Options& options)
         apply_select_file(toas, options.select_file);
         PHAMETRON_LOG_INFO("cli", "-select {}", options.select_file);
     }
+}
+
+void apply_noise_inflation(const TimingModel& model, std::vector<ToaInput>& toas)
+{
+    phametron::apply_noise_inflation(model, toas);
+}
+
+void sort_toas_by_sat(std::vector<ToaInput>& toas)
+{
+    std::sort(toas.begin(), toas.end(), [](const ToaInput& a, const ToaInput& b) {
+        return a.site_arrival_time.days < b.site_arrival_time.days;
+    });
 }
 
 void apply_fit_selection(phametron::TimingModel& model, const Options& options)
@@ -343,7 +351,10 @@ void write_outputs(const phametron::TimingModel& model,
         }
     }
     if (options.write_tim) {
-        phametron::write_tim_file(tim.toas, "out.tim", model.config().weighted_fit);
+        phametron::write_tim_file(tim.toas,
+                                  "out.tim",
+                                  model.config().weighted_fit,
+                                  model.noise());
         PHAMETRON_LOG_INFO("cli", "wrote out.tim (-writetim)");
     }
 }

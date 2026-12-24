@@ -5,6 +5,7 @@
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/model/noise.hpp"
 
 #include <cstdio>
 
@@ -12,16 +13,35 @@ namespace phametron {
 
 void write_tim_file(const std::vector<ToaInput>& toas,
                     const std::string& path,
-                    bool weighted_fit)
+                    bool weighted_fit,
+                    const NoiseParameters& noise)
 {
     std::FILE* out = std::fopen(path.c_str(), "w");
     if (out == nullptr) {
         PHAMETRON_THROW(IoError, "cannot open tim output '{}'", path);
     }
-    // writeTim layout: FORMAT 1, MODE 1 when fitMode==1.
+    // writeTim layout: FORMAT 1, MODE 1 when fitMode==1, then the noise
+    // directives (readTimfile.C:685-700: GLOBAL_EFAC, EQUAD pool, EFAC pool).
     std::fprintf(out, "FORMAT 1\n");
     if (weighted_fit) {
         std::fprintf(out, "MODE 1\n");
+    }
+    if (noise.t2_global_efac != 1.0) {
+        std::fprintf(out, "GLOBAL_EFAC %.5g\n", noise.t2_global_efac);
+    }
+    for (const NoiseSpec& equad : noise.t2_equad) {
+        std::fprintf(out,
+                     "T2EQUAD %s %s %.5g\n",
+                     equad.flag_id.c_str(),
+                     equad.flag_val.c_str(),
+                     equad.value);
+    }
+    for (const NoiseSpec& efac : noise.t2_efac) {
+        std::fprintf(out,
+                     "T2EFAC %s %s %.5g\n",
+                     efac.flag_id.c_str(),
+                     efac.flag_val.c_str(),
+                     efac.value);
     }
 
     for (const ToaInput& toa : toas) {

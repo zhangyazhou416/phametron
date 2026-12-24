@@ -1,0 +1,86 @@
+#pragma once
+
+// Noise parameters — EFAC/EQUAD families and the preProcess error inflation.
+//
+// TEMPO2 folds every white-noise bookkeeping into obsn[].toaErr once, in
+// preProcess (preProcess.C:314-415), before any fitting:
+//
+//   T2 block  (gated on nT2efac>0 || nT2equad>0 || T2globalEfac!=1):
+//     err = toaErr;
+//     per TOA flag j (exact string match on flag ID *and* value):
+//       T2EQUAD match -> err = sqrt(err^2 + val^2)      (val in us)
+//       T2EFAC  match -> err *= val
+//     err *= T2globalEfac                              (.tim GLOBAL_EFAC)
+//   TN block  (gated on nTNEF>0 || nTNEQ>0 || nTNSQ>0 || TNGlobalEF>0
+//              || TNGlobalEQ!=0):
+//     if (TNGlobalEF > 0) err *= TNGlobalEF;           // note the > 0 gate
+//     if (TNGlobalEQ != 0) err = sqrt(err^2 + (10^(EQ+6))^2); // EQ in log10 s
+//     per TOA flag j: TNEF match -> *=; TNEQ match -> quadrature in
+//     (10^(val+6))^2 us^2; TNSQ match -> quadrature in (10^(val+6))^2/tobs,
+//     tobs from the TOA's own -tobs flag ("UNKNOWN"/missing -> 0, so the
+//     TNSQ term degenerates to +inf exactly as in TEMPO2).
+//
+// The inflated toaErr then feeds the fit (psr_e), the cholesky GLS diagonal
+// (rese^2, cholesky.C:126-129), residuals.dat's error column and out.tim.
+// Phametron mirrors this with ONE mutation point — ToaInput::
+// toa_uncertainty_us — so every downstream consumer sees the same value.
+//
+// ECORR/TNECORR (and TNSECORR) are parsed and stored but deliberately not
+// consumed here: in TEMPO2 mainline they never touch the covariance of the
+// standard or -dcf fit (they only feed the nestlike constraint path —
+// DEVIATIONS #17). TNRed*/TNDM* spectral parameters are likewise stored as
+// raw par lines until the Fourier-GP milestone.
+
+#include "phametron/model/parameter.hpp"
+
+#include <string>
+#include <vector>
+
+namespace phametron {
+
+class TimingModel;
+struct ToaInput;
+
+/// One flag-matched noise entry ("T2EFAC -fe 1400 1.5" scales the error of
+/// every TOA whose flag "fe" (leading '-' optional, as in the .tim parser)
+/// has value "1400").
+struct NoiseSpec {
+    std::string flag_id;  ///< flag name as written (leading '-' stripped on match)
+    std::string flag_val; ///< flag value, exact string match
+    double value = 0;     ///< scale (EFAC) / us (T2EQUAD) / log10 s (TNEQ, TNSQ)
+};
+
+/// Storage of the noise parameter families (TEMPO2's psr[] noise fields).
+/// Neither these nor ECORR appear as ParameterValues: TEMPO2 keeps them in
+/// dedicated fields too, and the .par writer emits them in textOutput's
+/// block format.
+struct NoiseParameters {
+    std::vector<NoiseSpec> t2_efac;  ///< T2EFAC lines (.par and .tim share the pool)
+    std::vector<NoiseSpec> t2_equad; ///< T2EQUAD lines
+    double t2_global_efac = 1.0;     ///< .tim GLOBAL_EFAC (written as T2GLOBALEFAC is
+                                     ///  not read by TEMPO2; default 1)
+    std::vector<NoiseSpec> tnef;     ///< TNEF lines
+    std::vector<NoiseSpec> tneq;     ///< TNEQ lines (log10 s)
+    double tn_global_ef = 0;         ///< TNGlobalEF (gate: > 0)
+    double tn_global_eq = 0;         ///< TNGlobalEQ (log10 s; gate: != 0)
+    std::vector<NoiseSpec> tnsq;     ///< TNSQ lines (log10 s, quadrature / tobs)
+    std::vector<NoiseSpec> ecorr;    ///< ECORR/TNECORR lines (stored; round-trips
+                                     ///  back into the .par as "TNECORR")
+    std::vector<NoiseSpec> nsecorr;  ///< ESCORR/TNSECORR lines (stored only)
+};
+
+/// Register the noise .par descriptors (T2EFAC, T2EQUAD, TNEF, TNEQ,
+/// TNGlobalEF, TNGlobalEQ, TNSQ, ECORR/TNECORR, ESCORR/TNSECORR).
+void register_noise_descriptors(ParameterRegistry& registry);
+
+/// Merge the noise entries read from a .tim file (.tim T2EFAC/T2EQUAD/
+/// GLOBAL_EFAC share psr[]'s pools with the .par ones; TEMPO2 reads the
+/// .par first, so tim entries append after par entries).
+void merge_tim_noise(TimingModel& model, const NoiseParameters& tim_noise);
+
+/// Fold T2/TN EFAC/EQUAD into toa_uncertainty_us (preProcess.C:314-415
+/// port; all TOAs including deleted ones, TEMPO2's obsn loop has no
+/// deleted check).
+void apply_noise_inflation(const TimingModel& model, std::vector<ToaInput>& toas);
+
+} // namespace phametron

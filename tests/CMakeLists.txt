@@ -80,3 +80,13 @@ target_link_libraries(test_fit PRIVATE
     phametron_warnings
 )
 add_test(NAME fit_qr COMMAND test_fit)
+
+add_executable(test_noise unit/test_noise.cpp)
+target_compile_definitions(test_noise PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+target_link_libraries(test_noise PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME noise_gls COMMAND test_noise)

@@ -20,8 +20,8 @@
 
 namespace phametron::cli {
 
-/// Whole-run option effects: log levels, -debug logging + residuals.dat,
-/// -svdfit warning, -dcf error and the -f pair-count check.
+/// Whole-run option effects: log levels, -debug logging + residuals.dat and
+/// the -f pair-count check.
 /// Returns 0 to continue, otherwise the process exit code.
 int prepare_run(Options& options);
 
@@ -29,9 +29,23 @@ int prepare_run(Options& options);
 /// set. Returns the NITS iteration count (`-set NITS n`), default 1.
 long long apply_set_tokens(TimingModel& model, const std::vector<std::string>& tokens);
 
-/// -del, -filter, -pass, -modify, -select: mark TOAs deleted / rewrite
-/// flags before the pipeline runs.
+/// -del, -filter, -pass: mark TOAs deleted / drop them before the pipeline
+/// runs (preProcessSimple1 position in the pre-process chain).
 void apply_toa_selection(std::vector<ToaInput>& toas, const Options& options);
+
+/// Fold the EFAC/EQUAD noise families into the TOA errors (preProcess's
+/// position: after -filter/-pass, before -modify/-select).
+void apply_noise_inflation(const TimingModel& model, std::vector<ToaInput>& toas);
+
+/// -modify, -select: rewrite flags / apply the selection file
+/// (preProcessSimple2/3 position in the pre-process chain).
+void apply_toa_modifications(std::vector<ToaInput>& toas, const Options& options);
+
+/// Sort the TOA sequence ascending in SAT — the permanent obsn reordering
+/// the reference engine performs once before a -dcf cholesky fit
+/// (sortToAs, guarded by psr.sorted). Fit rows, out.tim and residuals.dat
+/// all come out in this order.
+void sort_toas_by_sat(std::vector<ToaInput>& toas);
 
 /// -fit <NAME> (create with value 0 when unset) and -nofit (clear every fit).
 void apply_fit_selection(TimingModel& model, const Options& options);

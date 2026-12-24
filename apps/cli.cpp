@@ -120,12 +120,10 @@ void configure_cli(CLI::App& app, Options& options)
     app.add_flag("--writetim", options.write_tim, "write the TOAs back to out.tim");
     app.add_flag("--newpar", options.newpar, "write the post-fit par to new.par");
     app.add_flag("--qrfit", options.qrfit, "accepted; QR is already the solver");
-    app.add_flag("--svdfit",
-                 options.svdfit,
-                 "SVD solver requested — not implemented, QR is used with a warning");
+    app.add_flag("--svdfit", options.svdfit, "solve by SVD instead of QR");
     app.add_option("--dcf,--chol",
                    options.covariance_file,
-                   "covariance function file for cholesky fitting (not implemented)");
+                   "covariance function file for generalised least squares fitting");
     app.add_flag("--allglitch",
                  options.allglitch,
                  "fit glitch parameters even outside the data span");

@@ -183,7 +183,8 @@ nothing silently drifts.
 |---------|-------------|
 | `PHAMETRON environment path is not set` | The runtime data tree isn't configured. `export PHAMETRON=/path/to/config` (the installer writes this to your shell rc automatically). |
 | `ClockFileError` naming a missing interval | The clock files don't cover some TOA's epoch — the error lists the gap and the affected TOA count, unlike TEMPO2's warn-and-continue. |
-| `-svdfit: SVD solver not implemented` | Expected: PHAMETRON's QR solver is used instead; singular systems may pick a different (still valid) minimum-norm solution. `-dcf`/-cholesky fitting errors out until the M5 noise milestone. |
+| `-dcf` errors about a MODEL script | The covariance-function file must be the plain DCF layout (first token = the ignored escale factor, then C(τ) at integer-day lags in s²) — the `covarFunc.dat_<PSR>` files written by tempo2's spectral plugins. MODEL-keyword scripts are not supported yet and error out loudly. |
+| `-dcf` fit needs sorted TOAs | The cholesky path sorts the TOA sequence by SAT before fitting (the reference engine's documented requirement); a warning-free fit then matches the sorted-input reference exactly. |
 | Plot fails on a headless machine | Use a file device, e.g. `--plot /tmp/r.ps/cps` or `--plot /tmp/r.png/png` (PostScript needs nothing beyond libc). |
 
 ## Documentation

@@ -18,6 +18,7 @@
 #include "phametron/core/time.hpp"
 #include "phametron/model/binary/binary_model.hpp"
 #include "phametron/model/component.hpp"
+#include "phametron/model/noise.hpp"
 #include "phametron/model/parameter.hpp"
 #include "phametron/model/phase_reference.hpp"
 #include "phametron/model/toa.hpp"
@@ -100,6 +101,11 @@ public:
 
     PulsarParConfig& config() { return config_; }
     const PulsarParConfig& config() const { return config_; }
+
+    /// EFAC/EQUAD noise families (T2EFAC/T2EQUAD/TNEF/TNEQ/TNSQ/ECORR, ...)
+    /// — consumed by the preProcess error inflation, see model/noise.hpp.
+    NoiseParameters& noise() { return noise_; }
+    const NoiseParameters& noise() const { return noise_; }
 
     /// Raw lines for parameters the registry does not know. They are warned
     /// about at parse time, kept verbatim, and echoed back on .par output —
@@ -193,6 +199,7 @@ private:
     std::unique_ptr<BinaryModel> binary_model_;
     PulsarParConfig config_;
     std::vector<std::string> unknown_lines_;
+    NoiseParameters noise_;
     std::vector<JumpSpec> jumps_;
     std::vector<double> orbifunc_times_;
     std::vector<double> orbifunc_values_;

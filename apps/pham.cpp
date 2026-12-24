@@ -20,8 +20,10 @@
 #include "phametron/core/error.hpp"
 #include "phametron/core/log.hpp"
 #include "phametron/fit/fitter.hpp"
+#include "phametron/fit/noise_model.hpp"
 #include "phametron/io/parfile.hpp"
 #include "phametron/io/timfile.hpp"
+#include "phametron/model/noise.hpp"
 #include "phametron/pipeline/pipeline.hpp"
 
 #include <CLI/CLI.hpp>
@@ -76,18 +78,33 @@ int main(int argc, char** argv)
             phametron::TimFile tim = phametron::read_tim_file(options.par_tim[i + 1]);
 
             // --- 2. TOA selection + model edits (preProcess) ---------------
+            // The .tim noise directives share the model's pools (read order:
+            // .par first, .tim entries appended after).
+            phametron::merge_tim_noise(model, tim.header.noise);
             phametron::cli::apply_toa_selection(tim.toas, options);
+            phametron::cli::apply_noise_inflation(model, tim.toas);
+            phametron::cli::apply_toa_modifications(tim.toas, options);
             const long long nits =
                 phametron::cli::apply_set_tokens(model, options.set_tokens);
             phametron::cli::apply_fit_selection(model, options);
             phametron::cli::apply_model_overrides(model, tim, options);
+
+            // -dcf/-chol GLS: the cholesky path sorts the TOA sequence once
+            // (sortToAs, psr.sorted).
+            const bool gls_fit = !options.covariance_file.empty();
+            if (gls_fit) {
+                phametron::cli::sort_toas_by_sat(tim.toas);
+            }
 
             // --- 3. solar system ephemeris ---------------------------------
             std::unique_ptr<phametron::Ephemeris> ephemeris =
                 phametron::cli::open_ephemeris(model, options.ephemeris_override);
 
             // --- 4. residuals + linearised fit loop ------------------------
-            model.config().weighted_fit = options.weighted;
+            // The cholesky path forces fitMode=1 (t2fit.C:168 "the Cholesky
+            // fit is a weighted fit") — real errors in psr_e/ rese and MODE 1
+            // in out.tim.
+            model.config().weighted_fit = options.weighted || gls_fit;
             model.config().all_glitch_fit = options.allglitch;
             const bool do_fit = !options.nofit && phametron::has_fitted_parameters(model);
             std::vector<phametron::ToaCache> caches;
@@ -106,15 +123,22 @@ int main(int argc, char** argv)
                         phametron::cli::dump_design_matrix(design,
                                                            options.design_dump_path);
                     }
-                    // least-squares solve (-svdfit selects the SVD solver)
+                    // least-squares solve: -dcf always takes the GLS path
+                    // (the cholesky whitening is followed by the SVD solver
+                    // in the reference engine regardless of -svdfit);
+                    // otherwise -svdfit selects the SVD solver.
                     // + parameter update
                     const phametron::SolverKind solver = options.svdfit
                                                              ? phametron::SolverKind::Svd
                                                              : phametron::SolverKind::Qr;
                     const phametron::FitSolution solution =
-                        phametron::solve_least_squares(design,
-                                                       !options.norescale,
-                                                       solver);
+                        gls_fit
+                            ? phametron::solve_least_squares_gls(design,
+                                                                 options.covariance_file,
+                                                                 !options.norescale)
+                            : phametron::solve_least_squares(design,
+                                                             !options.norescale,
+                                                             solver);
                     phametron::apply_parameter_updates(model, design, solution);
                 }
                 // post-fit residuals at the updated parameters

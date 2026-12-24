@@ -211,7 +211,44 @@ minimal.tim 8/8 底座级 ✅（sinc 插值逐位一致，#18 的连写怪癖）
 数据：/tmp/g4/{jump,dmx,nojump,j1only,j1all,orbifunc}.par + rich.tim +
 rich_multifreq.tim。
 
-后续组（G7 noise…）随里程碑加入，流程相同。
+## G6n — GLS / `-dcf` cholesky 拟合（M5j，g6_noise/）
+
+广义最小二乘：`-dcf covar.dat` 给出协方差函数文件（首字符 = escale 因子【被读入并忽略】，
+随后是整数天滞后的 C(τ)，单位 s²）；线性插值成 C_ij（滞后 = |bat−PEPOCH|）、
+测量误差（EFAC/EQUAD 膨胀后）入对角、Cholesky 分解白化残差与设计矩阵、
+SVD 求解（long double，T2_SVD_TOL=1e-27）。cholesky 路径强制 fitMode=1
+（默认按 √chisq 重标，`-norescale` 关闭）并在拟合前把 TOA 序列按 SAT 排序一次
+（sortToAs 语义）。`-chol` 是 `-dcf` 的别名（参考实现里同一个变量）。
+
+数据：`g6_noise/`——24 条 '@' TOA（40 天跨度，注入的残差 = 对拟合将用的同一
+协方差做 cholesky 采样的实现），`covar.dat`（σ=1.2 μs、τ0=12 d 指数衰减，
+41 个滞后）；`gls_efac.par/.tim` 带 `-fe 1400` 旗标与
+T2EFAC/T2EQUAD/TNEF/TNEQ/TNGlobalEF/TNGlobalEQ 全家族膨胀。
+注：'@' TOA 的 prefit 残差含 MEAN 参考的固有平滑相位趋势（零注入网格同样
+出现；两实现逐位一致地看到它），golden 钉的是拟合行为而非实现量级。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_noise/* "$tmp"/ && cd "$tmp"
+# 参考已入库（重生成需 tempo2 + $TEMPO2 runtime）：
+#   tempo2 -f gls.par gls.tim -dcf covar.dat -outpar t2_gls.par
+#   tempo2 -f gls_efac.par gls_efac.tim -dcf covar.dat -outpar t2_gls_efac.par
+phametron/build/debug/apps/pham -f gls.par gls.tim -dcf covar.dat -o pham.par
+phametron/build/debug/apps/pham -f gls_efac.par gls_efac.tim -dcf covar.dat -o pham_efac.par
+phametron/build/debug/apps/pham -f gls.par gls_shuffled.tim -dcf covar.dat -o pham_shuf.par
+```
+
+M5j 结果（2026-12-24）：
+- **协方差矩阵 576/576 格逐位一致**（vs tempo2 `-debug` 的 chol.covarMatrix，%.28lg）
+- base 拟合 **F0 逐位一致**、F1 相对差 7.9e-16；EFAC 全家族变体 F0 逐位、
+  F1 1.6e-16；乱序 tim（排序回归）与有序结果逐位一致
+- `-norescale` 与 `-set NITS 2`（每轮重读协方差、重分解）分别对拍一致
+- out.tim 写 `MODE 1`（fitMode 强制）；residuals.dat 与标准路径同为
+  DEVIATIONS #7/#12 的 DC 常量约定（6.192e-7 s 常量 + 1e-12 底座）
+- 乱序输入下参考 tempo2 自身段错误（DEVIATIONS #25）；CTEST 回归点
+  （tests/unit/test_noise.cpp）同时覆盖 base/EFAC/乱序三组与
+  解析/插值/分解/白化/膨胀的单元数学
+
+后续组（G7 global…）随里程碑加入，流程相同。
 
 ## G5 — fitting（M4 验收）
 

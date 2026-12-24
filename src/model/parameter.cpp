@@ -82,6 +82,7 @@ const ParameterDescriptor* ParameterRegistry::lookup(const std::string& name) co
 void register_astrometry_descriptors(ParameterRegistry& registry);
 void register_binary_descriptors(ParameterRegistry& registry);
 void register_glitch_descriptors(ParameterRegistry& registry); // glitch.cpp
+void register_noise_descriptors(ParameterRegistry& registry);  // noise.cpp
 
 namespace {
 // Forward declarations of the per-component registration hooks.
@@ -99,6 +100,7 @@ const ParameterRegistry& global_registry()
         register_phase_reference_descriptors(registry);
         register_astrometry_descriptors(registry);
         register_binary_descriptors(registry);
+        register_noise_descriptors(registry);
         return registry;
     }();
     return instance;

@@ -176,7 +176,8 @@ bool is_directive_keyword(const std::string& token)
     const std::string upper = normalize_param_name(token);
     return upper == "MODE" || upper == "FORMAT" || upper == "TIME" || upper == "EPOCH"
            || upper == "TRACK" || upper == "TOFFSET" || upper == "JUMP" || upper == "SKIP"
-           || upper == "NOSKIP" || upper == "TIMEOFFSET" || upper == "END";
+           || upper == "NOSKIP" || upper == "TIMEOFFSET" || upper == "END"
+           || upper == "GLOBAL_EFAC" || upper == "T2EFAC" || upper == "T2EQUAD";
 }
 
 void apply_directive(TimFile& tim,
@@ -209,6 +210,34 @@ void apply_directive(TimFile& tim,
                             tokens[1],
                             path,
                             line_number);
+        }
+    } else if (upper == "GLOBAL_EFAC") {
+        // readTimfile.C:540: global error multiplying factor (psr.T2globalEfac).
+        if (tokens.size() < 2) {
+            PHAMETRON_THROW(TimFileError,
+                            "GLOBAL_EFAC needs an argument at {}:{}",
+                            path,
+                            line_number);
+        }
+        tim.header.noise.t2_global_efac = std::strtod(tokens[1].c_str(), nullptr);
+    } else if (upper == "T2EFAC" || upper == "T2EQUAD") {
+        // readTimfile.C:543+: same pools as the .par lines ("NAME ID VAL err");
+        // the .par is read first, so entries appended here land after those.
+        if (tokens.size() < 4) {
+            PHAMETRON_THROW(TimFileError,
+                            "{} needs '<flagID> <flagVal> <value>' at {}:{}",
+                            directive,
+                            path,
+                            line_number);
+        }
+        NoiseSpec spec;
+        spec.flag_id = tokens[1];
+        spec.flag_val = tokens[2];
+        spec.value = std::strtod(tokens[3].c_str(), nullptr);
+        if (upper == "T2EFAC") {
+            tim.header.noise.t2_efac.push_back(std::move(spec));
+        } else {
+            tim.header.noise.t2_equad.push_back(std::move(spec));
         }
     } else if (upper == "TIME" || upper == "EPOCH" || upper == "TRACK"
                || upper == "TOFFSET" || upper == "JUMP" || upper == "SKIP"

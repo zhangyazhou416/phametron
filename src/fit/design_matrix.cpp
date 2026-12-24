@@ -394,6 +394,13 @@ DesignMatrix build_design_matrix(TimingModel& model,
     // parameter maps to a family (t2fit.C fillFitInfo's dispatch) and every
     // family is a per-row value function of the cell context.
     const long_double pepoch = model.spin_reference_epoch().days;
+    // psr_x of t2Fit_getFitData: (double)(bbat - PEPOCH) in days, one per
+    // fit row — the lag axis the -dcf covariance function interpolates on.
+    design.x_days.reserve(nfit);
+    for (const std::size_t i : design.observation_indices) {
+        design.x_days.push_back(
+            static_cast<double>(caches[i].barycentric_arrival_time.days - pepoch));
+    }
     struct PendingColumn {
         std::string name;
         ColumnFamily family;

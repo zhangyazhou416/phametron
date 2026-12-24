@@ -19,6 +19,7 @@ set(PHAMETRON_MODEL_SOURCES
     binary/t2.cpp
     glitch.cpp
     jump.cpp
+    noise.cpp
     parameter.cpp
     phase_reference.cpp
     spindown.cpp

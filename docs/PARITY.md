@@ -37,7 +37,7 @@ TEMPO2 乱的部分（上帝对象、全局变量、strcmp 分发、定长数组
 | 计时模型 | ~150 参数、3026 行解析、12 连 strcmp | `ParameterRegistry` + `PhaseComponent` 组合 | 残差逐 TOA 对拍 |
 | 二元模型 | 13 个模型，无接口、复制粘贴参数处理 | `BinaryModel` 注册表 | 每模型残差对拍 |
 | 拟合 | t2fit.C 2277 行 + stdFitFuncs if-else | `fit` 模块：LinearFitter 接口 + 约束表 | 拟合参数/误差对拍 |
-| 噪声 | EFAC/EQUAD/TNEF/TNEQ/ECORR/cholesky 协方差 | `fit/noise_model` 值对象 | 权重与 chisq 对拍 |
+| 噪声 | EFAC/EQUAD/TNEF/TNEQ/ECORR/cholesky 协方差 | `fit/noise_model` 值对象 + `model/noise` 膨胀（preProcess 移植；**已落地 M5j**：EFAC/EQUAD 家族入 toaErr + `-dcf` GLS 白化拟合，G6n 逐位对拍；TNRed\* nestlike 约束拟合待约束系统里程碑） | 权重与 chisq 对拍（G6n ✅） |
 | 输出 | 残差/新 par/polyco 等 13 种文件，textOutput.C 2175 行 | `io` 写出器（格式兼容） | 文件逐值对拍 |
 | CLI | ~31 选项（tempo2.C 14 + preProcess.C 17）+ 插件入口 | `pham` 兼容核心集 | 脚本无感迁移 |
 | 多脉冲星全局拟合 | forceGlobalFit 全局变量 | `Session` 多模型 + GlobalFitContext | 全局拟合对拍 |
@@ -159,7 +159,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | `-tempo1` | 同义 + par `EPHVER 2`/`TEMPO1` 触发同一配置（preProcessSimple.C：TDB 单位制 → TT-TB=Teph + 星历 AU 不乘 IFTE_K、无 Einstein 膨胀/行星 Shapiro/对流层、NE_SW=9.961、FB90/T2C TEMPO 仅记录配置）。对拍：'@' 数据逐位一致；'coe' 形状底座级（5.8 ns），常量差 1.54 μs 为 #7 DC 约定 | ✅ |
 | `-qrfit` | 同义：Householder QR（默认求解器；注：参考实现无 LAPACK 时此选项回退 SVD） | ✅ |
 | `-svdfit` | 同义：Golub–Reinsch SVD（bidiagonalisation + QR 迭代，long double，T2_SVD_TOL=1e-27 截断，最小范数解）。G5 F0 逐位一致、F1 1.7e-16；病态/奇异系统见 DEVIATIONS #16/#20 | ✅ |
-| `-dcf f` / `-chol f` | 显式报错（cholesky 拟合 = M5+ 噪声里程碑） | 未做 |
+| `-dcf f` / `-chol f` | 同义（参考实现里两者就是同一变量）；广义最小二乘：协方差函数文件 → 线性插值成 C_ij + 误差入对角 → Cholesky 白化 → SVD 求解（M5j 落地；golden G6n：F0 逐位一致，协方差矩阵 576/576 格逐位一致，EFAC/TNEF/TNEQ/TNGlobalEF/EQ 膨胀链一致，乱序 tim 排序后与有序一致，-norescale 与 NITS=2 一致）。注：-dcf 下 GLS 恒走 SVD（参考实现 cholesky 路径无 QR 分支）；MODEL 脚本式协方差文件（首字符非数字）显式报错（DEVIATIONS #24） | ✅ |
 | `-noaccel` | 未做（T2 加速路径不存在——pham 每次全量重算，无需开关） | N/A |
 | `-epoch centre/center/left/right/MJD` | 同义（updateEpoch 逐位移植：F0–F3 平移、RAJ/DECJ 自行传播、POSEPOCH/DMEPOCH 覆盖、(int) 截断） | ✅ |
 | `-nojump` | 同义：全部跳变移除（nJumps=0；对拍 F0 1.9e-15） | ✅ |
@@ -184,7 +184,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | G3 clock | 多观测台、88 钟文件子集、闰秒边界 | ✅ M5h（g3_clocks/：gbt+pks 跨 MJD 57754 闰秒边界，8/8 差 ≤ 4.6e-13 s（打印 0.0000 μs）） |
 | G4 binary | 13 个二元模型各一组文献算例 | M3 |
 | G5 fit | F0/F1/RAJ/DECJ/PX/DM 联合拟合、jump、DMX | M4 |
-| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | M4 |
+| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；TNRed\* 谱参数的 nestlike 约束拟合随约束系统里程碑落地） |
 | G7 global | 双脉冲星全局拟合、台站全局参数 | M5 |
 | G8 output | residuals/new.par/polyco 文件逐值 | 各里程碑 |
 

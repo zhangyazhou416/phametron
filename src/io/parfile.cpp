@@ -292,6 +292,43 @@ void write_par_file(const TimingModel& model,
         file << (jump.fitted ? " 1" : " 0") << "\n";
     }
 
+    // Noise block (textOutput.C:1495-1532 layout: T2EFAC, T2EQUAD,
+    // TNGlobalEF/EQ when non-zero, TNEF, TNEQ, TNECORR, TNSECORR — ECORR
+    // round-trips under its TNECORR alias).
+    {
+        const NoiseParameters& noise = model.noise();
+        for (const NoiseSpec& efac : noise.t2_efac) {
+            file << "T2EFAC " << efac.flag_id << " " << efac.flag_val << " " << efac.value
+                 << "\n";
+        }
+        for (const NoiseSpec& equad : noise.t2_equad) {
+            file << "T2EQUAD " << equad.flag_id << " " << equad.flag_val << " "
+                 << equad.value << "\n";
+        }
+        if (noise.tn_global_ef != 0) {
+            file << "TNGlobalEF " << noise.tn_global_ef << "\n";
+        }
+        if (noise.tn_global_eq != 0) {
+            file << "TNGlobalEQ " << noise.tn_global_eq << "\n";
+        }
+        for (const NoiseSpec& efac : noise.tnef) {
+            file << "TNEF " << efac.flag_id << " " << efac.flag_val << " " << efac.value
+                 << "\n";
+        }
+        for (const NoiseSpec& equad : noise.tneq) {
+            file << "TNEQ " << equad.flag_id << " " << equad.flag_val << " "
+                 << equad.value << "\n";
+        }
+        for (const NoiseSpec& ecorr : noise.ecorr) {
+            file << "TNECORR " << ecorr.flag_id << " " << ecorr.flag_val << " "
+                 << ecorr.value << "\n";
+        }
+        for (const NoiseSpec& nsecorr : noise.nsecorr) {
+            file << "TNSECORR " << nsecorr.flag_id << " " << nsecorr.flag_val << " "
+                 << nsecorr.value << "\n";
+        }
+    }
+
     for (const std::string& unknown_line : model.unknown_lines()) {
         file << unknown_line << "\n";
     }

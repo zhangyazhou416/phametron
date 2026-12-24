@@ -41,6 +41,9 @@ struct DesignMatrix {
     std::vector<FitColumn> columns;               ///< includes the DC-offset column 0
     std::vector<double> residuals;                ///< prefit residuals (seconds)
     std::vector<double> errors;                   ///< toaErr * 1e-6 (seconds)
+    std::vector<double> x_days;                   ///< bbat - PEPOCH (days) per row —
+                                                  ///  the lag axis of the -dcf
+                                                  ///  covariance function
     std::vector<std::size_t> observation_indices; ///< into the TOA sequence
 };
 
@@ -70,6 +73,17 @@ FitSolution solve_least_squares_qr(const DesignMatrix& design, bool rescale_by_c
 /// iteration in long double, T2_SVD_TOL = 1e-27 cutoff, covariance from
 /// V D^-2 V^T). Gives the minimum-norm solution on rank-deficient systems.
 FitSolution solve_least_squares_svd(const DesignMatrix& design, bool rescale_by_chisq);
+
+/// Generalised least squares (-dcf/-chol): the covariance-function file
+/// gives C(t_i - t_j) on integer-day lags; measurement errors go on the
+/// diagonal; a Cholesky factor L whitens residuals and design matrix; the
+/// whitened system is solved by the SVD routine above (TKfit's cholesky
+/// path always uses the SVD solver). See fit/noise_model.hpp.
+/// Throws ParFileError/FileNotFound for the file, ConvergenceError when the
+/// covariance matrix is not positive definite.
+FitSolution solve_least_squares_gls(const DesignMatrix& design,
+                                    const std::string& covariance_file,
+                                    bool rescale_by_chisq);
 
 /// Solve with the requested solver kind.
 FitSolution

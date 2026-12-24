@@ -27,6 +27,8 @@
 
 #include "phametron/model/toa.hpp"
 
+#include "phametron/model/noise.hpp"
+
 #include <string>
 #include <vector>
 
@@ -38,6 +40,9 @@ struct TimFileHeader {
     int format = 1; ///< FORMAT directive (1 or 2); default 1
     int mode = 1;   ///< MODE 1 = SAT epoch, 2 = EPOCH directive epoch
     MJD epoch{};    ///< MODE 2 reference epoch
+    /// Noise entries read from directives (readTimfile.C shares psr[]'s
+    /// pools with the .par ones; GLOBAL_EFAC overwrites the default 1).
+    NoiseParameters noise;
 };
 
 /// Result of reading one .tim file.

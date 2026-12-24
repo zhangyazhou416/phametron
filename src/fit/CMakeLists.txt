@@ -3,6 +3,7 @@ set(PHAMETRON_FIT_SOURCES
     qr.cpp
     svd.cpp
     design_matrix.cpp
+    noise_model.cpp
     updates.cpp
 )
 add_library(phametron_fit ${PHAMETRON_FIT_SOURCES})
