@@ -22,6 +22,7 @@
 #include "phametron/model/parameter.hpp"
 #include "phametron/model/phase_reference.hpp"
 #include "phametron/model/toa.hpp"
+#include "phametron/model/wave.hpp"
 
 #include "phametron/model/jump.hpp"
 #include <map>
@@ -112,6 +113,10 @@ public:
     /// — consumed by the preProcess error inflation, see model/noise.hpp.
     NoiseParameters& noise() { return noise_; }
     const NoiseParameters& noise() const { return noise_; }
+
+    /// The WAVE (fitwaves) sinusoidal expansion state, see model/wave.hpp.
+    WaveState& wave() { return wave_; }
+    const WaveState& wave() const { return wave_; }
 
     /// Raw lines for parameters the registry does not know. They are warned
     /// about at parse time, kept verbatim, and echoed back on .par output —
@@ -206,6 +211,7 @@ private:
     PulsarParConfig config_;
     std::vector<std::string> unknown_lines_;
     NoiseParameters noise_;
+    WaveState wave_;
     std::vector<JumpSpec> jumps_;
     std::vector<double> orbifunc_times_;
     std::vector<double> orbifunc_values_;

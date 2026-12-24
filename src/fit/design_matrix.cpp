@@ -26,6 +26,7 @@
 #include "phametron/model/glitch.hpp"
 #include "phametron/model/spindown.hpp"
 #include "phametron/model/timing_model.hpp"
+#include "phametron/model/wave.hpp"
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
@@ -636,8 +637,10 @@ bool all_digits(const std::string& text)
 
 ColumnFamily fit_column_family(const std::string& name)
 {
-    if (name == "START" || name == "FINISH" || name == "ELONG" || name == "ELAT"
-        || name == "PMELONG" || name == "PMELAT") {
+    // WAVE_OM is a gate parameter: its fit flag enables the fitwaves
+    // columns (the dedicated block below), never a column of its own.
+    if (name == "WAVE_OM" || name == "START" || name == "FINISH" || name == "ELONG"
+        || name == "ELAT" || name == "PMELONG" || name == "PMELAT") {
         // Range markers / read-time-converted values: no columns (START/
         // FINISH are "not actually fitted for", t2fit.C; ELONG family is
         // converted to RAJ/DECJ at read time).
@@ -1001,6 +1004,45 @@ DesignMatrix build_design_matrix(TimingModel& model,
                                   "TNREDDMCOS",
                                   dm_count,
                                   maxtspan);
+        }
+    }
+
+    // --- fitwaves columns (t2fit.C param_wave_om + t2FitFunc_fitwaves) -----
+    // 2*nWhite columns, even = cos, odd = sin, harmonic floor(k/2)+1,
+    // argument (x - Xoff) with Xoff = WAVEEPOCH - PEPOCH. Placed after the
+    // Fourier family (the reference's enum position for param_wave_om).
+    // The columns register only when WAVE_OM carries fit flag 1
+    // (fillFitInfo_INNER's fitFlag==1 gate); without it the wave term
+    // still contributes to the phase but is not fitted.
+    if (const ParameterValue* om_param = model.find_parameter("WAVE_OM");
+        om_param != nullptr && om_param->is_set && om_param->is_fitted
+        && !model.wave().sine.empty()) {
+        const long double om = om_param->value;
+        const long double xoff =
+            model.numeric_or("WAVEEPOCH", 0.0L) - model.numeric_or("PEPOCH", 0.0L);
+        const bool dm_scale = model.wave().scale == 1;
+        const std::size_t n_wave = model.wave().sine.size();
+        for (std::size_t kk = 0; kk < 2 * n_wave; ++kk) {
+            FitColumn column;
+            column.parameter_name = (kk % 2 == 0) ? "WAVECOS" : "WAVESIN";
+            column.element = static_cast<int>(kk / 2);
+            column.values.resize(nfit);
+            for (std::size_t row = 0; row < nfit; ++row) {
+                const std::size_t obs = design.observation_indices[row];
+                const long double x =
+                    static_cast<long double>(caches[obs].barycentric_arrival_time.days)
+                    - pepoch;
+                const long double arg =
+                    om * (static_cast<long double>(kk / 2) + 1.0L) * (x - xoff);
+                long_double value = (kk % 2 == 0) ? std::cos(arg) : std::sin(arg);
+                if (dm_scale) {
+                    const long double freq =
+                        static_cast<long double>(caches[obs].freq_ssb_hz / 1.0e6);
+                    value /= kDispersionConstantLegacy * freq * freq;
+                }
+                column.values[row] = static_cast<double>(value);
+            }
+            design.columns.push_back(std::move(column));
         }
     }
 

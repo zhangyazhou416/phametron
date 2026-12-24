@@ -23,6 +23,7 @@ set(PHAMETRON_MODEL_SOURCES
     parameter.cpp
     phase_reference.cpp
     spindown.cpp
+    wave.cpp
     solar_system.cpp
     troposphere.cpp
     timing_model.cpp

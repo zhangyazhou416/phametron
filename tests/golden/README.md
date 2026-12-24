@@ -340,6 +340,28 @@ tests/unit/test_global.cpp。
 **语义澄清**：JUMP 行的 fit flag 只区分 0/1——flag 2 = 不拟合（参考
 readParfile.C:306），不存在全局跳转旗标（DEVIATIONS #30）。
 
+## G6-wave — WAVE fitwaves（M5n，g6_wave/）
+
+fitwaves 正弦展开：`WAVEEPOCH`/`WAVE_OM`(rad/day，flag 1 启用拟合列)/
+`WAVE_SIN<n>`/`WAVE_COS<n>`（胶连索引）。相位项
+（om·(k+1)·(bbat−WAVEEPOCH)，×F0）入 phase5（WaveComponent）；
+拟合列 2·nWhite（偶 cos 奇 sin，Xoff=WAVEEPOCH−PEPOCH，
+t2FitFunc_fitwaves）；更新为减法（t2UpdateFunc_fitwaves）。
+
+数据：`g6_wave/`——'@' 12 TOA，注入 1.5sin−2cos(8rad/day)+噪声
+（µs 级），WAVE_OM flag 1 + 零幅 WAVE_SIN/COS1-2 拟合两谐波。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_wave/* "$tmp"/ && cd "$tmp"
+# 参考已入库（重生成需 tempo2）：
+#   tempo2 -f wave.par wave.tim -outpar t2.par -residuals
+phametron/build/debug/apps/pham -f wave.par wave.tim -o out.par -residuals
+```
+
+M5n 结果（2026-12-24）：postfit 残差 12/12 **逐位一致**（max diff 0）；
+F0 逐位一致、F1 3e-15；**WAVE1/WAVE2 幅度（sin+cos）逐位一致**
+（d = 0.00e+00）。CTEST 回归点：tests/unit/test_wave.cpp。
+
 后续组随里程碑加入，流程相同。
 
 ## G5 — fitting（M4 验收）

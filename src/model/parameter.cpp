@@ -101,6 +101,7 @@ const ParameterRegistry& global_registry()
         register_astrometry_descriptors(registry);
         register_binary_descriptors(registry);
         register_noise_descriptors(registry);
+        register_wave_descriptors(registry);
         return registry;
     }();
     return instance;

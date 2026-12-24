@@ -109,3 +109,13 @@ target_link_libraries(test_global PRIVATE
     phametron_warnings
 )
 add_test(NAME global_fit_golden COMMAND test_global)
+
+add_executable(test_wave unit/test_wave.cpp)
+target_compile_definitions(test_wave PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+target_link_libraries(test_wave PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME wave_golden COMMAND test_wave)

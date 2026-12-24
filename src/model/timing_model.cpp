@@ -17,6 +17,7 @@ TimingModel::TimingModel()
     // constructor is where the composition grows, nowhere else changes.
     phase_components_.push_back(std::make_unique<SpindownComponent>());
     phase_components_.push_back(std::make_unique<GlitchComponent>());
+    phase_components_.push_back(std::make_unique<WaveComponent>());
 }
 
 void TimingModel::set_parameter(ParameterValue value)
@@ -196,5 +197,9 @@ TimingModel::phase_at_bat(MJD bat,
     }
     return total_phase;
 }
+
+WaveState& wave_state(TimingModel& model) { return model.wave(); }
+
+const WaveState& wave_state(const TimingModel& model) { return model.wave(); }
 
 } // namespace phametron

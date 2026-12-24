@@ -6,6 +6,7 @@
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
 #include "phametron/model/jump.hpp"
+#include "phametron/model/wave.hpp"
 
 #include <cctype>
 #include <cerrno>
@@ -81,6 +82,9 @@ void apply_par_line_to_model(TimingModel& model,
     // SIFUNC <mode>: table interpolation selector (1 = sinc, 2 = linear)
     // — readParfile.C:573 stores it in param_ifunc.val[0], which the
     // ELL1 ORBIFUNC block reads to choose its interpolation.
+    if (phametron::apply_wave_line(upper_name, raw_line, model)) {
+        return;
+    }
     if (upper_name == "SIFUNC") {
         std::istringstream rest_stream(raw_line);
         std::string keyword;
@@ -309,6 +313,56 @@ void write_noise_block(std::ostream& file, const NoiseParameters& noise)
     }
 }
 
+/// The fitwaves block (textOutput.C:1663-1677 gates and formats).
+void write_wave_block(std::ostream& file, const TimingModel& model)
+{
+    const ParameterValue* om = model.find_parameter("WAVE_OM");
+    if (om == nullptr || !om->is_set) {
+        return;
+    }
+    char buffer[64];
+    const ParameterValue* epoch = model.find_parameter("WAVEEPOCH");
+    if (epoch != nullptr && epoch->is_set) {
+        std::snprintf(buffer, sizeof(buffer), "%.14Lf", epoch->value);
+        file << "WAVEEPOCH " << buffer << "\n";
+    }
+    std::snprintf(buffer, sizeof(buffer), "%.14Lf", om->value);
+    file << "WAVE_OM " << buffer << " 0\n";
+    if (model.wave().scale != 0) {
+        file << "WAVE_SCALE " << model.wave().scale << "\n";
+    }
+    for (std::size_t i = 0; i < model.wave().sine.size(); ++i) {
+        char amp[80];
+        std::snprintf(amp,
+                      sizeof(amp),
+                      "WAVE%zu %.14g %.14g\n",
+                      i + 1,
+                      static_cast<double>(model.wave().sine[i]),
+                      static_cast<double>(model.wave().cosine[i]));
+        file << amp;
+    }
+    const ParameterValue* om_dm = model.find_parameter("WAVDM_OM");
+    if (om_dm != nullptr && om_dm->is_set) {
+        const ParameterValue* epoch_dm = model.find_parameter("WAVEEPOCH_DM");
+        if (epoch_dm != nullptr && epoch_dm->is_set) {
+            std::snprintf(buffer, sizeof(buffer), "%.14Lf", epoch_dm->value);
+            file << "WAVEEPOCH_DM " << buffer << "\n";
+        }
+        std::snprintf(buffer, sizeof(buffer), "%.14Lf", om_dm->value);
+        file << "WAVDM_DM " << buffer << " 0\n";
+        for (std::size_t i = 0; i < model.wave().sine_dm.size(); ++i) {
+            char amp[80];
+            std::snprintf(amp,
+                          sizeof(amp),
+                          "WAVDM%zu %.14g %.14g\n",
+                          i + 1,
+                          static_cast<double>(model.wave().sine_dm[i]),
+                          static_cast<double>(model.wave().cosine_dm[i]));
+            file << amp;
+        }
+    }
+}
+
 void write_par_file(const TimingModel& model,
                     const std::string& path,
                     const std::map<std::string, double>& uncertainties)
@@ -405,6 +459,7 @@ void write_par_file(const TimingModel& model,
     }
 
     write_noise_block(file, model.noise());
+    write_wave_block(file, model);
     for (const std::string& unknown_line : model.unknown_lines()) {
         file << unknown_line << "\n";
     }

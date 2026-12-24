@@ -5,6 +5,7 @@
 #include "phametron/fit/fit_columns.hpp"
 #include "phametron/fit/fitter.hpp"
 #include "phametron/model/glitch.hpp"
+#include "phametron/model/wave.hpp"
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
@@ -290,6 +291,32 @@ void apply_parameter_updates(TimingModel& model,
             PHAMETRON_THROW(ParFileError,
                             "no update support for binary model '{}'",
                             binary_name);
+        }
+
+        // --- fitwaves amplitudes (t2UpdateFunc_fitwaves) --------------------
+        // Even columns subtract from wave_cos[k/2], odd from wave_sine[k/2]
+        // (the reference's amplitudes enter the phase with + signs, so the
+        // update is a subtraction; the DM-wave twin mirrors into the _dm
+        // arrays when the scale says so).
+        if (name == "WAVECOS" || name == "WAVESIN") {
+            WaveState& wave = model.wave();
+            const std::size_t harmonic = static_cast<std::size_t>(column.element);
+            const bool dm_pair = model.wave().scale == 2 && harmonic >= wave.sine.size();
+            const std::size_t index = dm_pair ? harmonic - wave.sine.size() : harmonic;
+            if (name == "WAVECOS") {
+                if (dm_pair) {
+                    wave.cosine_dm[index] -= val;
+                } else {
+                    wave.cosine[index] -= val;
+                }
+            } else {
+                if (dm_pair) {
+                    wave.sine_dm[index] -= val;
+                } else {
+                    wave.sine[index] -= val;
+                }
+            }
+            continue;
         }
 
         // --- TempoNest Fourier amplitudes (t2UpdateFunc_nestlike_red) ------
