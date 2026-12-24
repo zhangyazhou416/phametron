@@ -185,6 +185,7 @@ nothing silently drifts.
 | `ClockFileError` naming a missing interval | The clock files don't cover some TOA's epoch — the error lists the gap and the affected TOA count, unlike TEMPO2's warn-and-continue. |
 | `-dcf` errors about a MODEL script | The covariance-function file must be the plain DCF layout (first token = the ignored escale factor, then C(τ) at integer-day lags in s²) — the `covarFunc.dat_<PSR>` files written by tempo2's spectral plugins. MODEL-keyword scripts are not supported yet and error out loudly. |
 | `-dcf` fit needs sorted TOAs | The cholesky path sorts the TOA sequence by SAT before fitting (the reference engine's documented requirement); a warning-free fit then matches the sorted-input reference exactly. |
+| ASan test hangs, spinning at 100% CPU | Environment, not PHAMETRON: on kernels with high ASLR entropy (`vm.mmap_rnd_bits`), AddressSanitizer's shadow-memory mapping intermittently fails at startup and the process loops in `DEADLYSIGNAL` (observed on 6.18 desktop kernels; reproduced on a clean tree). Re-run, or use `setarch -R` to disable ASLR for the test, or `sysctl -w vm.mmap_rnd_bits=28` (root) permanently. The `debug`/`release` presets are unaffected. |
 | Plot fails on a headless machine | Use a file device, e.g. `--plot /tmp/r.ps/cps` or `--plot /tmp/r.png/png` (PostScript needs nothing beyond libc). |
 
 ## Documentation
