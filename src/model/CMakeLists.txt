@@ -23,6 +23,7 @@ set(PHAMETRON_MODEL_SOURCES
     phase_reference.cpp
     spindown.cpp
     solar_system.cpp
+    troposphere.cpp
     timing_model.cpp
     update_epoch.cpp
 )

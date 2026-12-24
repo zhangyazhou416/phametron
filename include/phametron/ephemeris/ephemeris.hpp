@@ -55,7 +55,10 @@ public:
     virtual ~Ephemeris() = default;
 
     /// Open the named file (full path). Throws EphemerisError on failure.
-    static std::unique_ptr<Ephemeris> open(const std::string& path);
+    /// @param si_units TEMPO2 UNITS SI scaling: one_au *= IFTE_K
+    ///        (readEphemeris.C); false when UNITS TDB (TEMPO1 emulation).
+    static std::unique_ptr<Ephemeris> open(const std::string& path,
+                                           bool               si_units = true);
 
     /// State of `target` relative to `center` at Teph-time `jd_teph`
     /// (Julian Date, ~TDB scale — TEMPO2 passes sat+corrections+2400000.5).
@@ -63,8 +66,8 @@ public:
     virtual EphemerisState state(EphemerisBody target, EphemerisBody center,
                                  double jd_teph) const = 0;
 
-    /// The file's nominal AU in metres, scaled for SI units exactly as
-    /// TEMPO2 readEphemeris.C does: au_km * 1000 * IFTE_K (SI_UNITS).
+    /// The file's nominal AU in metres, scaled as TEMPO2 readEphemeris.C
+    /// does: au_km * 1000 * IFTE_K (SI_UNITS) or au_km * 1000 (TDB units).
     virtual double astronomical_unit_metres_si() const = 0;
 };
 

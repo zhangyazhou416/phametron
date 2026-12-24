@@ -81,6 +81,7 @@ int main(int argc, char** argv) {
     bool        svdfit = false;                // -svdfit (warn: QR used)
     std::string covariance_file;               // -dcf/-chol (error: M5+)
     bool        allglitch = false;             // -allglitch (fit glitches anywhere)
+    bool        tempo1 = false;                // -tempo1 (TEMPO1 emulation)
     bool        debug_flag = false;            // -debug/-tcheck
     bool        want_version = false;          // -v
 
@@ -132,6 +133,7 @@ int main(int argc, char** argv) {
                    "covariance function file for cholesky fitting (M5+ — errors out)");
     app.add_flag("--allglitch", allglitch,
                  "fit glitch parameters even outside the data span (TEMPO2 -allglitch)");
+    app.add_flag("--tempo1", tempo1, "TEMPO1 emulation mode (TEMPO2 -tempo1)");
     app.add_flag("--debug", debug_flag,
                  "full debug logging + residuals.dat (TEMPO2 -debug)");
     app.add_flag("--tcheck", debug_flag, "stage timing (accepted; not implemented yet)");
@@ -288,6 +290,26 @@ int main(int argc, char** argv) {
                                    epoch_spec, static_cast<double>(new_epoch.days));
             }
 
+            // -tempo1 / EPHVER < 5: TEMPO1 emulation (preProcessSimple.C
+            // verbatim): TDB units, FB90 time ephemeris, TEMPO T2C, no
+            // dilation, no planet Shapiro, no troposphere, NE_SW = 9.961.
+            // Units TDB switches the TT-TB formula and the ephemeris AU
+            // scaling (SI: one_au *= IFTE_K); FB90 and TEMPO T2C are
+            // recorded config only — the chain stays IF99/IAU2000B (their
+            // contribution is below the base difference; see DEVIATIONS).
+            if (tempo1 ||
+                (model.find_parameter("EPHVER") != nullptr &&
+                 model.find_parameter("EPHVER")->is_set &&
+                 model.find_parameter("EPHVER")->value < 5.0)) {
+                model.config().units = "TDB";
+                model.config().timeeph = "FB90";
+                model.config().dilate_freq = false;
+                model.config().planet_shapiro = false;
+                model.config().t2c = "TEMPO";
+                model.config().troposphere = false;
+                model.config().ne_sw = 9.961;
+            }
+
             // --- solar system ephemeris -----------------------------------------
             // EPHEM par keyword -> $TEMPO2 path; -ephemeris overrides (name or
             // path). Optional for '@'-only datasets (TEMPO2 opens it
@@ -305,7 +327,9 @@ int main(int argc, char** argv) {
                 if (ephem_name.find('/') == std::string::npos) {
                     ephem_path = phametron::resolve_ephemeris_path(ephem_name);
                 }
-                ephemeris = phametron::Ephemeris::open(ephem_path);
+                // readEphemeris.C: one_au *= IFTE_K only in SI_UNITS.
+                ephemeris = phametron::Ephemeris::open(
+                    ephem_path, model.config().units != "TDB");
             } catch (const phametron::Error& error) {
                 PHAMETRON_LOG_WARN("cli", "ephemeris unavailable ({}); '@'-only datasets "
                                   "still work without it", error.what());

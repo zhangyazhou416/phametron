@@ -94,6 +94,43 @@ F0 rel 1.4e-13，RAJ/DECJ 解与误差逐位一致。注意 '@'（质心）TOA �
 参数时两边列都退化为 NaN（earth 向量为零）——非真实用法，tempo2 自身
 同样如此。
 
+## G2c — `-tempo1` / `EPHVER 2` 仿真模式（M5g，g2_tempo1/）
+
+`-tempo1`（或 par 里 `EPHVER 2`/`TEMPO1`）应用 preProcessSimple.C 的同一组赋值：
+TDB 单位制 → tt2tdb.C 的 TDB_UNITS 分支（`correctionTT_TB = Teph`，丢 TCB
+漂移项；obsTerm 除 IFTE_K 而非 K²；einsteinRate 不乘 K）+ readEphemeris 的
+AU 不乘 IFTE_K；`dilateFreq=0`、`planetShapiro=0`、`correctTroposphere=0`、
+`ne_sw=9.961`；`TIMEEPH=FB90`、`T2C=TEMPO`、`UNITS=TDB` 作为配置记录
+（FB90/T2C 未实现，见 DEVIATIONS #21）。附 `<algorithm>` 修复：
+`ecliptic`/`tt_tdb` 无新隐患。
+
+数据：`g2_tempo1/minimal.par` + `minimal.tim`（同 G2）+ 参考
+`t2_tempo1_ref.dat`（tempo2 `-tempo1 -nofit`）。
+
+结果（2026-12-24）：
+- G1（'@' 数据，`-tempo1`）：**8/8 逐位一致（4.56e-13，同 G1 底座）**
+- G2 'coe'（`-tempo1`）：形状 **spread 5.8 ns**（底座级）；常量 1.54 μs 为
+  DEVIATIONS #7 DC 约定差
+- 元凶隔离：单独 `UNITS TDB` 贡献 3.2 ms（TT-TB 公式差，被折叠成脉冲周期
+  的分数）；单独 `TIMEEPH FB90` ≤ 0.61 ns；单独 `T2C TEMPO` 0 差
+
+## G3 — 多观测台与闰秒边界（M5h，g3_clocks/）
+
+真实台站链落地（get_obsCoord_IAU2000B → SOFA c2t00b + EOP 序列；对流层
+tropo.C；观测台位置/速度接入 tt_tdb obsTerm、Roemer/Shapiro、太阳风、
+行星 Shapiro、对流层）。数据集：gbt（GBT 钟链 gbt2gps→gps2utc）与 pks
+（Parkes 钟链 pks2aus→aus2utc）交替 8 条 TOA，跨 MJD 57754.0 闰秒边界。
+
+数据：`g3_clocks/minimal.par` + `minimal.tim`；参考 `t2_g3_ref.dat`。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g3_clocks/* "$tmp"/ && cd "$tmp"
+phametron/build/debug/apps/pham -f minimal.par minimal.tim -n --resid pham.dat
+```
+
+M5h 结果（2026-12-24）：**8/8 差 ≤ 4.6e-13 s（打印 0.0000 μs）**；拟合 F0 相对差
+1.6e-14、F1 6.1e-10。CTEST 的回归点同时覆盖 gbt/pks 两钟链与闰秒边界。
+
 ## G6c — Shklovskii/DSHK（M5e，g6_dshk/）
 
 `stage_shklovskii`（secularMotion.C 逐位移植）：DSHK 设置且任一自行分量设置时，

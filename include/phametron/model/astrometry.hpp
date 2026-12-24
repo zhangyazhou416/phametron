@@ -66,7 +66,8 @@ AstrometricDelays compute_astrometric_delays(const PulsarSkyState& sky_state,
                                              long_double           parallax_mas,
                                              MJD                   sat_days,
                                              MJD                   posepoch_days,
-                                             double                tt_correction_seconds);
+                                             double                tt_correction_seconds,
+                                             const double*         observatory_earth = nullptr);
 
 /// Parameter descriptors owned here: RAJ, DECJ (angle parsing into radians),
 /// PMRA, PMDEC, PMRA2, PMDEC2, PX, POSEPOCH.

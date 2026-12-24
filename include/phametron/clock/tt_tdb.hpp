@@ -10,7 +10,9 @@
 //   correctionTT_TB   = IFTE_KM1*(mjd_tt-IFTE_MJD0)*86400          [TDB units]
 //                     + IFTE_K*(correctionTT_Teph - IFTE_TEPH0)    [SI units]
 //
-// The TDB_UNITS emulation mode arrives with the TEMPO1-emulation work.
+// TDB_UNITS (TEMPO1 emulation, UNITS TDB): correctionTT_TB = Teph (the
+// TCB drift term is dropped), obsTerm /= IFTE_K instead of IFTE_K^2, and
+// einsteinRate is not K-scaled — tt2tdb.C's if(units == TDB_UNITS) branches.
 
 #include "phametron/core/long_double.hpp"
 #include "phametron/core/time.hpp"
@@ -29,6 +31,8 @@ struct TtTdbInput {
                                               ///< time ephemeris' second block
     bool         dilate_freq;                ///< TEMPO2 DILATEFREQ (default on)
     double       delta_t_dot_seconds_per_day; ///< IFTE_DeltaTDot at mjd_tt
+    bool         tdb_units = false;          ///< TEMPO2 UNITS TDB (TEMPO1
+                                             ///  emulation) instead of SI/TCB
 };
 
 /// Outputs — TEMPO2 obsn.correctionTT_Teph / correctionTT_TB / einsteinRate.

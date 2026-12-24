@@ -39,7 +39,10 @@ TtTdbResult compute_tt_tdb(const TtTdbInput& input, const TimeEphemeris& time_ep
                            earth_vel[1] * obs_pos[1] +
                            earth_vel[2] * obs_pos[2];
         obs_term = dot / (1.0 - static_cast<double>(kIfteLc));
-        obs_term /= static_cast<double>(kIfteK * kIfteK);
+        // tt2tdb.C: SI_UNITS divides obsTerm by IFTE_K^2, TDB_UNITS by IFTE_K.
+        obs_term /= input.tdb_units
+                        ? static_cast<double>(kIfteK)
+                        : static_cast<double>(kIfteK * kIfteK);
 
         // dilate-frequency path (tt2tdb.C): obsTermDot uses the earth
         // velocity DOT (from the time ephemeris, scaled 1/86400) and siteVel.
@@ -68,15 +71,25 @@ TtTdbResult compute_tt_tdb(const TtTdbInput& input, const TimeEphemeris& time_ep
         kIfteTeph0 + static_cast<long_double>(obs_term) +
         static_cast<long_double>(delta_t) / (1.0L - kIfteLc);
 
-    // SI_UNITS branch (the TDB_UNITS emulation mode is not wired yet).
-    out.tb_correction_seconds =
-        kIfteKm1 * (mjd_tt - kIfteMjd0) * 86400.0L +
-        kIfteK * (out.teph_correction_seconds - kIfteTeph0);
+    // tt2tdb.C: TDB_UNITS sets correctionTT_TB = Teph (the ternary in the
+    // original is `- (1? 0.0 : IFTE_TEPH0)` -> - 0.0); SI_UNITS adds the
+    // TCB drift term and K-scales the Teph part.
+    if (input.tdb_units) {
+        out.tb_correction_seconds = out.teph_correction_seconds;
+    } else {
+        out.tb_correction_seconds =
+            kIfteKm1 * (mjd_tt - kIfteMjd0) * 86400.0L +
+            kIfteK * (out.teph_correction_seconds - kIfteTeph0);
+    }
 
     if (input.dilate_freq) {
-        out.einstein_rate = static_cast<double>(kIfteK) *
-            (1.0 + obs_term_dot + input.delta_t_dot_seconds_per_day /
-             (1.0 - static_cast<double>(kIfteLc)));
+        // double arithmetic preserved from the original expression.
+        const double rate =
+            1.0 + obs_term_dot + input.delta_t_dot_seconds_per_day /
+            (1.0 - static_cast<double>(kIfteLc));
+        out.einstein_rate = input.tdb_units
+                                ? rate
+                                : static_cast<double>(kIfteK) * rate;
     }
 
     return out;

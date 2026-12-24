@@ -63,7 +63,13 @@ struct ToaCache {
     double shapiro_planets_seconds = 0;///< TEMPO2 planetShapiro * sum(planet terms)
     double tdis1_seconds = 0;          ///< ISM dispersion delay (obsn.tdis1; DM+DMX)
     double tdis2_seconds = 0;          ///< solar wind delay (TEMPO2 obsn.tdis2)
+    double troposphere_seconds = 0;    ///< tropospheric delay (TEMPO2
+                                       ///  obsn.troposphericDelay; tropo.C)
     double psr_position[3] = {0, 0, 0};///< PM-propagated unit vector (obsn.psrPos)
+    double observatory_earth[3] = {0, 0, 0}; ///< site position in the CRS
+                                        ///< (light seconds; get_obsCoord)
+    double site_velocity[3] = {0, 0, 0};     ///< site velocity (lt-s/s)
+    double zenith[3] = {0, 0, 0};            ///< local zenith unit vector (CRS)
 
     // --- binary_delay stage ----------------------------------------------------
     long_double binary_delay_seconds = 0; ///< TEMPO2 `torb`: orbit delay at bbat (s)

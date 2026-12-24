@@ -80,11 +80,10 @@ SolarWindResult compute_solar_wind_delay(const SolarWindInput& input) {
     if (ctheta < -1.0) ctheta = -1.0;
 
     // Line-of-sight velocity correction + Einstein frequency dilation.
-    double voverc = input.psr_position[0] * input.earth_velocity[0] +
-                    input.psr_position[1] * input.earth_velocity[1] +
-                    input.psr_position[2] * input.earth_velocity[2];
-    // TEMPO2 adds siteVel to earth velocity before this dot; siteVel is zero
-    // for '@'/'coe' and arrives with real sites (M2b).
+    // dm_delays.C: vobs = earth_ssb[3..5] + siteVel, voverc = pos·vobs.
+    double voverc = input.psr_position[0] * (input.earth_velocity[0] + input.observatory_velocity[0]) +
+                    input.psr_position[1] * (input.earth_velocity[1] + input.observatory_velocity[1]) +
+                    input.psr_position[2] * (input.earth_velocity[2] + input.observatory_velocity[2]);
     double freqf = input.observing_frequency_hz * (1.0 - voverc);
     if (input.dilate_freq && freqf > 0 && input.einstein_rate != 0.0) {
         freqf /= input.einstein_rate;

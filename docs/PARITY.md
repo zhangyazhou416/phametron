@@ -32,7 +32,7 @@ TEMPO2 乱的部分（上帝对象、全局变量、strcmp 分发、定长数组
 |--------|-------------|----------------|----------|
 | 时间/钟改正 | 88 个时钟文件、leap.sec、ut1.dat，clkcorr.C 870 行散链 | `clock` 模块：`ClockChain` 显式改正链（§3） | 钟改正单元值逐段对拍 |
 | 历表 | jpleph.c 自研读取 + calceph 双路径，算两遍 hack | `ephemeris` 模块：`Ephemeris` 接口，DE4xx 直读 | 地球/行星状态向量对拍 |
-| 观测台 | obsys.dat，卫星 TOA、地心/大地坐标混在 get_obsCoord | `observatory` 模块：`Observatory` 表 + 坐标变换 | 台站位置/速度对拍 |
+| 观测台 | obsys.dat，卫星 TOA、地心/大地坐标混在 get_obsCoord | `observatory` 模块：`Observatory` 表 + 坐标变换；**已落地 M5h**（get_obsCoord_IAU2000B 经 SOFA c2t00b + EOP 序列，observatory_earth/siteVel/zenith 接入 tt_tdb/Roemer/Shapiro/太阳风/行星 Shapiro/对流层；GRS80 大地坐标） | 台站位置/速度对拍：G3 多台站+闰秒边界 **≤ 4.6e-13 s** |
 | 传播延迟 | DM、太阳风（91 个模型文件）、对流层散落多处 | `model/dispersion` + `media` 组件 | 各延迟项对拍 |
 | 计时模型 | ~150 参数、3026 行解析、12 连 strcmp | `ParameterRegistry` + `PhaseComponent` 组合 | 残差逐 TOA 对拍 |
 | 二元模型 | 13 个模型，无接口、复制粘贴参数处理 | `BinaryModel` 注册表 | 每模型残差对拍 |
@@ -95,7 +95,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | 色散 | DM 多阶导数，tdis1/tdis2 混在 formResiduals | `DispersionComponent`：纯函数 `dm_delay(DM, freq, freq_ref)` |
 | DMX | param_dmx 512 上限定长数组 | `DmxModel`：`std::vector<DmxInterval>`，无上限 |
 | 太阳风 | ISZ/球面模型 + 91 个 SWGP 系数文件 | `SolarWindModel` 接口 + 系数文件加载器（格式复用） |
-| 对流层 | tropo.C | `TroposphericDelay`（默认开/关与 TEMPO2 一致） |
+| 对流层 | tropo.C | `TroposphericDelay`（**已落地 M5h**：`model/troposphere.cpp` NMF 静力/湿映射 + atmosphere/*.sap/*.zwd 表 + COE 跳过 + 无数据回退标准气压 101.325 kPa；对拍逐位一致） |
 | 色散噪声 | TNChrom 系列 | 归入 `NoiseModel`（§8） |
 
 ## 7. 计时模型参数（TEMPO2：enum label ~150 项 / readParfile.C 3026 行）
@@ -156,7 +156,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | `-clock c` | 同义：覆盖 par CLK 目标实现 | ✅ |
 | `-clkdir d` | 同义：额外钟表搜索目录（先于 $TEMPO2/clock，badness 0） | ✅ |
 | `-ephemeris e` | 同义（名称或显式路径；注：此版本 tempo2 无该选项，pham 作为等义扩展） | ✅ |
-| `-tempo1` | 仿真模式开关（TDB 单位制 + TEMPO T2C） | 未做 |
+| `-tempo1` | 同义 + par `EPHVER 2`/`TEMPO1` 触发同一配置（preProcessSimple.C：TDB 单位制 → TT-TB=Teph + 星历 AU 不乘 IFTE_K、无 Einstein 膨胀/行星 Shapiro/对流层、NE_SW=9.961、FB90/T2C TEMPO 仅记录配置）。对拍：'@' 数据逐位一致；'coe' 形状底座级（5.8 ns），常量差 1.54 μs 为 #7 DC 约定 | ✅ |
 | `-qrfit` | 接受（QR 本就是默认求解器） | ✅ |
 | `-svdfit` | 警告后用 QR（SVD 求解器 M5+；奇异系统最小范数解可能不同，见 DEVIATIONS #16） | 降级 |
 | `-dcf f` / `-chol f` | 显式报错（cholesky 拟合 = M5+ 噪声里程碑） | 未做 |
@@ -181,7 +181,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 |----|------|------|
 | G1 spin | 纯自转 + PEPOCH/TZR | M1 |
 | G2 astrometry | 赤道/黄道、PM、PX、行星项、EOP | M2 |
-| G3 clock | 多观测台、88 钟文件子集、闰秒边界 | M2 |
+| G3 clock | 多观测台、88 钟文件子集、闰秒边界 | ✅ M5h（g3_clocks/：gbt+pks 跨 MJD 57754 闰秒边界，8/8 差 ≤ 4.6e-13 s（打印 0.0000 μs）） |
 | G4 binary | 13 个二元模型各一组文献算例 | M3 |
 | G5 fit | F0/F1/RAJ/DECJ/PX/DM 联合拟合、jump、DMX | M4 |
 | G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | M4 |

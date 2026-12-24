@@ -228,6 +228,44 @@ void register_core_descriptors(ParameterRegistry& registry) {
         registry.add(std::move(d));
     }
     {
+        // readParfile.C:168 EOP_FILE — EOP time-series path relative to
+        // $TEMPO2 (default /earth/eopc04_IAU2000.62-now).
+        ParameterDescriptor d;
+        d.name        = "EOP_FILE";
+        d.kind        = ParamKind::Config;
+        d.description = "Earth orientation parameter file (relative to $TEMPO2)";
+        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().eop_file = line.value_text;
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // readParfile.C: EPHVER accepts 2/5 or TEMPO1/TEMPO2 (< 5 selects
+        // TEMPO1 emulation, preProcessSimple.C; the CLI then derives the
+        // same config set as -tempo1).
+        ParameterDescriptor d;
+        d.name        = "EPHVER";
+        d.units       = "";
+        d.description = "Ephemeris version: 2/TEMPO1 (TEMPO1 emulation) or 5/TEMPO2";
+        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+            const std::string upper = normalize_param_name(line.value_text);
+            ParameterValue value;
+            value.name = "EPHVER";
+            if (upper == "2" || upper == "TEMPO1") {
+                value.value = 2;
+            } else if (upper == "5" || upper == "TEMPO2") {
+                value.value = 5;
+            } else {
+                PHAMETRON_THROW(ParFileError,
+                                "unknown EPHVER '{}' (expected 2/5 or TEMPO1/TEMPO2)",
+                                line.value_text);
+            }
+            value.is_set = true;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(d));
+    }
+    {
         ParameterDescriptor d;
         d.name        = "PLANET_SHAPIRO";
         d.kind        = ParamKind::Config;

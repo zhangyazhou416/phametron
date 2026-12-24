@@ -68,6 +68,7 @@ struct PulsarParConfig {
     bool        all_glitch_fit = false; ///< TEMPO2 -allglitch (forceAlwaysFitForGlitches):
                                           ///< fit glitch params even outside the data span
     bool        ecl_coord = false;    ///< ecliptic coordinate par (ELONG/ELAT family seen)
+    std::string eop_file = "/earth/eopc04_IAU2000.62-now"; ///< EOP series (EOP_FILE)
     int         ifunc_mode = 1;       ///< table interpolation mode: 1 = sinc,
                                       ///< 2 = linear (TEMPO2 param_ifunc.val[0])
 };
