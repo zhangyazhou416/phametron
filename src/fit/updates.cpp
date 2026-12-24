@@ -5,6 +5,7 @@
 #include "phametron/fit/fit_columns.hpp"
 #include "phametron/fit/fitter.hpp"
 #include "phametron/model/glitch.hpp"
+#include "phametron/model/ifunc_table.hpp"
 #include "phametron/model/wave.hpp"
 
 #include "internal/log_macros.hpp"
@@ -291,6 +292,35 @@ void apply_parameter_updates(TimingModel& model,
             PHAMETRON_THROW(ParFileError,
                             "no update support for binary model '{}'",
                             binary_name);
+        }
+
+        // --- IFUNC table updates (t2UpdateFunc_ifunc): V[k] -= val ---------
+        if (name == "IFUNC") {
+            IfuncState& table = model.ifunc_table();
+            const std::size_t k = static_cast<std::size_t>(column.element);
+            if (k < table.v.size()) {
+                table.v[k] -= val;
+                if (err >= 0) {
+                    table.e[k] = err;
+                }
+            }
+            continue;
+        }
+        // --- DMMODEL table updates (t2UpdateFunc_dmmodelDM/CM): DM[k] += val,
+        // CM[k] = val ----------------------------------------------------------
+        if (name == "DMMODELDM" || name == "DMMODELCM") {
+            DmoffsState& table = model.dmoffs_table();
+            const std::size_t k = static_cast<std::size_t>(column.element);
+            if (name == "DMMODELDM") {
+                if (k < table.dm.size()) {
+                    table.dm[k] += val;
+                }
+            } else {
+                if (k < table.cm.size()) {
+                    table.cm[k] = val;
+                }
+            }
+            continue;
         }
 
         // --- fitwaves amplitudes (t2UpdateFunc_fitwaves) --------------------

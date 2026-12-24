@@ -5,6 +5,7 @@
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/model/ifunc_table.hpp"
 #include "phametron/model/jump.hpp"
 #include "phametron/model/wave.hpp"
 
@@ -82,6 +83,29 @@ void apply_par_line_to_model(TimingModel& model,
     // SIFUNC <mode>: table interpolation selector (1 = sinc, 2 = linear)
     // — readParfile.C:573 stores it in param_ifunc.val[0], which the
     // ELL1 ORBIFUNC block reads to choose its interpolation.
+    if (phametron::apply_table_line(upper_name, raw_line, model)) {
+        return;
+    }
+    if (upper_name == "CONSTRAIN") {
+        std::istringstream stream(raw_line);
+        std::string keyword;
+        std::string cname;
+        stream >> keyword >> cname;
+        if (cname == "AUTO") {
+            model.config().constrain_auto = true;
+        } else if (cname == "DMMODEL_MEAN") {
+            model.config().constrain_dmmodel_mean = true;
+        } else if (cname == "IFUNC_COV" || cname == "DMMODEL_X"
+                   || cname == "DMMODEL_CMX") {
+            PHAMETRON_THROW(NotImplemented,
+                            "CONSTRAIN {} arrives with the covariance-constraint "
+                            "milestone",
+                            cname);
+        }
+        // CONSTRAIN PARAM / NE_SW_* / other variants: parsed, ignored for
+        // now (they gate diagnostics and niche fits).
+        return;
+    }
     if (phametron::apply_wave_line(upper_name, raw_line, model)) {
         return;
     }
@@ -313,6 +337,82 @@ void write_noise_block(std::ostream& file, const NoiseParameters& noise)
     }
 }
 
+/// The IFUNC/DMMODEL table block (textOutput.C:1680-1740 gates and
+/// formats).
+void write_table_block(std::ostream& file, const TimingModel& model)
+{
+    const ParameterValue* ifunc = model.find_parameter("IFUNC");
+    if (ifunc != nullptr && ifunc->is_set) {
+        const IfuncState& table = model.ifunc_table();
+        char buffer[96];
+        std::snprintf(buffer,
+                      sizeof(buffer),
+                      "SIFUNC %d %d\n",
+                      static_cast<int>(ifunc->value),
+                      ifunc->is_fitted ? 1 : 0);
+        file << buffer;
+        for (std::size_t i = 0; i < table.t.size(); ++i) {
+            std::snprintf(buffer,
+                          sizeof(buffer),
+                          "IFUNC%zu %.15f %.10f %.10f\n",
+                          i + 1,
+                          static_cast<double>(table.t[i]),
+                          static_cast<double>(table.v[i]),
+                          static_cast<double>(table.e[i]));
+            file << buffer;
+        }
+    }
+    const ParameterValue* dmmodel = model.find_parameter("DMMODEL");
+    if (dmmodel != nullptr && dmmodel->is_set) {
+        const DmoffsState& table = model.dmoffs_table();
+        char buffer[96];
+        if (!dmmodel->text.empty()) {
+            file << "DMMODEL " << dmmodel->text << " " << (dmmodel->is_fitted ? 1 : 0)
+                 << "\n";
+        } else {
+            std::snprintf(buffer,
+                          sizeof(buffer),
+                          "DMMODEL %.14Lf %d\n",
+                          dmmodel->value,
+                          dmmodel->is_fitted ? 1 : 0);
+            file << buffer;
+        }
+        const bool use_dmoff =
+            table.dm_mjd.size() == table.cm_mjd.size()
+            && (table.cm_mjd.empty() || table.dm_mjd[0] == table.cm_mjd[0]);
+        if (use_dmoff) {
+            for (std::size_t i = 0; i < table.dm_mjd.size(); ++i) {
+                std::snprintf(buffer,
+                              sizeof(buffer),
+                              "DMOFF\t %.15g %.15g %.15g\n",
+                              static_cast<double>(table.dm_mjd[i]),
+                              static_cast<double>(table.dm[i]),
+                              static_cast<double>(table.e_dm[i]));
+                file << buffer;
+            }
+        } else {
+            for (std::size_t i = 0; i < table.dm_mjd.size(); ++i) {
+                std::snprintf(buffer,
+                              sizeof(buffer),
+                              "_DM %.15g %.15g %.15g\n",
+                              static_cast<double>(table.dm_mjd[i]),
+                              static_cast<double>(table.dm[i]),
+                              static_cast<double>(table.e_dm[i]));
+                file << buffer;
+            }
+            for (std::size_t i = 0; i < table.cm_mjd.size(); ++i) {
+                std::snprintf(buffer,
+                              sizeof(buffer),
+                              "_CM %.15g %.15g %.15g\n",
+                              static_cast<double>(table.cm_mjd[i]),
+                              static_cast<double>(table.cm[i]),
+                              static_cast<double>(table.e_cm[i]));
+                file << buffer;
+            }
+        }
+    }
+}
+
 /// The fitwaves block (textOutput.C:1663-1677 gates and formats).
 void write_wave_block(std::ostream& file, const TimingModel& model)
 {
@@ -459,6 +559,7 @@ void write_par_file(const TimingModel& model,
     }
 
     write_noise_block(file, model.noise());
+    write_table_block(file, model);
     write_wave_block(file, model);
     for (const std::string& unknown_line : model.unknown_lines()) {
         file << unknown_line << "\n";

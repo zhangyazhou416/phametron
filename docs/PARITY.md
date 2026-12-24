@@ -37,7 +37,7 @@ TEMPO2 乱的部分（上帝对象、全局变量、strcmp 分发、定长数组
 | 计时模型 | ~150 参数、3026 行解析、12 连 strcmp | `ParameterRegistry` + `PhaseComponent` 组合 | 残差逐 TOA 对拍 |
 | 二元模型 | 13 个模型，无接口、复制粘贴参数处理 | `BinaryModel` 注册表 | 每模型残差对拍 |
 | 拟合 | t2fit.C 2277 行 + stdFitFuncs if-else | `fit` 模块：LinearFitter 接口 + 约束表 | 拟合参数/误差对拍 |
-| 噪声 | EFAC/EQUAD/TNEF/TNEQ/ECORR/cholesky 协方差 + WAVE 表格族 | WAVE fitwaves **已落地 M5n**（相位注入 + 2·nWhite 拟合列 + 减法更新 + 输出回写，golden G6-wave 幅度与残差逐位一致）；IFUNC/DMMODEL/TELX 表格族待后续。`fit/noise_model` 值对象 + `model/noise` 膨胀（preProcess 移植；**已落地 M5j/M5k**：EFAC/EQUAD 家族入 toaErr + `-dcf` GLS 白化拟合 + TNRed\*/TNDM\* 傅里叶 GP 约束拟合，均逐位对拍；ECORR 逐 epoch jitter 显式报错待后续） | 权重与 chisq 对拍（G6n/G6-N ✅） |
+| 噪声 | EFAC/EQUAD/TNEF/TNEQ/ECORR/cholesky 协方差 + WAVE 表格族 | WAVE fitwaves **已落地 M5n**（相位注入 + 2·nWhite 拟合列 + 减法更新 + 输出回写，golden G6-wave 幅度与残差逐位一致）；**IFUNC/DMMODEL 已落地 M5n**（IFUNC 相位插值 [sinc/线性/阶梯] + ifuncN 列、DMMODEL 色散分支 + DM/CM 列 + DMMODEL_MEAN 约束行，golden G6-ifunc 表值逐位一致 / G6-dmmodel F0 逐位一致；IFUNC_F0 简并容差见 #31）；TELX 拟合列待后续（位置残差路径已移植）。`fit/noise_model` 值对象 + `model/noise` 膨胀（preProcess 移植；**已落地 M5j/M5k**：EFAC/EQUAD 家族入 toaErr + `-dcf` GLS 白化拟合 + TNRed\*/TNDM\* 傅里叶 GP 约束拟合，均逐位对拍；ECORR 逐 epoch jitter 显式报错待后续） | 权重与 chisq 对拍（G6n/G6-N ✅） |
 | 输出 | 残差/新 par/polyco 等 13 种文件，textOutput.C 2175 行 | `io` 写出器（格式兼容） | 文件逐值对拍 |
 | CLI | ~31 选项（tempo2.C 14 + preProcess.C 17）+ 插件入口 | `pham` 兼容核心集 | 脚本无感迁移 |
 | 多脉冲星全局拟合 | forceGlobalFit 全局变量 | `Session` 多模型 + GlobalFitContext | 全局拟合对拍 |

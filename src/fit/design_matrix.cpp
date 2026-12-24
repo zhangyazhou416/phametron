@@ -24,6 +24,7 @@
 #include "phametron/fit/fit_columns.hpp"
 #include "phametron/fit/fitter.hpp"
 #include "phametron/model/glitch.hpp"
+#include "phametron/model/ifunc_table.hpp"
 #include "phametron/model/spindown.hpp"
 #include "phametron/model/timing_model.hpp"
 #include "phametron/model/wave.hpp"
@@ -637,10 +638,11 @@ bool all_digits(const std::string& text)
 
 ColumnFamily fit_column_family(const std::string& name)
 {
-    // WAVE_OM is a gate parameter: its fit flag enables the fitwaves
-    // columns (the dedicated block below), never a column of its own.
-    if (name == "WAVE_OM" || name == "START" || name == "FINISH" || name == "ELONG"
-        || name == "ELAT" || name == "PMELONG" || name == "PMELAT") {
+    // WAVE_OM / DMMODEL are gate parameters: their fit flags enable the
+    // fitwaves / table columns (dedicated blocks below), never columns of
+    // their own.
+    if (name == "WAVE_OM" || name == "DMMODEL" || name == "START" || name == "FINISH"
+        || name == "ELONG" || name == "ELAT" || name == "PMELONG" || name == "PMELAT") {
         // Range markers / read-time-converted values: no columns (START/
         // FINISH are "not actually fitted for", t2fit.C; ELONG family is
         // converted to RAJ/DECJ at read time).
@@ -1043,6 +1045,108 @@ DesignMatrix build_design_matrix(TimingModel& model,
                 column.values[row] = static_cast<double>(value);
             }
             design.columns.push_back(std::move(column));
+        }
+    }
+
+    // --- IFUNC columns (t2fit.C param_ifunc) --------------------------------
+    // ifuncN columns gated on IFUNC's fit flag; SIFUNC mode 1 uses the
+    // sinusoidal basis on BAT, otherwise the linear masked basis on SAT.
+    // The IFUNC_0 constraint row (CONSTRAIN AUTO) pins the weighted mean.
+    {
+        const ParameterValue* gate = model.find_parameter("IFUNC");
+        const IfuncState& table = model.ifunc_table();
+        const std::size_t n = std::min(table.t.size(), table.v.size());
+        const bool ifunc_fitted = gate != nullptr && gate->is_set && gate->is_fitted;
+        if (ifunc_fitted && n > 0) {
+            const int mode = static_cast<int>(gate->value);
+            for (std::size_t k = 0; k < n; ++k) {
+                FitColumn column;
+                column.parameter_name = "IFUNC";
+                column.element = static_cast<int>(k);
+                column.values.resize(nfit);
+                for (std::size_t row = 0; row < nfit; ++row) {
+                    const std::size_t obs = design.observation_indices[row];
+                    column.values[row] =
+                        mode == 1 ? static_cast<double>(
+                            sinfunc(table.t,
+                                    caches[obs].barycentric_arrival_time.days,
+                                    k))
+                                  : ifunc_basis(table.t,
+                                                static_cast<long double>(
+                                                    toas[obs].site_arrival_time.days),
+                                                n,
+                                                k);
+                }
+                design.columns.push_back(std::move(column));
+            }
+        }
+    }
+
+    // --- DMMODEL columns (t2fit.C param_dmmodel + t2fit_dmmodel.C) ---------
+    {
+        const ParameterValue* gate = model.find_parameter("DMMODEL");
+        const DmoffsState& table = model.dmoffs_table();
+        const std::size_t n_dm = table.dm_mjd.size();
+        const std::size_t n_cm = table.cm_mjd.size();
+        const bool dm_fitted = gate != nullptr && gate->is_set && gate->is_fitted;
+        if (dm_fitted && (n_dm > 0 || n_cm > 0)) {
+            for (std::size_t k = 0; k < n_dm; ++k) {
+                FitColumn column;
+                column.parameter_name = "DMMODELDM";
+                column.element = static_cast<int>(k);
+                column.values.resize(nfit);
+                for (std::size_t row = 0; row < nfit; ++row) {
+                    const std::size_t obs = design.observation_indices[row];
+                    const double freq_mhz = caches[obs].freq_ssb_hz / 1.0e6;
+                    const double dmf = 1.0 / (2.41e-4 * freq_mhz * freq_mhz);
+                    column.values[row] =
+                        dmf
+                        * ifunc_basis(
+                            table.dm_mjd,
+                            static_cast<long double>(toas[obs].site_arrival_time.days),
+                            n_dm,
+                            k);
+                }
+                design.columns.push_back(std::move(column));
+            }
+            for (std::size_t k = 0; k < n_cm; ++k) {
+                FitColumn column;
+                column.parameter_name = "DMMODELCM";
+                column.element = static_cast<int>(k);
+                column.values.resize(nfit);
+                for (std::size_t row = 0; row < nfit; ++row) {
+                    const std::size_t obs = design.observation_indices[row];
+                    column.values[row] = ifunc_basis(
+                        table.cm_mjd,
+                        static_cast<long double>(toas[obs].site_arrival_time.days),
+                        n_cm,
+                        k);
+                }
+                design.columns.push_back(std::move(column));
+            }
+            // CONSTRAIN DMMODEL_MEAN (or AUTO): one row, dmoffsDM_weight[k]
+            // over the DM columns (weights default 1).
+            if (model.config().constrain_dmmodel_mean || model.config().constrain_auto) {
+                if (n_dm > 1 || model.config().constrain_dmmodel_mean) {
+                    if (design.data_rows == 0) {
+                        design.data_rows = nfit;
+                    }
+                    design.residuals.push_back(0.0);
+                    design.errors.push_back(1.0);
+                    design.x_days.push_back(0.0);
+                    design.observation_indices.push_back(SIZE_MAX);
+                    const std::size_t nparams = design.columns.size();
+                    for (std::size_t j = 0; j < nparams; ++j) {
+                        const FitColumn& column = design.columns[j];
+                        double weight = 0.0;
+                        if (column.parameter_name == "DMMODELDM"
+                            && static_cast<std::size_t>(column.element) < n_dm) {
+                            weight = 1.0; // dmoffsDM_weight defaults 1
+                        }
+                        design.columns[j].values.push_back(weight);
+                    }
+                }
+            }
         }
     }
 

@@ -146,8 +146,22 @@ void stage_solar_system(const TimingModel& model,
         const long_double utc_mjd =
             input.site_arrival_time.days + utc_correction.total_seconds / 86400.0L;
         const long_double tt_mjd = input.site_arrival_time.days + clock_corr / 86400.0L;
-        const SiteCoordinates site_coords =
+        SiteCoordinates site_coords =
             compute_site_coordinates(site, tt_mjd, utc_mjd, model.config().eop_file);
+        // get_obsCoord.C:243-270: TEL_DX/DY/Z table offsets add to the
+        // observatory position (satellite/intermittent telescopes). The
+        // table values are metres; observatory_earth is light seconds.
+        {
+            double tdx = 0, tdy = 0, tdz = 0;
+            tel_offset_values(model,
+                              static_cast<double>(input.site_arrival_time.days),
+                              tdx,
+                              tdy,
+                              tdz);
+            site_coords.observatory_earth[0] += tdx / 1000.0;
+            site_coords.observatory_earth[1] += tdy / 1000.0;
+            site_coords.observatory_earth[2] += tdz / 1000.0;
+        }
         for (int k = 0; k < 3; ++k) {
             cache.observatory_earth[k] = site_coords.observatory_earth[k];
             cache.site_velocity[k] = site_coords.site_velocity[k];
@@ -283,11 +297,16 @@ void stage_solar_system(const TimingModel& model,
         // dm_delays.C:116: freqSSB = freqf (Hz, barycentric frame).
         cache.freq_ssb_hz = sw.observing_frequency_hz;
 
-        // Dispersion delay (tdis1): DM + the DMX step when the SAT falls in
-        // a DMXR1/DMXR2 interval (dm_delays.C:181-186 + :267).
+        // Dispersion delay (tdis1): the DMMODEL branch replaces the DMX
+        // branch (dm_delays.C:198: dmval = meanDM + ifunc(table, sat));
+        // otherwise DM + the DMX step when the SAT falls in a DMXR1/DMXR2
+        // interval (dm_delays.C:181-186 + :267).
+        const double sat_days = static_cast<double>(input.site_arrival_time.days);
+        const ParameterValue* dmmodel = model.find_parameter("DMMODEL");
         const double dm_total =
-            model.numeric_or("DM", 0.0L)
-            + dmx_step_value(model, static_cast<double>(input.site_arrival_time.days));
+            dmmodel != nullptr && dmmodel->is_set
+                ? model.numeric_or("DM", 0.0L) + dmmodel_offset_value(model, sat_days)
+                : model.numeric_or("DM", 0.0L) + dmx_step_value(model, sat_days);
         cache.tdis1_seconds =
             compute_dispersion_delay(dm_total, sw.observing_frequency_hz);
 

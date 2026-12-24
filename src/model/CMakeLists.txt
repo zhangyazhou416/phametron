@@ -24,6 +24,7 @@ set(PHAMETRON_MODEL_SOURCES
     phase_reference.cpp
     spindown.cpp
     wave.cpp
+    ifunc_table.cpp
     solar_system.cpp
     troposphere.cpp
     timing_model.cpp

@@ -1,0 +1,283 @@
+// Tabulated-function families — see model/ifunc_table.hpp. Interpolation
+// ports of ifunc.C (the masked basis, the sum and sinc helpers), the
+// residual/phase injections (formResiduals.C:1592-1637, dm_delays.C:198,
+// get_obsCoord.C:243-310) and the table parsers (readParfile.C:1097-1230,
+// 1547-1620).
+
+#include "phametron/model/ifunc_table.hpp"
+
+#include "internal/log_macros.hpp"
+#include "phametron/model/parameter.hpp"
+#include "phametron/model/timing_model.hpp"
+#include "phametron/model/toa.hpp"
+
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <sstream>
+
+namespace phametron {
+
+namespace {
+
+constexpr long double kPiL = 3.14159265358979323851280895940626L;
+
+} // namespace
+
+// TimingModel accessors (defined in timing_model.cpp).
+IfuncState& ifunc_state(TimingModel& model);
+const IfuncState& ifunc_state(const TimingModel& model);
+DmoffsState& dmoffs_state(TimingModel& model);
+const DmoffsState& dmoffs_state(const TimingModel& model);
+TelOffsetsState& tel_offsets_state(TimingModel& model);
+const TelOffsetsState& tel_offsets_state(const TimingModel& model);
+
+double ifunc_basis(const std::vector<long_double>& mjd,
+                   long double t,
+                   std::size_t n,
+                   std::size_t k)
+{
+    // Masked variant: yoffs[k] = 1, all others 0 (ifunc.C:22-32).
+    std::vector<long double> mask(n, 0.0L);
+    if (k < n) {
+        mask[k] = 1.0L;
+    }
+    return ifunc_sum(mjd, mask, t, n);
+}
+
+double ifunc_sum(const std::vector<long_double>& mjd,
+                 const std::vector<long_double>& v,
+                 long double t,
+                 std::size_t n)
+{
+    if (n == 0) {
+        return 0.0;
+    }
+    const auto tmjd = static_cast<double>(t);
+    if (tmjd < static_cast<double>(mjd[0])) {
+        return static_cast<double>(v[0]); // before the first point
+    }
+    if (tmjd >= static_cast<double>(mjd[n - 1])) {
+        return static_cast<double>(v[n - 1]); // after the last point
+    }
+    for (std::size_t i = 0; i + 1 < n; ++i) {
+        if (tmjd >= static_cast<double>(mjd[i])
+            && tmjd < static_cast<double>(mjd[i + 1])) {
+            const double x1 = static_cast<double>(mjd[i]);
+            const double x2 = static_cast<double>(mjd[i + 1]);
+            const double x = (tmjd - x1) / (x2 - x1);
+            const double y1 = static_cast<double>(v[i]);
+            const double y2 = static_cast<double>(v[i + 1]);
+            return (y2 - y1) * x + y1;
+        }
+    }
+    return 0.0;
+}
+
+double sinfunc(const std::vector<long_double>& t, long double bat, std::size_t k)
+{
+    if (k >= t.size() || t.size() < 2) {
+        return 0.0;
+    }
+    const double dt = static_cast<double>(bat - t[k]);
+    const double tt = M_PI / static_cast<double>(t[1] - t[0]) * dt;
+    return tt == 0 ? 1.0 : std::sin(tt) / tt;
+}
+
+long_double ifunc_component_phase(const TimingModel& model,
+                                  const ToaInput& toa,
+                                  const ToaCache& cache)
+{
+    const IfuncState& table = ifunc_state(model);
+    if (table.t.size() < 2 || table.v.empty()) {
+        return 0.0L;
+    }
+    const ParameterValue* gate = model.find_parameter("IFUNC");
+    if (gate == nullptr || !gate->is_set) {
+        return 0.0L;
+    }
+    const long double f0 = model.numeric_or("F0", 0.0L);
+    const int mode = static_cast<int>(gate->value);
+    long double t1 = 0.0L;
+    const std::size_t n = std::min(table.t.size(), table.v.size());
+    if (mode == 1) { // sinc (formResiduals.C:1597-1613)
+        const long double speriod = table.t[1] - table.t[0];
+        for (std::size_t k = 0; k < n; ++k) {
+            const long double dt = cache.barycentric_arrival_time.days - table.t[k];
+            const long double tt = kPiL / speriod * dt;
+            t1 += table.v[k] * (tt == 0.0L ? 1.0L : std::sin(tt) / tt);
+        }
+    } else if (mode == 2) { // linear (formResiduals.C:1616-1619; argument sat)
+        t1 = ifunc_sum(table.t, table.v, toa.site_arrival_time.days, n);
+    } else if (mode == 0) { // step: last V[k] with T[k] <= sat
+        for (std::size_t k = 0; k + 1 < n; ++k) {
+            if (static_cast<double>(toa.site_arrival_time.days)
+                >= static_cast<double>(table.t[k])) {
+                t1 = table.v[k];
+                break;
+            }
+        }
+    }
+    return f0 * t1;
+}
+
+long_double IfuncComponent::phase(const TimingContext& ctx) const
+{
+    return ifunc_component_phase(ctx.model, ctx.input, ctx.cache);
+}
+
+double dmmodel_offset_value(const TimingModel& model, double sat_days)
+{
+    const DmoffsState& table = dmoffs_state(model);
+    if (table.dm_mjd.empty()) {
+        return 0.0;
+    }
+    return ifunc_sum(table.dm_mjd, table.dm, sat_days, table.dm.size());
+}
+
+void tel_offset_values(const TimingModel& model,
+                       double sat_days,
+                       double& dx,
+                       double& dy,
+                       double& dz)
+{
+    const TelOffsetsState& tables = tel_offsets_state(model);
+    dx = dy = dz = 0.0;
+    // get_obsCoord.C:243-270: per axis, the bracketing interval gives the
+    // linear interpolation m*sat+c; selector mode 2 takes the LEFT value.
+    auto axis_value = [&](const TelOffsetAxis& axis, const ParameterValue* selector) {
+        if (axis.t.size() < 2) {
+            return 0.0;
+        }
+        for (std::size_t k = 0; k + 1 < axis.t.size(); ++k) {
+            if (sat_days >= static_cast<double>(axis.t[k])
+                && sat_days < static_cast<double>(axis.t[k + 1])) {
+                const double m = static_cast<double>(axis.v[k] - axis.v[k + 1])
+                                 / static_cast<double>(axis.t[k] - axis.t[k + 1]);
+                const double c =
+                    static_cast<double>(axis.v[k]) - m * static_cast<double>(axis.t[k]);
+                const int mode =
+                    selector != nullptr ? static_cast<int>(selector->value) : 0;
+                if (mode == 2) {
+                    return static_cast<double>(axis.v[k]);
+                }
+                return m * sat_days + c;
+            }
+        }
+        return 0.0;
+    };
+    dx = axis_value(tables.dx, model.find_parameter("TEL_DX"));
+    dy = axis_value(tables.dy, model.find_parameter("TEL_DY"));
+    dz = axis_value(tables.dz, model.find_parameter("TEL_DZ"));
+}
+
+void register_ifunc_table_descriptors(ParameterRegistry& registry)
+{
+    ParameterDescriptor d;
+    d.name = "DMMODEL";
+    d.units = "\"\"";
+    d.description = "DM-offset table gate (value = episode count or 'DM' link)";
+    d.apply = [](TimingModel& model, const ParsedParLine& line) {
+        ParameterValue value;
+        value.name = "DMMODEL";
+        // The value may be a number or the literal DM link; numeric parse
+        // failure keeps the text (textOutput distinguishes the two forms).
+        try {
+            value.value = parse_number_strict(line.value_text, "DMMODEL");
+            value.text.clear();
+        } catch (const Error&) {
+            value.value = 0;
+            value.text = line.value_text;
+        }
+        value.is_set = true;
+        value.is_fitted = line.fit_flag == 1;
+        value.is_global_fit = line.fit_flag == 2;
+        model.set_parameter(std::move(value));
+        // readParfile.C:1161-1162: the DMMODEL line resets both tables.
+        dmoffs_state(model) = DmoffsState{};
+    };
+    registry.add(std::move(d));
+}
+
+bool apply_table_line(const std::string& upper_name,
+                      const std::string& raw_line,
+                      TimingModel& model)
+{
+    std::istringstream stream(raw_line);
+    std::string keyword;
+
+    // IFUNC<n> (glued; sscanf str+5): T V E.
+    if (upper_name.rfind("IFUNC", 0) == 0 && upper_name.size() > 5
+        && upper_name.compare(0, 7, "IFUNC_C") != 0) {
+        const int number = std::atoi(upper_name.c_str() + 5);
+        if (number < 1) {
+            return false;
+        }
+        IfuncState& table = ifunc_state(model);
+        double t = 0, v = 0, e = 0;
+        stream >> keyword >> t >> v >> e;
+        if (table.t.size() < static_cast<std::size_t>(number)) {
+            table.t.resize(static_cast<std::size_t>(number), 0.0L);
+            table.v.resize(static_cast<std::size_t>(number), 0.0L);
+            table.e.resize(static_cast<std::size_t>(number), 0.0L);
+        }
+        table.t[static_cast<std::size_t>(number) - 1] = t;
+        table.v[static_cast<std::size_t>(number) - 1] = v;
+        table.e[static_cast<std::size_t>(number) - 1] = e;
+        return true;
+    }
+
+    // DMOFF: fills both tables (CM = 0); _DM/_CM: one table each.
+    if (upper_name == "DMOFF" || upper_name == "_DM" || upper_name == "_CM") {
+        DmoffsState& tables = dmoffs_state(model);
+        double t = 0, v = 0, e = 0;
+        stream >> keyword >> t >> v >> e;
+        if (upper_name != "_CM") {
+            tables.dm_mjd.push_back(t);
+            tables.dm.push_back(v);
+            tables.e_dm.push_back(0.0L); // readParfile stores 0 (the file
+                                         // err lands in the CM slot)
+        }
+        if (upper_name != "_DM") {
+            tables.cm_mjd.push_back(t);
+            tables.cm.push_back(upper_name == "DMOFF" ? 0.0L : v);
+            tables.e_cm.push_back(upper_name == "DMOFF" ? 0.0L : e);
+        }
+        return true;
+    }
+
+    // TEL_DX<n> / TEL_DY<n> / TEL_DZ<n> (glued): T V E.
+    const std::pair<const char*, int> axes[] = { { "TEL_DX", 0 },
+                                                 { "TEL_DY", 1 },
+                                                 { "TEL_DZ", 2 } };
+    for (const auto& axis_pair : axes) {
+        const std::string prefix = axis_pair.first;
+        const int axis_index = axis_pair.second;
+        if (upper_name.rfind(prefix, 0) == 0 && upper_name.size() > prefix.size()
+            && upper_name.find_first_not_of("0123456789", prefix.size())
+                   == std::string::npos) {
+            const int number = std::atoi(upper_name.c_str() + prefix.size());
+            if (number < 1) {
+                return true;
+            }
+            TelOffsetsState& tables = tel_offsets_state(model);
+            TelOffsetAxis& axis = axis_index == 0   ? tables.dx
+                                  : axis_index == 1 ? tables.dy
+                                                    : tables.dz;
+            double t = 0, v = 0, e = 0;
+            stream >> keyword >> t >> v >> e;
+            if (axis.t.size() < static_cast<std::size_t>(number)) {
+                axis.t.resize(static_cast<std::size_t>(number), 0.0L);
+                axis.v.resize(static_cast<std::size_t>(number), 0.0L);
+                axis.e.resize(static_cast<std::size_t>(number), 0.0L);
+            }
+            axis.t[static_cast<std::size_t>(number) - 1] = t;
+            axis.v[static_cast<std::size_t>(number) - 1] = v;
+            axis.e[static_cast<std::size_t>(number) - 1] = e;
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace phametron

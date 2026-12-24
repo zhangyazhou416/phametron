@@ -18,6 +18,7 @@
 #include "phametron/core/time.hpp"
 #include "phametron/model/binary/binary_model.hpp"
 #include "phametron/model/component.hpp"
+#include "phametron/model/ifunc_table.hpp"
 #include "phametron/model/noise.hpp"
 #include "phametron/model/parameter.hpp"
 #include "phametron/model/phase_reference.hpp"
@@ -73,6 +74,8 @@ struct PulsarParConfig {
     bool weighted_fit = false;   ///< TEMPO2 fitMode: 0 = unweighted (default)
     bool global_fit = false;     ///< TEMPO2 -global: fit flag-2 parameters
                                  ///< jointly across the session's pulsars
+    bool constrain_auto = false; ///< CONSTRAIN AUTO (autoConstraints)
+    bool constrain_dmmodel_mean = false; ///< CONSTRAIN DMMODEL_MEAN
     bool all_glitch_fit = false; ///< TEMPO2 -allglitch (forceAlwaysFitForGlitches):
                                  ///< fit glitch params even outside the data span
     bool ecl_coord = false;      ///< ecliptic coordinate par (ELONG/ELAT family seen)
@@ -117,6 +120,14 @@ public:
     /// The WAVE (fitwaves) sinusoidal expansion state, see model/wave.hpp.
     WaveState& wave() { return wave_; }
     const WaveState& wave() const { return wave_; }
+
+    /// The IFUNC/DMMODEL/TEL-table states, see model/ifunc_table.hpp.
+    IfuncState& ifunc_table() { return ifunc_table_; }
+    const IfuncState& ifunc_table() const { return ifunc_table_; }
+    DmoffsState& dmoffs_table() { return dmoffs_table_; }
+    const DmoffsState& dmoffs_table() const { return dmoffs_table_; }
+    TelOffsetsState& tel_offsets() { return tel_offsets_; }
+    const TelOffsetsState& tel_offsets() const { return tel_offsets_; }
 
     /// Raw lines for parameters the registry does not know. They are warned
     /// about at parse time, kept verbatim, and echoed back on .par output —
@@ -212,6 +223,9 @@ private:
     std::vector<std::string> unknown_lines_;
     NoiseParameters noise_;
     WaveState wave_;
+    IfuncState ifunc_table_;
+    DmoffsState dmoffs_table_;
+    TelOffsetsState tel_offsets_;
     std::vector<JumpSpec> jumps_;
     std::vector<double> orbifunc_times_;
     std::vector<double> orbifunc_values_;

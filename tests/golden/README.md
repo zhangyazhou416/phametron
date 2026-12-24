@@ -362,6 +362,39 @@ M5n 结果（2026-12-24）：postfit 残差 12/12 **逐位一致**（max diff 0�
 F0 逐位一致、F1 3e-15；**WAVE1/WAVE2 幅度（sin+cos）逐位一致**
 （d = 0.00e+00）。CTEST 回归点：tests/unit/test_wave.cpp。
 
+## G6-ifunc / G6-dmmodel — IFUNC/DMMODEL 表格族（M5n，g6_ifunc/ + g6_dmmodel/）
+
+**IFUNC**（`SIFUNC <mode>` + `IFUNC<n> <mjd> <val> <err>` 胶连行）：相位插值表。
+mode 1 = sinc（speriod = T[1]−T[0]，BBAT 参）、2 = 线性（SAT 参、边钳位）、
+0 = 阶梯（最后 T[k]≤SAT 的值）。拟合列 ifuncN 条 = masked basis
+（SIFUNC 1 用 sinfunc(BAT)，否则 ifunc(SAT)）；更新 V[k] −= val。
+CONSTRAIN AUTO → constraint_ifunc_0 行。
+
+**DMMODEL**（`DMMODEL <v>` 门控 + `_DM/_CM/DMOFF <mjd> <v> <err>` 行）：
+色散分支替代 DMX（dmval = DM + ifunc(DM表, SAT)）；拟合列 = dmoffsDMnum 条
+DM 列（除子 DM_CONST·(freqSSB/1e6)²）+ dmoffsCMnum 条 CM 列；更新
+DM[k] += val、CM[k] = val；CONSTRAIN DMMODEL_MEAN → 均值约束行
+（dmoffsDM_weight，默认 1）。
+
+数据：`g6_ifunc/`（'@' 12 TOA + 5 点 sinc 表，注入 sinc 残差）、
+`g6_dmmodel/`（'@' 12 TOA + 6 点 _DM 表 + CONSTRAIN DMMODEL_MEAN，
+注入线性插值色散）。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_ifunc/* "$tmp"/ && cd "$tmp"
+# 参考已入库（重生成需 tempo2）：
+#   tempo2 -f ifunc.par ifunc.tim -outpar t2.par
+phametron/build/debug/apps/pham -f ifunc.par ifunc.tim -o out.par
+```
+
+M5n 结果（2026-12-24）：**IFUNC 表值 5/5 逐位一致**（F0 简并容差 6.6e-14，
+sinc 子空间与 F0 线性列近共线）；**DMMODEL F0 逐位一致**、表值刚体平移
+6.3e-12 pc/cm³（被 ZERO 列吸收——[表均值, ZERO] 简并族的求解器分裂，
+物理等价）。CTEST 回归点：tests/unit/test_table.cpp。
+
+**待后续**：CONSTRAIN IFUNC_COV（协方差文件路径）、IFUNC_1/2 多项式阶、
+TELX 拟合列、QUAD_IFUNC、NE_SW_IFUNC。
+
 后续组随里程碑加入，流程相同。
 
 ## G5 — fitting（M4 验收）

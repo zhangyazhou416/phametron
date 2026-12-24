@@ -18,6 +18,7 @@ TimingModel::TimingModel()
     phase_components_.push_back(std::make_unique<SpindownComponent>());
     phase_components_.push_back(std::make_unique<GlitchComponent>());
     phase_components_.push_back(std::make_unique<WaveComponent>());
+    phase_components_.push_back(std::make_unique<IfuncComponent>());
 }
 
 void TimingModel::set_parameter(ParameterValue value)
@@ -201,5 +202,17 @@ TimingModel::phase_at_bat(MJD bat,
 WaveState& wave_state(TimingModel& model) { return model.wave(); }
 
 const WaveState& wave_state(const TimingModel& model) { return model.wave(); }
+
+IfuncState& ifunc_state(TimingModel& model) { return model.ifunc_table(); }
+const IfuncState& ifunc_state(const TimingModel& model) { return model.ifunc_table(); }
+
+DmoffsState& dmoffs_state(TimingModel& model) { return model.dmoffs_table(); }
+const DmoffsState& dmoffs_state(const TimingModel& model) { return model.dmoffs_table(); }
+
+TelOffsetsState& tel_offsets_state(TimingModel& model) { return model.tel_offsets(); }
+const TelOffsetsState& tel_offsets_state(const TimingModel& model)
+{
+    return model.tel_offsets();
+}
 
 } // namespace phametron
