@@ -1,73 +1,95 @@
 // pham — the Phametron command line front end.
 //
-// Thin on purpose: options in, pipeline in, report out. TEMPO2-compatible
-// core options (-f par tim, --trace) plus Phametron extensions (--log-level).
-// The full compatibility matrix lives in docs/PARITY.md §9.
+// Deliberately thin and linear: one pass through main — options in, per
+// -f pair one straight-line pipeline run, report out. All real logic lives
+// in the library (io / model / fit / pipeline / plot); this file only maps
+// TEMPO2-compatible command line options onto library calls. The
+// compatibility matrix lives in docs/PARITY.md §9.
 
+#include "phametron/clock/clock_chain.hpp"
 #include "phametron/core/error.hpp"
 #include "phametron/core/log.hpp"
 #include "phametron/ephemeris/ephemeris.hpp"
 #include "phametron/fit/fitter.hpp"
 #include "phametron/io/parfile.hpp"
+#include "phametron/io/residual_file.hpp"
 #include "phametron/io/timfile.hpp"
+#include "phametron/io/timfile_writer.hpp"
+#include "phametron/model/update_epoch.hpp"
 #include "phametron/pipeline/pipeline.hpp"
 #include "phametron/plot/plot.hpp"
 
 #include <memory>
 
-#include <cmath>
-
 #include <CLI/CLI.hpp>
 
 #include "internal/log_macros.hpp"
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
-#include <iostream>
 #include <map>
 #include <string>
 #include <vector>
 
-namespace {
-
-constexpr const char* kVersion = "0.1.0";
-
-void print_version() {
-    std::printf("pham %s (Phametron M1: barycentric TOAs, spin-only residuals)\n", kVersion);
-}
-
-} // namespace
-
 int main(int argc, char** argv) {
+    // TEMPO2 spells long options with one dash (-clock, -fit, -residuals
+    // ...); CLI11 requires two. Rewrite "-word" -> "--word" in place before
+    // parsing. Left untouched: single-character shorts (-f, -n, -w, -o, -v),
+    // "--word" tokens, and "-<digit>" (negative option VALUES, e.g.
+    // `-set F0 -3.5`).
+    std::vector<std::string> rewritten;
+    rewritten.reserve(static_cast<std::size_t>(argc)); // stable .data() below
+    for (int i = 1; i < argc; ++i) {
+        const std::string token = argv[i];
+        if (token.size() > 2 && token[0] == '-' && token[1] != '-' &&
+            !std::isdigit(static_cast<unsigned char>(token[1]))) {
+            rewritten.push_back("--" + token.substr(1));
+            argv[i] = rewritten.back().data();
+        }
+    }
+
     // Library default is quiet; the CLI is user-facing, so start at Info.
     phametron::log::Config log_config;
     log_config.default_level = phametron::log::Level::Info;
     log_config.color         = false; // plain stderr: pipable, diffable
     phametron::log::init(log_config);
 
-    std::string par_path;
-    std::string tim_path;
-    std::string log_level_spec;
-    std::string resid_path;
-    std::string outpar_path;
-    std::string design_dump_path;
-    std::string plot_device;
-    std::string plot_kind_text = "time";
-    long long   trace_index = -1;
-    bool        nofit = false;
-    bool        weighted = false;
-    bool        want_version = false;
+    // --- options (flat locals; one row per CLI option) ------------------------
+    std::vector<std::string> par_tim_values;   // -f par tim (repeatable)
+    std::string log_level_spec;                // --log-level
+    std::string resid_path;                    // --resid (pham layout)
+    std::string outpar_path;                   // -o (TEMPO2 -outpar)
+    std::string design_dump_path;              // --dump-design
+    std::string plot_device;                   // --plot
+    std::string plot_kind_text = "time";       // --plot-kind
+    long long   trace_index = -1;              // --trace
+    bool        nofit = false;                 // -n
+    bool        weighted = false;              // -w
+    std::string clock_realization;             // -clock
+    std::vector<std::string> clock_dirs;       // -clkdir (repeatable)
+    std::string ephemeris_override;            // -ephemeris
+    std::vector<std::string> fit_params;       // -fit (repeatable)
+    std::vector<std::string> set_tokens;       // -set name value (repeatable)
+    bool        nojump = false;                // -nojump
+    bool        norescale = false;             // -norescale
+    std::string epoch_spec;                    // -epoch centre|left|right|MJD
+    bool        residuals_flag = false;        // -residuals -> residuals.dat
+    bool        write_tim = false;             // -writetim  -> out.tim
+    bool        newpar_default = false;        // -newpar    -> new.par
+    bool        qrfit = false;                 // -qrfit (accepted; QR is default)
+    bool        svdfit = false;                // -svdfit (warn: QR used)
+    std::string covariance_file;               // -dcf/-chol (error: M5+)
+    bool        allglitch = false;             // -allglitch (warn)
+    bool        debug_flag = false;            // -debug/-tcheck
+    bool        want_version = false;          // -v
 
     CLI::App app{"pham — pulsar timing engine (Phametron)"};
-    app.add_option("-f,--parfile", [&](std::vector<std::string> value) {
-           // TEMPO2 style: `-f par tim` pairs. M1 accepts exactly one pair.
-           if (value.size() != 2) {
-               return "expected two file names: -f <par> <tim>";
-           }
-           par_path = value[0];
-           tim_path = value[1];
-           return "";
-       }, "par and tim file pair (TEMPO2 syntax)")->expected(0, 2);
+    // TEMPO2 spells long options with ONE dash; main() rewrote them to the
+    // two-dash spelling CLI11 needs, so every option below accepts the
+    // TEMPO2 form verbatim. Help lines record the TEMPO2 name.
+    app.add_option("-f,--parfile", par_tim_values,
+                   "par and tim file pair, repeatable: -f <par> <tim>");
     app.add_option("--trace", trace_index,
                    "trace one TOA (0-based index) through every pipeline stage");
     app.add_option("--log-level", log_level_spec,
@@ -83,13 +105,47 @@ int main(int argc, char** argv) {
     app.add_flag("-n,--nofit", nofit, "disable fitting (TEMPO2 -nofit)");
     app.add_flag("-w,--weighted", weighted,
                  "weighted fit, psr_e = toaErr (TEMPO2 fitMode 1; default unweighted)");
+    app.add_option("--clock", clock_realization,
+                   "clock realization override (TEMPO2 -clock, beats par CLK)");
+    app.add_option("--clkdir", clock_dirs,
+                   "extra clock-file search directory (TEMPO2 -clkdir, repeatable)");
+    app.add_option("--ephemeris", ephemeris_override,
+                   "solar system ephemeris name (DE440) or explicit file path");
+    app.add_option("--fit", fit_params,
+                   "add a parameter to the fit set, value 0 if unset (TEMPO2 -fit, repeatable)");
+    app.add_option("--set", set_tokens,
+                   "set a parameter: -set <NAME> <value>; NITS sets fit iterations (repeatable)")
+        ->expected(2);
+    app.add_flag("--nojump", nojump, "remove all JUMPs (TEMPO2 -nojump)");
+    app.add_flag("--norescale", norescale,
+                 "do not rescale errors by sqrt(chisq/ndof) (TEMPO2 -norescale)");
+    app.add_option("--epoch", epoch_spec,
+                   "re-reference the model: centre|center|left|right|MJD (TEMPO2 -epoch)");
+    app.add_flag("--residuals", residuals_flag,
+                 "write residuals.dat in the TEMPO2 -residuals format");
+    app.add_flag("--writetim", write_tim, "write the TOAs back to out.tim (TEMPO2 -writetim)");
+    app.add_flag("--newpar", newpar_default, "write the post-fit par to new.par (TEMPO2 -newpar)");
+    app.add_flag("--qrfit", qrfit, "accepted; QR is already the solver (TEMPO2 -qrfit)");
+    app.add_flag("--svdfit", svdfit,
+                 "SVD solver requested — not implemented, QR is used with a warning");
+    app.add_option("--dcf,--chol", covariance_file,
+                   "covariance function file for cholesky fitting (M5+ — errors out)");
+    app.add_flag("--allglitch", allglitch,
+                 "fit all glitch parameters (accepted; glitch model not implemented yet)");
+    app.add_flag("--debug", debug_flag,
+                 "full debug logging + residuals.dat (TEMPO2 -debug)");
+    app.add_flag("--tcheck", debug_flag, "stage timing (accepted; not implemented yet)");
+    // Accepted and ignored — no fixed pulsar/observation arrays to size.
+    int ignored_alloc = 0;
+    app.add_option("--npsr", ignored_alloc, "accepted, ignored (no fixed array; TEMPO2 -npsr)");
+    app.add_option("--nobs", ignored_alloc, "accepted, ignored (no fixed array; TEMPO2 -nobs)");
     app.add_flag("-v,--version", want_version, "print version");
+
     if (argc < 2) {
         // No arguments: TEMPO2-style help (tempo2 with no args prints help).
         std::printf("%s\n", app.help().c_str());
         return 0;
     }
-
     try {
         app.parse(argc, argv);
     } catch (const CLI::ParseError& error) {
@@ -104,160 +160,319 @@ int main(int argc, char** argv) {
     }
 
     if (want_version) {
-        print_version();
+        std::printf("pham %s (Phametron: TEMPO2-parity pulsar timing engine)\n", "0.1.0");
         return 0;
     }
 
-    if (par_path.empty() || tim_path.empty()) {
+    // -debug implies full debug logging and the residuals output (TEMPO2:
+    // debugFlag=1, tcheck=1, writeResiduals=0xff).
+    if (debug_flag && log_level_spec.empty()) {
+        phametron::log::configure_levels("debug");
+    }
+    if (debug_flag) {
+        residuals_flag = true;
+    }
+    // Compatibility warnings for requested-but-absent machinery.
+    if (svdfit) {
+        PHAMETRON_LOG_WARN("cli", "-svdfit: SVD solver not implemented; the QR solver is used "
+                          "(singular systems may pick a different minimum-norm solution)");
+    }
+    if (allglitch) {
+        PHAMETRON_LOG_WARN("cli", "-allglitch: glitch parameters are not implemented yet; "
+                          "nothing to force-fit");
+    }
+    if (!covariance_file.empty()) {
+        PHAMETRON_THROW(NotImplemented,
+                        "-dcf/-chol covariance fitting arrives with the M5 noise "
+                        "milestone; file '{}' not applied", covariance_file);
+    }
+
+    // Pair the flat -f values (TEMPO2's getInputs.C pairing: par, then the
+    // following non-option token as its tim). A trailing lone file (par
+    // without tim) errors — model-only runs are polyco territory.
+    if (par_tim_values.size() % 2 != 0) {
+        std::fprintf(stderr,
+                     "pham: -f expects par+tim pairs; got an odd count (%zu)\n",
+                     par_tim_values.size());
+        return 1;
+    }
+    if (par_tim_values.empty()) {
         std::printf("%s\n", app.help().c_str());
         return 1;
     }
 
-    try {
-        phametron::TimingModel model = phametron::read_par_file(par_path);
-        const phametron::TimFile     tim   = phametron::read_tim_file(tim_path);
-
-        // Solar system ephemeris: EPHEM par keyword -> $TEMPO2 path; optional
-        // for '@'-only datasets (TEMPO2 opens it unconditionally, we warn).
-        std::unique_ptr<phametron::Ephemeris> ephemeris;
+    // --- the trunk: one straight-line run per -f pair --------------------------
+    int failures = 0;
+    for (std::size_t pair_index = 0; pair_index + 1 < par_tim_values.size();
+         pair_index += 2) {
+        const std::string& par_path = par_tim_values[pair_index];
+        const std::string& tim_path = par_tim_values[pair_index + 1];
         try {
-            const std::string ephem_name =
-                model.config().ephem.empty() ? std::string("DE405") : model.config().ephem;
-            ephemeris = phametron::Ephemeris::open(phametron::resolve_ephemeris_path(ephem_name));
-        } catch (const phametron::Error& error) {
-            PHAMETRON_LOG_WARN("cli", "ephemeris unavailable ({}); '@'-only datasets "
-                              "still work without it", error.what());
-        }
+            phametron::TimingModel model = phametron::read_par_file(par_path);
+            const phametron::TimFile tim = phametron::read_tim_file(tim_path);
+            long long nits = 1; // fit iterations (-set NITS; TEMPO2 default 1)
 
-        // Prefit residuals (the design matrix consumes these).
-        std::vector<phametron::ToaCache> caches =
-            phametron::compute_residuals(model, tim.toas, ephemeris.get(), trace_index);
-
-        // TEMPO2 semantics: fit whenever any parameter has fitFlag=1 (the DC
-        // offset is always part of the fit), unless -nofit. One linearised
-        // solve per iteration; nits defaults to 1.
-        model.config().weighted_fit = weighted;
-        const bool do_fit = !nofit && phametron::has_fitted_parameters(model);
-        phametron::DesignMatrix design;
-        phametron::FitSolution solution;
-        if (do_fit) {
-            design =
-                phametron::build_design_matrix(model, tim.toas, caches);
-            if (!design_dump_path.empty()) {
-                // TEMPO2 -writeres design.matrix format: i j design white
-                // (unweighted: the two columns are identical).
-                std::FILE* out = std::fopen(design_dump_path.c_str(), "w");
-                for (std::size_t i = 0; i < design.residuals.size(); ++i) {
-                    for (std::size_t j = 0; j < design.columns.size(); ++j) {
-                        std::fprintf(out, "%zu %zu %lg %lg\n", i, j,
-                                     design.columns[j].values[i],
-                                     design.columns[j].values[i] / design.errors[i]);
-                    }
-                    std::fprintf(out, "\n");
+            // --- preProcess (TEMPO2 preProcess.C order) ------------------------
+            // -set <param> <value>: overwrite value/prefit, mark set.
+            for (std::size_t i = 0; i + 1 < set_tokens.size(); i += 2) {
+                std::string name = set_tokens[i];
+                for (char& c : name) {
+                    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
                 }
-                std::fclose(out);
-                PHAMETRON_LOG_INFO("cli", "wrote design matrix to {}", design_dump_path);
-            }
-            solution =
-                phametron::solve_least_squares_qr(design, /*rescale_by_chisq=*/true);
-            phametron::apply_parameter_updates(model, design, solution);
-
-            // Post-fit residuals with the updated parameters (TEMPO2
-            // iteration==1 re-runs formBatsAll+formResiduals).
-            caches = phametron::compute_residuals(model, tim.toas, ephemeris.get(),
-                                                  trace_index);
-            PHAMETRON_LOG_INFO("cli",
-                               "fit: {} parameters, chisq = {:.6g}, rms postfit = {:.3f} us",
-                               solution.nparams, solution.chi_squared,
-                               [&]() {
-                                   double s2 = 0; std::size_t n = 0;
-                                   for (std::size_t i = 0; i < tim.toas.size(); ++i) {
-                                       if (tim.toas[i].is_deleted) continue;
-                                       const double r = caches[i].residual.value * 1e6;
-                                       s2 += r * r; ++n;
-                                   }
-                                   return n > 0 ? std::sqrt(s2 / n) : 0.0;
-                               }());
-        }
-
-        if (trace_index >= 0) {
-            const std::size_t index = static_cast<std::size_t>(trace_index);
-            std::printf("%s", phametron::format_trace(index, tim.toas[index], caches[index]).c_str());
-        }
-
-        // Prefit summary (fit arrives in M4; this mirrors tempo2's prefit line).
-        double  sum_residual  = 0;
-        double  sum_residual2 = 0;
-        std::size_t used = 0;
-        for (std::size_t i = 0; i < tim.toas.size(); ++i) {
-            if (tim.toas[i].is_deleted) {
-                continue;
-            }
-            const double residual_us =
-                static_cast<double>(caches[i].residual.value) * 1e6;
-            sum_residual  += residual_us;
-            sum_residual2 += residual_us * residual_us;
-            ++used;
-        }
-        if (used > 0) {
-            const double mean_us  = sum_residual / used;
-            const double variance = sum_residual2 / used - mean_us * mean_us;
-            const double rms_us   = std::sqrt(variance > 0 ? variance : 0);
-            PHAMETRON_LOG_INFO("cli",
-                               "prefit residuals: {} TOAs, mean = {:.3f} us, rms = {:.3f} us",
-                               used, mean_us, rms_us);
-        }
-
-        if (!resid_path.empty()) {
-            std::FILE* out = std::fopen(resid_path.c_str(), "w");
-            if (out == nullptr) {
-                PHAMETRON_THROW(IoError,
-                                "cannot open residual output '{}'", resid_path);
-            }
-            // Column order matches tempo2 residuals.dat: freq sat prefit err site.
-            for (std::size_t i = 0; i < tim.toas.size(); ++i) {
-                if (tim.toas[i].is_deleted) {
+                if (name == "NITS") {
+                    nits = std::stoll(set_tokens[i + 1]);
+                    PHAMETRON_LOG_INFO("cli", "-set NITS {} fit iterations", nits);
                     continue;
                 }
-                std::fprintf(out, "%.4lf %.17Lg %.17Lg %.4lf %s\n",
-                             tim.toas[i].observing_frequency_mhz,
-                             tim.toas[i].site_arrival_time.days,
-                             caches[i].residual.value,
-                             tim.toas[i].toa_uncertainty_us,
-                             tim.toas[i].observatory_id.c_str());
+                phametron::ParameterValue value;
+                value.name = name;
+                const std::string& raw_value = set_tokens[i + 1];
+                try {
+                    std::size_t consumed = 0;
+                    value.value = std::stold(raw_value, &consumed);
+                    if (consumed != raw_value.size()) {
+                        throw std::invalid_argument("trailing characters");
+                    }
+                } catch (const std::exception&) {
+                    PHAMETRON_THROW(ParFileError, "-set {}: '{}' is not a number",
+                                    name, raw_value);
+                }
+                value.is_set    = true;
+                value.is_fitted = false;
+                model.set_parameter(std::move(value));
+                PHAMETRON_LOG_INFO("cli", "-set {} = {}", name, raw_value);
             }
-            std::fclose(out);
-            PHAMETRON_LOG_INFO("cli", "wrote residuals to {}", resid_path);
-        }
-
-        if (!plot_device.empty()) {
-            phametron::plot_residuals(phametron::parse_plot_kind(plot_kind_text),
-                                      tim.toas, caches, plot_device,
-                                      model.config().pulsar_name);
-        }
-
-        if (!outpar_path.empty()) {
-            // TEMPO2 -outpar: post-fit par file with the updated values and
-            // errors (fit flags preserved). Column-name -> uncertainty map
-            // from the solve (same order as the design-matrix columns).
-            // The display uncertainties live on the parameters after
-            // apply_parameter_updates (per-update unit conversions, e.g.
-            // Fk: xerr/86400^(k+1)/scale*F0) — read them back from the model.
-            (void)design;
-            (void)solution;
-            std::map<std::string, double> uncertainties;
-            for (const auto& [name, parameter] : model.parameters()) {
-                if (parameter.is_fitted && parameter.uncertainty > 0) {
-                    uncertainties[name] = parameter.uncertainty;
+            // -fit <param>: fitFlag=1; when never set, create with value 0
+            // (TEMPO2 preProcess.C: paramSet[k]=1, val[k]=0).
+            for (const std::string& raw_name : fit_params) {
+                std::string name = raw_name;
+                for (char& c : name) {
+                    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                }
+                if (phametron::ParameterValue* parameter = model.find_parameter(name)) {
+                    parameter->is_fitted = true;
+                } else {
+                    phametron::ParameterValue created;
+                    created.name      = name;
+                    created.value     = 0;
+                    created.is_set    = true;
+                    created.is_fitted = true;
+                    model.set_parameter(std::move(created));
+                }
+                PHAMETRON_LOG_INFO("cli", "-fit {}", name);
+            }
+            // -nofit: every fit flag off (TEMPO2 clears all fitFlag).
+            if (nofit) {
+                for (const auto& [name, parameter] : model.parameters()) {
+                    (void)parameter;
+                    if (phametron::ParameterValue* slot = model.find_parameter(name)) {
+                        slot->is_fitted = false;
+                    }
                 }
             }
-            phametron::write_par_file(model, outpar_path, uncertainties);
+            // -nojump: drop the jumps entirely (TEMPO2 nJumps=0).
+            if (nojump) {
+                const std::size_t removed = model.jump_count();
+                model.clear_jumps();
+                PHAMETRON_LOG_INFO("cli", "-nojump: {} jump(s) removed", removed);
+            }
+            // -clock / -clkdir override the runtime data selection.
+            if (!clock_realization.empty()) {
+                model.config().clk = clock_realization;
+            }
+            for (const std::string& dir : clock_dirs) {
+                phametron::add_clock_search_path(dir);
+            }
+            // -epoch: re-reference the expansions (updateEpoch port).
+            if (!epoch_spec.empty()) {
+                const phametron::MJD new_epoch =
+                    phametron::resolve_epoch_specification(tim.toas, epoch_spec);
+                phametron::update_epoch(model, new_epoch);
+                PHAMETRON_LOG_INFO("cli", "-epoch {}: PEPOCH re-set to {:.8f}",
+                                   epoch_spec, static_cast<double>(new_epoch.days));
+            }
+
+            // --- solar system ephemeris -----------------------------------------
+            // EPHEM par keyword -> $TEMPO2 path; -ephemeris overrides (name or
+            // path). Optional for '@'-only datasets (TEMPO2 opens it
+            // unconditionally, we warn).
+            std::unique_ptr<phametron::Ephemeris> ephemeris;
+            try {
+                std::string ephem_name =
+                    model.config().ephem.empty() ? std::string("DE405")
+                                                 : model.config().ephem;
+                if (!ephemeris_override.empty()) {
+                    ephem_name = ephemeris_override;
+                    model.config().ephem = ephem_name;
+                }
+                std::string ephem_path = ephem_name;
+                if (ephem_name.find('/') == std::string::npos) {
+                    ephem_path = phametron::resolve_ephemeris_path(ephem_name);
+                }
+                ephemeris = phametron::Ephemeris::open(ephem_path);
+            } catch (const phametron::Error& error) {
+                PHAMETRON_LOG_WARN("cli", "ephemeris unavailable ({}); '@'-only datasets "
+                                  "still work without it", error.what());
+            }
+
+            // --- fit loop (TEMPO2 t2Fit: nits linearised iterations, each
+            // re-forms residuals + design matrix from the updated parameters) --
+            model.config().weighted_fit = weighted;
+            const bool do_fit = !nofit && phametron::has_fitted_parameters(model);
+            std::vector<phametron::ToaCache> caches =
+                phametron::compute_residuals(model, tim.toas, ephemeris.get(), trace_index);
+            if (do_fit) {
+                for (long long iteration = 0; iteration < nits; ++iteration) {
+                    caches = phametron::compute_residuals(model, tim.toas,
+                                                          ephemeris.get(), trace_index);
+                    phametron::DesignMatrix design =
+                        phametron::build_design_matrix(model, tim.toas, caches);
+                    if (!design_dump_path.empty() && iteration == nits - 1) {
+                        // TEMPO2 -writeres design.matrix format: i j design
+                        // white (unweighted: the two columns are identical).
+                        std::FILE* out = std::fopen(design_dump_path.c_str(), "w");
+                        if (out == nullptr) {
+                            PHAMETRON_THROW(IoError, "cannot open design dump '{}'",
+                                            design_dump_path);
+                        }
+                        for (std::size_t i = 0; i < design.residuals.size(); ++i) {
+                            for (std::size_t j = 0; j < design.columns.size(); ++j) {
+                                std::fprintf(out, "%zu %zu %lg %lg\n", i, j,
+                                             design.columns[j].values[i],
+                                             design.columns[j].values[i] /
+                                                 design.errors[i]);
+                            }
+                            std::fprintf(out, "\n");
+                        }
+                        std::fclose(out);
+                        PHAMETRON_LOG_INFO("cli", "wrote design matrix to {}",
+                                           design_dump_path);
+                    }
+                    const phametron::FitSolution solution =
+                        phametron::solve_least_squares_qr(design,
+                                                          !norescale);
+                    phametron::apply_parameter_updates(model, design, solution);
+                }
+
+                // Post-fit residuals with the updated parameters (TEMPO2
+                // re-runs formBatsAll+formResiduals after the fit loop).
+                caches = phametron::compute_residuals(model, tim.toas,
+                                                      ephemeris.get(), trace_index);
+                double rms_us = 0;
+                {
+                    double s2 = 0;
+                    std::size_t n = 0;
+                    for (std::size_t i = 0; i < tim.toas.size(); ++i) {
+                        if (tim.toas[i].is_deleted) {
+                            continue;
+                        }
+                        const double r = caches[i].residual.value * 1e6;
+                        s2 += r * r;
+                        ++n;
+                    }
+                    rms_us = n > 0 ? std::sqrt(s2 / n) : 0.0;
+                }
+                PHAMETRON_LOG_INFO("cli", "fit: {} iterations, rms postfit = {:.3f} us",
+                                   nits, rms_us);
+            }
+
+            if (trace_index >= 0) {
+                const std::size_t index = static_cast<std::size_t>(trace_index);
+                std::printf("%s", phametron::format_trace(index, tim.toas[index],
+                                                          caches[index]).c_str());
+            }
+
+            // --- summary (mirrors tempo2's prefit/postfit RMS line) ------------
+            {
+                double sum_residual = 0;
+                double sum_residual2 = 0;
+                std::size_t used = 0;
+                for (std::size_t i = 0; i < tim.toas.size(); ++i) {
+                    if (tim.toas[i].is_deleted) {
+                        continue;
+                    }
+                    const double residual_us =
+                        static_cast<double>(caches[i].residual.value) * 1e6;
+                    sum_residual  += residual_us;
+                    sum_residual2 += residual_us * residual_us;
+                    ++used;
+                }
+                if (used > 0) {
+                    const double mean_us  = sum_residual / used;
+                    const double variance = sum_residual2 / used - mean_us * mean_us;
+                    PHAMETRON_LOG_INFO("cli",
+                                       "{} residuals: {} TOAs, mean = {:.3f} us, rms = {:.3f} us",
+                                       do_fit ? "postfit" : "prefit", used, mean_us,
+                                       std::sqrt(variance > 0 ? variance : 0));
+                }
+            }
+
+            // --- outputs --------------------------------------------------------
+            if (!resid_path.empty()) {
+                // Phametron layout (freq sat residual err site); the
+                // TEMPO2-exact file is written by -residuals below.
+                std::FILE* out = std::fopen(resid_path.c_str(), "w");
+                if (out == nullptr) {
+                    PHAMETRON_THROW(IoError, "cannot open residual output '{}'",
+                                    resid_path);
+                }
+                for (std::size_t i = 0; i < tim.toas.size(); ++i) {
+                    if (tim.toas[i].is_deleted) {
+                        continue;
+                    }
+                    std::fprintf(out, "%.4lf %.17Lg %.17Lg %.4lf %s\n",
+                                 tim.toas[i].observing_frequency_mhz,
+                                 tim.toas[i].site_arrival_time.days,
+                                 caches[i].residual.value,
+                                 tim.toas[i].toa_uncertainty_us,
+                                 tim.toas[i].observatory_id.c_str());
+                }
+                std::fclose(out);
+                PHAMETRON_LOG_INFO("cli", "wrote residuals to {}", resid_path);
+            }
+            if (residuals_flag) {
+                // -residuals: residuals.dat, "%.10g %.10g %.10g".
+                phametron::write_residuals_file(tim.toas, caches,
+                                                model.numeric_or("PEPOCH", 0.0L),
+                                                "residuals.dat");
+                PHAMETRON_LOG_INFO("cli", "wrote residuals.dat (-residuals format)");
+            }
+            if (!plot_device.empty()) {
+                phametron::plot_residuals(phametron::parse_plot_kind(plot_kind_text),
+                                          tim.toas, caches, plot_device,
+                                          model.config().pulsar_name);
+            }
+            if (!outpar_path.empty() || newpar_default) {
+                // TEMPO2 -outpar/-newpar: post-fit par with updated values and
+                // display uncertainties (read back from the model after the
+                // updates: per-parameter unit conversions already applied).
+                std::map<std::string, double> uncertainties;
+                for (const auto& [name, parameter] : model.parameters()) {
+                    if (parameter.is_fitted && parameter.uncertainty > 0) {
+                        uncertainties[name] = parameter.uncertainty;
+                    }
+                }
+                if (!outpar_path.empty()) {
+                    phametron::write_par_file(model, outpar_path, uncertainties);
+                    PHAMETRON_LOG_INFO("cli", "wrote post-fit par to {}", outpar_path);
+                }
+                if (newpar_default) {
+                    phametron::write_par_file(model, "new.par", uncertainties);
+                    PHAMETRON_LOG_INFO("cli", "wrote new.par (-newpar)");
+                }
+            }
+            if (write_tim) {
+                // -writetim: out.tim (FORMAT 1; MODE 1 when weighted).
+                phametron::write_tim_file(tim.toas, "out.tim",
+                                          model.config().weighted_fit);
+                PHAMETRON_LOG_INFO("cli", "wrote out.tim (-writetim)");
+            }
+        } catch (const phametron::Error& error) {
+            // PHAMETRON_THROW already logged the message once at error level.
+            ++failures;
         }
-    } catch (const phametron::Error& error) {
-        // PHAMETRON_THROW already logged the message once at error level.
-        return 1;
     }
 
     phametron::log::flush();
-    return 0;
+    return failures > 0 ? 1 : 0;
 }

@@ -3,8 +3,8 @@
 Vendored third-party dependencies of Phametron. Everything here is pinned
 verbatim or built from a pinned checkout; none of it is modified at runtime.
 The rule of thumb: **gold-parity-critical code is vendored verbatim from
-TEMPO2; standards code is vendored from an upstream repo; everything else is
-an external reference.**
+TEMPO2; everything else is vendored verbatim from an upstream repo. The
+build is fully offline — no fetch, no system install.**
 
 | Library | Layout | Source | Purpose |
 |---------|--------|--------|---------|
@@ -12,7 +12,7 @@ an external reference.**
 | [jpleph](#jpleph) | vendored (verbatim from TEMPO2) | TEMPO2 `third_party/jpleph` | JPL DE binary ephemeris reader |
 | [SOFA](#sofa) | vendored | github.com/handong1979/orbitdynamics | IAU SOFA (C): celestial-to-terrestrial chain |
 | [spdlog](#spdlog) | vendored (compiled) | github.com/gabime/spdlog | Structured logging (phasotron-style) |
-| [PGPLOT](#pgplot) | **external reference** | github.com/astronomy-software-hub/pgplot | Residual plotting (C11 rewrite) |
+| [PGPLOT](#pgplot) | vendored (compiled, offline) | github.com/astronomy-software-hub/pgplot | Residual plotting (C11 rewrite) |
 
 ---
 
@@ -58,31 +58,36 @@ sources, matching the phasotron logging conventions: per-module sinks,
 - Upstream: <https://github.com/gabime/spdlog>
 - License: MIT
 
-## PGPLOT (external reference — not vendored here)
+## PGPLOT
 
-The graphics backend is the **C11 rewrite of PGPLOT 5.2.2** from the
+The graphics backend is the **C11 rewrite of PGPLOT 5.2.2**, vendored
+verbatim from the
 [astronomy-software-hub/pgplot](https://github.com/astronomy-software-hub/pgplot)
-repository. Its checkout lives inside the sister project's tree at
-`../phasar/third_party/pgplot` (the same dependency phasar builds against),
-so Phametron **references it in place** — no copy — and both projects build
-from one checkout:
+repository (v1.1.1) at `pgplot/` — an **offline** build: no network
+fetch, no system install. The checkout is a CMake project in its own
+right; Phametron consumes it with `add_subdirectory` and links the
+static target it defines:
 
 ```
-phametron/CMakeLists.txt  ->  include(cmake/VendoredPGPLOT.cmake)
-cmake/VendoredPGPLOT.cmake
-    PHAMETRON_PGPLOT_DIR (default ../phasar/third_party/pgplot)
-    -> packs the Hershey font via pgpack
-    -> generates pgplot_config.h (driver probes: PS always; PNG/X11/SDL if found)
-    -> builds OBJECT library phametron_pgplot_objs
-src/plot/plot.cpp  ->  links the objects into phametron_plot
+phametron/CMakeLists.txt  ->  add_subdirectory(third_party/pgplot pgplot_build EXCLUDE_FROM_ALL)
+    (static build: PGPLOT_BUILD_SHARED=OFF, no pgplot tests/examples)
+    -> pgplot's own CMake: packs the Hershey font via pgpack,
+       generates pgplot_config.h (driver probes: PS always; PNG/X11/SDL if found),
+       defines the pgplot_static target
+src/plot/CMakeLists.txt  ->  phametron_plot links pgplot_static
 ```
 
-If the checkout is missing, configure warns and `--plot` degrades to an
-error message — the rest of Phametron builds unaffected.
+The build needs only libc (PostScript driver); PNG/X11/SDL drivers are
+probed and degrade gracefully, so `--plot` always has at least one
+device.
+
+To update the vendored copy, rsync from an upstream checkout excluding
+`.git .github .claude .clice build .gitignore` (the `.clice` clangd
+index alone is ~61 MB).
 
 - Upstream: <https://github.com/astronomy-software-hub/pgplot>
-- Local checkout: `../phasar/third_party/pgplot` (VERSION, `include/pgplot`,
-  `src/`, `data/rgb.txt`)
+- Vendored: `pgplot/` (VERSION 1.1.1, `include/pgplot`, `src/`,
+  `data/rgb.txt`, full upstream docs/examples/tests)
 - License: the rewrite's own terms (see that tree's README); API-compatible
   with classic PGPLOT 5.2.2
 

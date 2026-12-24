@@ -157,3 +157,21 @@ python3 -I phametron/tests/golden/compare_design.py t2_design.matrix pham_design
 （列序：tempo2 按参数 enum 序——OM 在 ECC 前；Phametron 按参数 map 字典序。）
 
 后续组（G6 noise、G7 global…）随里程碑加入，流程相同。
+
+## G8 — 输出文件逐值对拍（M5c 起落地）
+
+**residuals.dat（`-residuals`）**：pham `--residuals` 写出与 tempo2 逐列一致的
+三列文件（`%.10g %.10g %.10g` = bat−PEPOCH、residual、err×1e−6，含删除行）。
+2026-12-24 验证（g5_fit 数据）：列 0（bat−PEPOCH）与列 2（误差）**逐字节相同**；
+列 1（residual）为常量 0.62 μs + 底座 7 ns —— 常量即 DEVIATIONS #7 的 DC 约定差
+（tempo2 把 offset 只进报告不改残差输出，#7/#12 已穷尽排查），对拍按
+compare_residuals.py 的锚定模式进行。`-nofit` 与拟合两种路径分别验证。
+
+**out.tim（`-writetim`）**：FORMAT 1 + MODE 1（加权时）、删除行 `C` 前缀、
+writeTim 五列布局。回读验证：pham 写 → tempo2 读 → 残差与原链一致
+（24/24，底座级）。
+
+**新 CLI 对拍（M5c，详 DEVIATIONS #19）**：`-nojump` F0 1.9e-15、
+`-set NITS 2` F0 1.8e-15、`-epoch centre` PEPOCH/F0 一致（1.8e-13）、
+`-fit` 未设参数以 0 创建并拟合（弱约束 ~1e-6 = #11 底座投影）、
+多对 `-f` 逐对处理、`-npsr/-nobs` 接受忽略。

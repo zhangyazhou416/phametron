@@ -1,0 +1,43 @@
+% demo.tex -- embed the output of the PGPLOT /LATEX driver in a document.
+%
+% Generate the picture first (from this directory):
+%   ../../build/examples/example_contour pgplot.tex/latex
+% then typeset this document:
+%   pdflatex demo.tex
+%
+% The driver writes a self-contained LaTeX picture environment:
+% \unitlength is 0.25pt and the picture is 1728x1728 units, i.e. 432pt
+% (6in) square.  With 1in margins it fits the text width of both A4 and
+% letter paper, so no scaling is needed; wrap the \input in
+% \resizebox{..}{..} if you use a narrower layout (requires graphicx).
+\documentclass[10pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+% Needed for vector PGIMAG/PGGRAY cells (\color) and rotated native
+% text (\rotatebox).
+\usepackage{xcolor}
+\usepackage{graphicx}
+
+\begin{document}
+
+\section*{PGPLOT \texttt{/latex} driver output}
+
+Each PGPLOT stroke is written as a standard \LaTeX{} \texttt{picture}
+primitive: \verb|\line| for horizontal and vertical segments,
+\verb|\multiput| with \verb|\circle*| for sloped segments, and
+\verb|\put| with \verb|\circle*| for single dots.  The picture below was
+produced by \texttt{example\_contour} with
+
+\begin{verbatim}
+../../build/examples/example_contour pgplot.tex/latex
+\end{verbatim}
+
+\begin{figure}[htbp]
+  \centering
+  \input{pgplot.tex}
+  \caption{Contours of two 2-D Gaussians drawn by the PGPLOT
+           \texttt{/latex} device.}
+\end{figure}
+
+\end{document}

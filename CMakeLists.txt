@@ -46,9 +46,16 @@ include(Dependencies)
 find_package(Threads REQUIRED)
 
 add_subdirectory(third_party)
-# PGPLOT (C11 rewrite vendored in the sister project's third_party) — see
-# cmake/VendoredPGPLOT.cmake for the source-location logic.
-include(cmake/VendoredPGPLOT.cmake)
+# PGPLOT (C11 rewrite vendored in-tree at third_party/pgplot) — consumed
+# through the checkout's own CMake project: add_subdirectory brings in the
+# pgpack font step, driver probes and the pgplot_static target that
+# phametron_plot links. Fully offline; nothing is installed from it.
+set(_PHAMETRON_BUILD_TESTING "${BUILD_TESTING}")
+set(BUILD_TESTING OFF)            # keep pgplot's own tests out of ctest
+set(PGPLOT_BUILD_EXAMPLES OFF)    # ...and its example programs
+set(PGPLOT_BUILD_SHARED OFF)      # embed statically: pham has no runtime .so
+add_subdirectory(third_party/pgplot pgplot_build EXCLUDE_FROM_ALL)
+set(BUILD_TESTING "${_PHAMETRON_BUILD_TESTING}")
 
 # ---------------------------------------------------------------------------
 # Targets — library layers in strict DAG order:

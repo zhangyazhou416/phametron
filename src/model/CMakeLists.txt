@@ -23,6 +23,7 @@ set(PHAMETRON_MODEL_SOURCES
     spindown.cpp
     solar_system.cpp
     timing_model.cpp
+    update_epoch.cpp
 )
 add_library(phametron_model ${PHAMETRON_MODEL_SOURCES})
 add_library(phametron::model ALIAS phametron_model)

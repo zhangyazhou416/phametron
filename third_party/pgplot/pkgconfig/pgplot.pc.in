@@ -1,0 +1,11 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+exec_prefix=${prefix}
+libdir=${exec_prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@/pgplot
+
+Name: pgplot
+Description: PGPLOT graphics subroutine library (C11 rewrite)
+Version: @PROJECT_VERSION@
+Requires: @PKG_CONFIG_REQUIRES@
+Libs: -L${libdir} -lpgplot @PKG_CONFIG_LIBS@
+Cflags: -I${includedir}

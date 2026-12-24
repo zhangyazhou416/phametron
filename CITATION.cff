@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use phametron in your research, please cite it using this metadata."
+title: phametron
+type: software
+authors:
+  - alias: zhangyazhou416
+    # TODO: add your preferred given-names / family-names for formal citation.
+version: 0.1.0
+date-released: "2026-12-24"
+license: MIT
+url: "https://github.com/zhangyazhou416/phametron"
+repository-code: "https://github.com/zhangyazhou416/phametron"
+abstract: >-
+  A modern C++17 pulsar timing engine: residual computation and timing-model
+  fitting, regression-tested against TEMPO2 as the scientific golden
+  reference, with PINT-style component architecture, per-TOA full-chain
+  tracing, and a fully offline build (all third-party libraries vendored
+  in-tree).
+keywords:
+  - pulsar
+  - pulsar-timing
+  - tempo2
+  - timing-model
+  - astrometry
+  - radio-astronomy

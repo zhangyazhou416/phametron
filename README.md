@@ -1,56 +1,141 @@
-# PHAMETRON 
+<div align="center">
 
-A modern C++17 pulsar timing engine — TOA prediction, residual computation, and
-timing-model fitting.
+# PHAMETRON
+
+**phase + metron** (Greek, "measure") — *measuring the pulse phase*.
+
+A modern C++17 pulsar timing engine: residual computation and timing-model
+fitting, every number regression-tested against TEMPO2 as the golden
+reference.
 
 [中文](README.zh.md)
 
-- **Scientific baseline follows TEMPO2**: every physical result (residuals, fitted
-  parameters) is regression-tested against TEMPO2 as the golden reference.
-- **Code structure follows PINT**: component-based timing models, self-describing
-  parameter registries, and per-TOA full-chain tracing (`--trace`) — the code is
-  the documentation.
-- **Engineering conventions shared with [Phasotron](../phasotron)**: spdlog module
-  logging, a unified error type, and CMake presets.
+</div>
 
-## Status
+---
 
-| Milestone | Content | Acceptance |
-|-----------|---------|------------|
-| M1 ✅ | core (logging/errors/strongly-typed time) + par/tim readers + spin-only residuals + `--trace` | G1 ('@' TOAs): 8/8 bit-exact vs TEMPO2 |
-| M2 ✅ | clock-chain graph search + DE440 ephemeris + IF99 time ephemeris TT-TDB + Roemer/Shapiro iteration + solar wind + planet Shapiro | G2 ('coe' site): 8/8 within 6.4 ns |
-| M3 ✅ | Binary registry + 13 models (all TEMPO2 models except multi-companion T2) | G4: 12/13 ≤ 7.3 ns (DDK cross-term ≤ 18.8 ns, BTX base-amplified ≤ 86 μs) |
-| M4a ✅ | Linearised fitter (Householder QR, TEMPO2 fit conventions) + analytic design matrix | G5: F0 to 1.9e-15 rel |
-| M5 | Full CLI compatibility, PGPLOT plots, documentation freeze | G7/G8 all green |
+## Why Phametron
+
+| | |
+|---|---|
+| 🔬 **Science follows TEMPO2** | Same input → same output, verified by golden regression: residuals bit-exact on barycentric TOAs, fit solutions to machine precision (F0 at 1.9e-15 relative), output files column-identical. |
+| 🧩 **Structure follows PINT** | Component-based timing models, self-describing parameter registries, per-TOA full-chain tracing (`--trace`) — the code is the documentation. |
 
 ## Build
 
-Requires: CMake ≥ 3.18, a C++17 compiler, and the `$TEMPO2` runtime data tree
-(clock files, ephemerides — Phametron shares TEMPO2's T2runtime data).
+Requires CMake ≥ 3.18, a C++17 compiler, and `$TEMPO2` pointing at the TEMPO2
+runtime tree (clock files, ephemerides — Phametron reads the same data files
+as TEMPO2).
 
 ```bash
 cmake --preset debug && cmake --build --preset debug -j
-ctest --preset debug          # 7/7 unit tests
+ctest --preset debug          # 9/9 unit tests
 ```
 
-Presets: `debug` / `release` / `asan` (ASan+UBSan). Vendored third-party code:
-spdlog, CLI11, jpleph (verbatim from TEMPO2), SOFA (from
-`github.com/handong1979/orbitdynamics`).
+Presets: `debug` / `release` / `asan` (ASan+UBSan). Vendored third-party code
+(offline — no fetch, no system install): spdlog · CLI11 · jpleph (verbatim
+from TEMPO2) · SOFA · PGPLOT (C11 rewrite from
+[astronomy-software-hub/pgplot](https://github.com/astronomy-software-hub/pgplot)).
+
+## Install
+
+```bash
+# Release build + user install (no root needed):
+cmake --preset release
+cmake --build --preset release -j
+cmake --install build/release --prefix ~/.local    # drop --prefix for /usr/local
+
+# System-wide:
+cmake --preset release && cmake --build --preset release -j
+sudo cmake --install build/release
+
+# Components (optional):
+cmake --install build/release --prefix ~/.local --component runtime   # just bin/pham
+cmake --install build/release --prefix ~/.local --component dev       # just the headers
+```
+
+What lands where (GNUInstallDirs layout):
+
+| Component | Files |
+|-----------|-------|
+| `runtime` | `<prefix>/bin/pham` — the CLI |
+| `dev` | `<prefix>/include/phametron/` — library headers |
+
+Then point it at the runtime data tree and smoke-test:
+
+```bash
+export TEMPO2=/path/to/tempo2/T2runtime      # clock files, ephemerides (e.g. in ~/.zshrc)
+pham -v && pham -f pulsar.par observations.tim -n
+```
 
 ## Usage
 
 ```bash
-# TEMPO2-compatible syntax:
-pham -f pulsar.par observations.tim --resid residuals.dat
+# TEMPO2-compatible core:
+pham -f pulsar.par observations.tim              # load, fit, report
+pham -f pulsar.par observations.tim -n           # -nofit: prefit residuals only
+pham -f pulsar.par observations.tim -o new.par   # -outpar: post-fit par + errors
 
-# Trace a single TOA through every pipeline stage (the main teaching/debug tool):
-pham -f pulsar.par observations.tim --trace 4
-
-# Fine-grained log levels:
+# Diagnostics:
+pham -f pulsar.par observations.tim --trace 4                        # one TOA, every stage
 pham -f pulsar.par observations.tim --log-level "clock:debug,fit:info"
+pham -f pulsar.par observations.tim -n --plot /tmp/r.ps/cps --plot-kind time
+
+# TEMPO2-compatible option wave (docs/PARITY.md §9):
+pham -f p.par t.tim -fit F1 -fit DM                 # add parameters to the fit set
+pham -f p.par t.tim -set F0 205.93 -set NITS 2      # set values / fit iterations
+pham -f p.par t.tim -epoch centre -nojump -norescale
+pham -f p.par t.tim -residuals -writetim -newpar    # residuals.dat / out.tim / new.par
+pham -f p.par t.tim -clock tt_bipm2019 -clkdir /extra/clocks -ephemeris DE440
+pham -f a.par a.tim -f b.par b.tim                  # multiple pulsars in one call
 ```
 
-Example trace (TOA #4, 'coe' geocentric site):
+Post-fit residuals of the G5 golden dataset, rendered by the `--plot` line above:
+
+<p align="center">
+  <img src="docs/assets/resid_time.png" alt="Phametron residual plot (post-fit residuals vs SAT)" width="640">
+</p>
+
+## Input files at a glance
+
+Phametron reads the standard TEMPO2 formats — your existing `.par`/`.tim`
+work unchanged.
+
+`pulsar.par` — timing model, one parameter per line, trailing `1` = fit flag:
+
+```text
+PSRJ J0000+0000
+RAJ  00:00:00.0000        0
+DECJ +00:00:00.0000       0
+F0   205.93089372975930   1     # spin frequency (Hz) — fitted
+F1   -4.8737e-16          1     # spin derivative — fitted
+PEPOCH 55264.000000
+TZRMJD 55264.50000000000
+TZRSITE @
+TZRFREQ 1400.000000
+REFPHS TZR
+EPHEM DE440
+CLK TT(BIPM2019)
+```
+
+`observations.tim` — TOAs, FORMAT 1: archive, freq (MHz), SAT (MJD), error (μs), site:
+
+```text
+FORMAT 1
+fake0.rf 1400.000 55264.371234567891 13.48 @
+fake1.rf 1400.000 55266.427386503121 12.11 @
+fake2.rf 1400.000 55269.502174383201 14.02 @
+fake3.rf 1400.000 55272.556901284732 11.90 @
+```
+
+`@` is the solar-system barycentre (no clock/ephemeris chain); real
+observatory codes (`coe`, `pks`, …) run the full correction chain. Binary
+models attach with `BINARY BT` / `ELL1` / `DD` / … (13 models supported).
+
+## `--trace` — one TOA, every pipeline stage
+
+The main teaching and debugging tool: a single TOA walked through every
+correction, each stage labelled with the quantity it contributes.
 
 ```
 TOA #4  site=coe  sat=55276.6105273902  freq=1400.000000 MHz  err=13.750000 us
@@ -63,15 +148,67 @@ TOA #4  site=coe  sat=55276.6105273902  freq=1400.000000 MHz  err=13.750000 us
   => residual = -0.00242850081708431 s
 ```
 
-## Design documents
+## Testing & regression
 
-- [docs/DESIGN.md](docs/DESIGN.md) — architecture: component model, parameter
-  registry, pipeline, learning path
-- [docs/PARITY.md](docs/PARITY.md) — TEMPO2 functional parity matrix and CLI
-  compatibility
-- [docs/DEVIATIONS.md](docs/DEVIATIONS.md) — written record of every deliberate
-  deviation from TEMPO2
-- [tests/golden/README.md](tests/golden/README.md) — golden regression how-to
+```bash
+ctest --preset debug              # 9/9 unit tests (log/time/params/readers/pipeline/fit)
+```
+
+Numerical acceptance is the golden regression suite (`tests/golden/`): each
+group G1–G8 pins one functional domain to TEMPO2 output — spin-only
+residuals, the full astrometric chain, binary models, fitting, jumps/DMX,
+output files — with per-group reproduction commands and tolerances in
+[tests/golden/README.md](tests/golden/README.md). Any mismatch must either
+be fixed or be written down in [docs/DEVIATIONS.md](docs/DEVIATIONS.md);
+nothing silently drifts.
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---------|-------------|
+| `TEMPO2 environment path is not set` | Phametron reads TEMPO2's runtime data (clock files, ephemerides). `export TEMPO2=/path/to/T2runtime`. |
+| `ClockFileError` naming a missing interval | The clock files don't cover some TOA's epoch — the error lists the gap and the affected TOA count, unlike TEMPO2's warn-and-continue. |
+| `-svdfit: SVD solver not implemented` | Expected: phametron's QR solver is used instead; singular systems may pick a different (still valid) minimum-norm solution. `-dcf`/-cholesky fitting errors out until the M5 noise milestone. |
+| Plot fails on a headless machine | Use a file device, e.g. `--plot /tmp/r.ps/cps` or `--plot /tmp/r.png/png` (PostScript needs nothing beyond libc). |
+
+## Documentation
+
+| Document | Content |
+|----------|---------|
+| [docs/DESIGN.md](docs/DESIGN.md) | Architecture: component model, parameter registry, pipeline, learning path |
+| [docs/PARITY.md](docs/PARITY.md) | TEMPO2 functional parity matrix and CLI compatibility (§9 with per-option status) |
+| [docs/DEVIATIONS.md](docs/DEVIATIONS.md) | Written record of every deliberate deviation from TEMPO2 |
+| [tests/golden/README.md](tests/golden/README.md) | Golden regression how-to (G1–G8 datasets, reproduction commands) |
+| [third_party/README.md](third_party/README.md) | Vendored dependencies: provenance, layout, update procedure |
+
+## License
+
+Phametron's own code is [MIT](LICENSE). Vendored third-party code keeps its
+own license:
+
+| Component | License |
+|-----------|---------|
+| PGPLOT C11 rewrite (`third_party/pgplot`) | follows the original PGPLOT license — free for **non-commercial** use |
+| SOFA (`third_party/sofa`) | IAU SOFA Software License (embedded in each source file; free use with attribution) |
+| jpleph | public domain (Project Pluto release) |
+| spdlog | MIT |
+| CLI11 | BSD-3-Clause |
+
+A built `pham` binary statically links the vendored PGPLOT and therefore
+carries the non-commercial term for that component; the phametron source
+itself is MIT.
+
+## Acknowledgements & citation
+
+If Phametron is useful to your work, please cite it via
+[CITATION.cff](CITATION.cff), and acknowledge the foundations it builds on:
+
+- **TEMPO2** — Hobbs, Edwards & Manchester 2006, MNRAS 369, 955; Edwards,
+  Hobbs & Manchester 2006, MNRAS 372, 1549. Scientific baseline and runtime
+  data (clock files, ephemerides, observatory tables).
+- **PINT** — Luo et al. 2021, ApJ 911, 45. The component/registry code
+  structure.
+- **IAU SOFA** — celestial-to-terrestrial transformations.
 
 ## Naming
 

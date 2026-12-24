@@ -141,22 +141,35 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 
 **核心兼容集**（脚本无感）：
 
-| TEMPO2 用法 | pham 行为 |
-|-------------|-----------|
-| `tempo2 -f xx.par xx.tim` | `pham -f xx.par xx.tim`（可多对） |
-| `-fit param` / `-nofit` / `-set p v` | 同义直通 |
-| `-outpar f` / `-newpar` | 同义 |
-| `-resid` / `-writeres` / `-writetim` | 同义（输出格式逐值对拍） |
-| `-gr plugin` / `-output plugin` | 计算类插件移植后可用；GUI 插件见 §11 |
-| `-global g.par` | 支持（全局拟合） |
-| `-clock c` / `-clkdir d` / `-ephemeris e` | 同义（+ `PHAMETRON_DATA` 路径） |
-| `-tempo1` | 仿真模式开关（TDB 单位制 + TEMPO T2C），与 TEMPO2 语义一致 |
-| `-qrfit` / `-svdfit` / `-dcf f` / `-noaccel` | 同义直通 |
-| `-epoch centre` / `-nojump` / `-allglitch` / `-norescale` | 同义直通 |
-| `-filter/-pass/-select/-del/-modify` | 同义（TOA 选择器进 `Session`，链式组合） |
-| `-npsr/-nobs` | 接受并忽略（无定长数组，无需预分配——写入文档说明） |
-| `-debug` / `-tcheck` | 映射到 `--log-level debug` / 阶段计时表 |
-| `-displayVersion` / `-v` / `-h` | `-v`/`-h` 同义；CVS 版本机制废除（git 记录替代） |
+| TEMPO2 用法 | pham 行为 | 状态 |
+|-------------|-----------|------|
+| `tempo2 -f xx.par xx.tim` | `pham -f xx.par xx.tim`（可多对，逐对独立处理） | ✅ |
+| `-fit param`（可重复） | 同义：未设置的参数以值 0 创建并纳入拟合（preProcess.C 语义） | ✅ |
+| `-set p v`（可重复） | 同义：覆盖 value/prefit、标记 set；`-set NITS n` 控制迭代数 | ✅ |
+| `-nofit` | 同义：所有 fitFlag 清零。tempo2 -nofit 仍内拟合 DC 均值，但该 offset 只进报告、不改残差输出——pham 跳过拟合，输出等价 | ✅ |
+| `-outpar f` | 同义（M4 已对拍误差列） | ✅ |
+| `-newpar` | 同义：写 new.par | ✅ |
+| `-residuals` | 同义：写 residuals.dat（`%.10g %.10g %.10g` = bat−PEPOCH、residual、err×1e−6，含删除行——与 textOutput.C 逐列一致） | ✅ |
+| `-writetim` | 同义：写 out.tim（FORMAT 1 + MODE 1，删除行 `C` 前缀，writeTim 布局） | ✅ |
+| `-gr plugin` / `-output plugin` | 计算类插件移植后可用；GUI 插件见 §11 | 延后 |
+| `-global g.par` | 支持（全局拟合） | G7 |
+| `-clock c` | 同义：覆盖 par CLK 目标实现 | ✅ |
+| `-clkdir d` | 同义：额外钟表搜索目录（先于 $TEMPO2/clock，badness 0） | ✅ |
+| `-ephemeris e` | 同义（名称或显式路径；注：此版本 tempo2 无该选项，pham 作为等义扩展） | ✅ |
+| `-tempo1` | 仿真模式开关（TDB 单位制 + TEMPO T2C） | 未做 |
+| `-qrfit` | 接受（QR 本就是默认求解器） | ✅ |
+| `-svdfit` | 警告后用 QR（SVD 求解器 M5+；奇异系统最小范数解可能不同，见 DEVIATIONS #16） | 降级 |
+| `-dcf f` / `-chol f` | 显式报错（cholesky 拟合 = M5+ 噪声里程碑） | 未做 |
+| `-noaccel` | 未做（T2 加速路径不存在——pham 每次全量重算，无需开关） | N/A |
+| `-epoch centre/center/left/right/MJD` | 同义（updateEpoch 逐位移植：F0–F3 平移、RAJ/DECJ 自行传播、POSEPOCH/DMEPOCH 覆盖、(int) 截断） | ✅ |
+| `-nojump` | 同义：全部跳变移除（nJumps=0；对拍 F0 1.9e-15） | ✅ |
+| `-allglitch` | 接受 + 警告（glitch 模型未实现） | 降级 |
+| `-norescale` | 同义：误差不按 √(chisq/ndof) 重标 | ✅ |
+| `-filter/-pass/-select/-del/-modify` | 同义（TOA 选择器进 `Session`，链式组合） | 未做 |
+| `-npsr/-nobs` | 接受并忽略（无定长数组，无需预分配——写入文档说明） | ✅ |
+| `-debug` | 同义：全模块 debug 日志 + residuals.dat | ✅ |
+| `-tcheck` | 接受 + 警告（阶段计时表未实现） | 降级 |
+| `-displayVersion` / `-v` / `-h` | `-v`/`-h` 同义；CVS 版本机制废除（git 记录替代） | ✅ |
 
 **Phametron 扩展**（长选项）：`--log-level`、`--print-pipeline`、`--strict-par`、
 `--trace <toa>`（单 TOA 全链路追踪，学习与调试主工具，见 DESIGN.md §15）、
@@ -182,7 +195,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 
 | TEMPO2 功能 | Phametron 决策 |
 |-------------|----------------|
-| PGPLOT 绘图（plk 的残差图等） | **已完成 M5b**：Phasar vendored 的 C11 PGPLOT（`../phasar/third_party/pgplot`，外部引用不拷贝——`cmake/VendoredPGPLOT.cmake`），`plot` 模块渲染残差-时间/残差-频率（`--plot dev --plot-kind time|freq`，PS/PNG/X11 驱动按平台探针）；不做 dlopen 插件壳，plk 式交互 GUI 延后 |
+| PGPLOT 绘图（plk 的残差图等） | **已完成 M5b**：C11 PGPLOT 源码 vendored 入树（`third_party/pgplot`，astronomy-software-hub/pgplot v1.1.1，经其自身 CMake 工程 `add_subdirectory` 离线构建，链接 `pgplot_static`），`plot` 模块渲染残差-时间/残差-频率（`--plot dev --plot-kind time|freq`，PS/PNG/X11 驱动按平台探针）；不做 dlopen 插件壳，plk 式交互 GUI 延后 |
 | 68 个一次性分析插件（GW 探测族、simulDM、fake 等） | 计算核心（谱估计、cholesky、模拟）以库 API 提供；壳层不再做插件系统，扩展走库 + Python |
 | dlopen 插件 ABI | 不保留——历史包袱（全结构暴露）。Phametron 的扩展点是注册表，编译期即类型安全 |
 | CVS `$Id` / displayVersion 机制 | 删除 |

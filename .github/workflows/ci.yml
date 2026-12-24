@@ -1,0 +1,33 @@
+# CI — build all presets and run the unit test suite on every push/PR.
+#
+# Scope note: the golden regression groups (tests/golden/, G1-G8) compare
+# phametron against a local TEMPO2 binary + its $TEMPO2 runtime data tree
+# (clock files, ephemerides). That data is not redistributable from here,
+# so golden parity stays a local/manual workflow (see tests/golden/README.md)
+# and CI covers the TEMPO2-independent unit suite.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [debug, release, asan]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (${{ matrix.preset }})
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }} -j
+
+      - name: Unit tests
+        run: ctest --preset ${{ matrix.preset }} --output-on-failure

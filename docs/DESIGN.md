@@ -601,7 +601,7 @@ RTLD_GLOBAL)` → `dlsym("plugVersionCheck")` 字符串比对版本 → 入口
 |----|----------|------|------|
 | L1 编译期注册表 | 新参数/二元模型/噪声/约束 | 各 Registry + 实现文件一行注册，类型安全，框架零改动 | 已落地（参数/二元模型注册表） |
 | L2 库 API | 分析工具（谱估计、模拟、批处理） | 直接链接 phametron_* 目标 + 公共头；跨语言加稳定 C API | M4 起充实 |
-| L3 CLI + Python 绑定 | 交互 GUI（plk 用例）、脚本、可视化 | pybind11（与 phasar 同款）；PGPLOT 绘图为库内 plot 模块（用 phasar vendored 副本） | M5 |
+| L3 CLI + Python 绑定 | 交互 GUI（plk 用例）、脚本、可视化 | pybind11；PGPLOT 绘图为库内 plot 模块（`third_party/pgplot` vendored，离线编译） | M5 |
 
 TEMPO2 插件迁移路线：general2→`--resid`/JSON 输出；cholesky/spectralModel→fit API；
 glitch/autoDM→L1 注册项；plk→Python 绑定 GUI；splug→Session TOA 选择器。

@@ -155,6 +155,10 @@ public:
     void add_orbifunc_entry(int index, double time_mjd, double value_orbits);
 
     const std::vector<JumpSpec>& jumps() const { return jumps_; }
+    /// TEMPO2 -nojump (preProcess.C: psr[p].nJumps=0): remove every JUMP
+    /// entry and its JUMP<k> parameter — jumps vanish from phase, delays
+    /// and the fit entirely.
+    void clear_jumps();
     /// 1-based index of a jump in jumps() (matches the JUMP<n> parameter keys).
     std::size_t jumps_index(const JumpSpec& jump) const {
         for (std::size_t i = 0; i < jumps_.size(); ++i) {

@@ -1,50 +1,136 @@
+<div align="center">
+
 # PHAMETRON
 
-现代 C++17 脉冲星计时引擎——TOA 预测、残差计算与计时模型拟合。
+**phase + metron**(希腊语"度量")—— *度量脉冲相位*。
 
-[中文](README.zh.md)
+现代 C++17 脉冲星计时引擎：残差计算与计时模型拟合，所有数值以 TEMPO2 为
+golden 基准逐一对拍验证。
 
-- **科学基准学 TEMPO2**：所有物理结果（残差、拟合参数）以 TEMPO2 为 golden 基准逐位对拍。
-- **代码结构学 PINT**：组件化计时模型、自描述参数注册表、单 TOA 全链路追踪（`--trace`），代码即文档。
-- **工程约定与 [Phasotron](../phasotron) 同源**：spdlog 模块日志、统一错误类型、CMake presets。
+[English](README.md) · 中文
 
-## 现状
+</div>
 
-| 里程碑 | 内容 | 验收 |
-|--------|------|------|
-| M1 ✅ | core（日志/错误/强类型时间）+ par/tim 读取 + 自转模型残差 + `--trace` | G1（'@' TOA）8/8 逐位一致 vs TEMPO2 |
-| M2 ✅ | 钟链图搜索 + DE440 历表 + IF99 时间历表 TT-TDB + Roemer/Shapiro 迭代 + 太阳风 + 行星 Shapiro | G2（'coe' 站点）8/8 ≤ 6.4 ns |
-| M3 | 二元模型注册表（BT/DD/ELL1…13 个） | G4 对拍 |
-| M4a ✅ | 线性化拟合器（Householder QR，TEMPO2 拟合约定）+ 解析设计矩阵 | G5：F0 达 1.9e-15 |
-| M5 | 完整 CLI 兼容、PGPLOT 绘图、文档定稿 | G7/G8 全通过 |
+---
+
+## 为什么是 Phametron
+
+| | |
+|---|---|
+| 🔬 **科学基准学 TEMPO2** | 同输入 → 同输出，golden 对拍验证：质心 TOA 残差逐位一致，拟合解达机器精度（F0 相对差 1.9e-15），输出文件逐列一致。 |
+| 🧩 **代码结构学 PINT** | 组件化计时模型、自描述参数注册表、单 TOA 全链路追踪（`--trace`）——代码即文档。 |
 
 ## 构建
 
-依赖：CMake ≥ 3.18、C++17 编译器、`$TEMPO2` 运行时数据目录（钟文件、历表——与 TEMPO2
-共享同一套 T2runtime 数据）。
+依赖：CMake ≥ 3.18、C++17 编译器、`$TEMPO2` 运行时数据目录（钟文件、历表——
+与 TEMPO2 共享同一套 T2runtime 数据）。
 
 ```bash
 cmake --preset debug && cmake --build --preset debug -j
-ctest --preset debug          # 7/7 单元测试
+ctest --preset debug          # 9/9 单元测试
 ```
 
-Presets：`debug` / `release` / `asan`（ASan+UBSan）。第三方库 vendored：spdlog、CLI11、
-jpleph（与 TEMPO2 逐字相同）、SOFA（来自 `github.com/handong1979/orbitdynamics`）。
+Presets：`debug` / `release` / `asan`（ASan+UBSan）。第三方库全部源码入树
+（离线——不联网拉取、不依赖系统安装）：spdlog · CLI11 · jpleph（与 TEMPO2
+逐字相同）· SOFA · PGPLOT（C11 重写版，来自
+[astronomy-software-hub/pgplot](https://github.com/astronomy-software-hub/pgplot)）。
+
+## 安装
+
+```bash
+# release 构建 + 用户级安装（免 root）：
+cmake --preset release
+cmake --build --preset release -j
+cmake --install build/release --prefix ~/.local    # 去掉 --prefix 则装到 /usr/local
+
+# 系统级安装：
+cmake --preset release && cmake --build --preset release -j
+sudo cmake --install build/release
+
+# 按组件安装（可选）：
+cmake --install build/release --prefix ~/.local --component runtime   # 只要 bin/pham
+cmake --install build/release --prefix ~/.local --component dev       # 只要头文件
+```
+
+安装内容（GNUInstallDirs 布局）：
+
+| 组件 | 文件 |
+|------|------|
+| `runtime` | `<prefix>/bin/pham` —— 命令行程序 |
+| `dev` | `<prefix>/include/phametron/` —— 库头文件 |
+
+装好后指向运行时数据目录并做冒烟测试：
+
+```bash
+export TEMPO2=/path/to/tempo2/T2runtime      # 钟文件、历表（建议写入 ~/.zshrc）
+pham -v && pham -f pulsar.par observations.tim -n
+```
 
 ## 用法
 
 ```bash
-# TEMPO2 兼容语法：
-pham -f pulsar.par observations.tim --resid residuals.dat
+# TEMPO2 兼容核心：
+pham -f pulsar.par observations.tim              # 读入、拟合、报告
+pham -f pulsar.par observations.tim -n           # -nofit：仅 prefit 残差
+pham -f pulsar.par observations.tim -o new.par   # -outpar：post-fit par + 误差
 
-# 单 TOA 全链路追踪（教学与调试主工具）：
-pham -f pulsar.par observations.tim --trace 4
-
-# 日志细粒度调级：
+# 诊断工具：
+pham -f pulsar.par observations.tim --trace 4                        # 单 TOA 全链路
 pham -f pulsar.par observations.tim --log-level "clock:debug,fit:info"
+pham -f pulsar.par observations.tim -n --plot /tmp/r.ps/cps --plot-kind time
+
+# TEMPO2 兼容选项波（docs/PARITY.md §9）：
+pham -f p.par t.tim -fit F1 -fit DM                 # 参数加入拟合集
+pham -f p.par t.tim -set F0 205.93 -set NITS 2      # 设初值 / 迭代次数
+pham -f p.par t.tim -epoch centre -nojump -norescale
+pham -f p.par t.tim -residuals -writetim -newpar    # residuals.dat / out.tim / new.par
+pham -f p.par t.tim -clock tt_bipm2019 -clkdir /extra/clocks -ephemeris DE440
+pham -f a.par a.tim -f b.par b.tim                  # 一次调用处理多颗脉冲星
 ```
 
-示例 trace（TOA #4，'coe' 地心站）：
+G5 golden 数据集的 post-fit 残差图（即上面 `--plot` 那行命令的输出）：
+
+<p align="center">
+  <img src="docs/assets/resid_time.png" alt="Phametron 残差图（post-fit 残差 vs SAT）" width="640">
+</p>
+
+## 输入文件一眼看懂
+
+Phametron 直接读取标准 TEMPO2 格式——现有的 `.par`/`.tim` 无需改动。
+
+`pulsar.par` —— 计时模型，每行一个参数，行尾 `1` = 拟合标志：
+
+```text
+PSRJ J0000+0000
+RAJ  00:00:00.0000        0
+DECJ +00:00:00.0000       0
+F0   205.93089372975930   1     # 自转频率（Hz）—— 拟合
+F1   -4.8737e-16          1     # 频率导数 —— 拟合
+PEPOCH 55264.000000
+TZRMJD 55264.50000000000
+TZRSITE @
+TZRFREQ 1400.000000
+REFPHS TZR
+EPHEM DE440
+CLK TT(BIPM2019)
+```
+
+`observations.tim` —— TOA，FORMAT 1 五列：archive、频率（MHz）、SAT（MJD）、误差（μs）、观测站：
+
+```text
+FORMAT 1
+fake0.rf 1400.000 55264.371234567891 13.48 @
+fake1.rf 1400.000 55266.427386503121 12.11 @
+fake2.rf 1400.000 55269.502174383201 14.02 @
+fake3.rf 1400.000 55272.556901284732 11.90 @
+```
+
+`@` 是太阳系质心（不走钟/历表链）；真实观测站代码（`coe`、`pks`…）走完整
+改正链。加 `BINARY BT` / `ELL1` / `DD` / … 即挂上二元模型（支持 13 个）。
+
+## `--trace` —— 单 TOA 走遍流水线每一站
+
+教学与调试的主工具：一条 TOA 穿过每一项改正，每站标注它贡献的量。
 
 ```
 TOA #4  site=coe  sat=55276.6105273902  freq=1400.000000 MHz  err=13.750000 us
@@ -57,18 +143,66 @@ TOA #4  site=coe  sat=55276.6105273902  freq=1400.000000 MHz  err=13.750000 us
   => residual = -0.00242850081708431 s
 ```
 
+## 测试与回归
+
+```bash
+ctest --preset debug              # 9/9 单元测试（日志/时间/参数/读取器/流水线/拟合）
+```
+
+数值验收靠 golden 对拍套件（`tests/golden/`）：G1–G8 每组把一个功能域钉死在
+TEMPO2 的输出上——纯自转残差、完整天文链、二元模型、拟合、jump/DMX、输出
+文件——每组的数据、复现命令与容差见
+[tests/golden/README.md](tests/golden/README.md)。对拍不一致必须修掉或写入
+[docs/DEVIATIONS.md](docs/DEVIATIONS.md)，不允许静默漂移。
+
+## 常见问题
+
+| 现象 | 原因 / 处理 |
+|------|-------------|
+| `TEMPO2 environment path is not set` | Phametron 读 TEMPO2 的运行时数据（钟文件、历表）。`export TEMPO2=/path/to/T2runtime`。 |
+| `ClockFileError` 报出缺失区间 | 钟文件没覆盖某条 TOA 的历元——错误会列出缺口区间与受影响 TOA 数（TEMPO2 是警告后继续，我们是显式报错）。 |
+| `-svdfit: SVD solver not implemented` | 预期行为：改用 QR 求解器；奇异系统可能取不同的（仍然合法的）最小范数解。`-dcf`/cholesky 拟合在 M5 噪声里程碑前会显式报错。 |
+| 无显示器的机器上绘图失败 | 用文件设备：`--plot /tmp/r.ps/cps` 或 `--plot /tmp/r.png/png`（PostScript 只依赖 libc）。 |
+
 ## 设计文档
 
-- [docs/DESIGN.md](docs/DESIGN.md) — 架构设计：组件化模型、参数注册表、流水线、学习路径
-- [docs/PARITY.md](docs/PARITY.md) — TEMPO2 功能对齐清单与 CLI 兼容矩阵
-- [docs/DEVIATIONS.md](docs/DEVIATIONS.md) — 与 TEMPO2 的书面偏差记录
-- [tests/golden/README.md](tests/golden/README.md) — golden 对拍复现步骤
+| 文档 | 内容 |
+|------|------|
+| [docs/DESIGN.md](docs/DESIGN.md) | 架构设计：组件化模型、参数注册表、流水线、学习路径 |
+| [docs/PARITY.md](docs/PARITY.md) | TEMPO2 功能对齐清单与 CLI 兼容矩阵（§9 含逐选项状态） |
+| [docs/DEVIATIONS.md](docs/DEVIATIONS.md) | 与 TEMPO2 的书面偏差记录 |
+| [tests/golden/README.md](tests/golden/README.md) | golden 对拍复现步骤（G1–G8 数据集） |
+| [third_party/README.md](third_party/README.md) | 第三方库：来源、布局、更新流程 |
+
+## 许可证
+
+Phametron 自身代码采用 [MIT](LICENSE)。入树的第三方代码保留各自原许可：
+
+| 组件 | 许可证 |
+|------|--------|
+| PGPLOT C11 重写版（`third_party/pgplot`） | 跟随原版 PGPLOT 条款——仅限**非商业**使用 |
+| SOFA（`third_party/sofa`） | IAU SOFA Software License（内嵌于每个源文件头部；署名使用） |
+| jpleph | public domain（Project Pluto 发布版） |
+| spdlog | MIT |
+| CLI11 | BSD-3-Clause |
+
+构建出的 `pham` 二进制静态链接了入树的 PGPLOT，该组件随之带上非商业条款；
+phametron 自身源码不受影响（MIT）。
+
+## 致谢与引用
+
+若 Phametron 对你的工作有用，请通过 [CITATION.cff](CITATION.cff) 引用，并致谢
+它所立足的基础：
+
+- **TEMPO2** —— Hobbs, Edwards & Manchester 2006, MNRAS 369, 955；Edwards,
+  Hobbs & Manchester 2006, MNRAS 372, 1549。科学基准与运行时数据（钟文件、
+  历表、观测台表）。
+- **PINT** —— Luo et al. 2021, ApJ 911, 45。组件化/注册表代码结构。
+- **IAU SOFA** —— 天球到 terrestrial 变换链。
 
 ## 命名
 
 Phametron 是一个逻辑自洽、且在当前脉冲星计时软件生态中未见明显撞名的候选名。
-命名逻辑成立：
-
-它由 Phase（相位）与 Metron（希腊语"度量"）拼接而成，语义指向"相位度量"。脉冲星计时
-的核心观测量正是脉冲到达相位，拟合的目标也是相位残差，因此这个名字在领域内是讲得通的。
-命令行可简写为 pham，长度可接受。
+它由 Phase（相位）与 Metron（希腊语"度量"）拼接而成，语义指向"相位度量"：
+脉冲星计时的核心观测量正是脉冲到达相位，拟合的目标也是相位残差。
+命令行可简写为 `pham`。

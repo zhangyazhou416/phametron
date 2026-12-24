@@ -2,7 +2,9 @@
 
 set(PHAMETRON_IO_SOURCES
     parfile.cpp
+    residual_file.cpp
     timfile.cpp
+    timfile_writer.cpp
 )
 
 add_library(phametron_io ${PHAMETRON_IO_SOURCES})

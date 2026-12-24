@@ -7,9 +7,7 @@
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
 
-#if PHAMETRON_HAVE_PGPLOT
 #include <cpgplot.h>
-#endif
 
 namespace phametron {
 
@@ -29,7 +27,6 @@ bool plot_residuals(PlotKind                     kind,
                     const std::vector<ToaCache>& caches,
                     const std::string&           device,
                     const std::string&           pulsar_name) {
-#if PHAMETRON_HAVE_PGPLOT
     // Collect the plotted sample first so the axis ranges are known before
     // the viewport is opened.
     std::vector<float> x, y; // cpg* takes float arrays
@@ -96,12 +93,6 @@ bool plot_residuals(PlotKind                     kind,
                                                       : "residual vs frequency",
                        x.size(), device);
     return true;
-#else
-    (void)kind; (void)toas; (void)caches; (void)device; (void)pulsar_name;
-    PHAMETRON_LOG_ERROR("plot", "built without PGPLOT — point PHAMETRON_PGPLOT_DIR "
-                        "at phasar's third_party/pgplot and reconfigure");
-    return false;
-#endif
 }
 
 } // namespace phametron

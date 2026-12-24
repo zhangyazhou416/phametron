@@ -100,6 +100,22 @@ void TimingModel::add_jump(JumpSpec jump) {
     jumps_.push_back(std::move(jump));
 }
 
+void TimingModel::clear_jumps() {
+    // TEMPO2 -nojump: nJumps=0 drops the jump list; the JUMP<k> value
+    // parameters must go with it (stale fitted entries would otherwise
+    // resurface in -outpar and the design-matrix bookkeeping).
+    jumps_.clear();
+    for (auto iterator = parameters_.begin(); iterator != parameters_.end();) {
+        if (iterator->first.rfind("JUMP", 0) == 0 &&
+            iterator->first.find_first_not_of("0123456789", 4) ==
+                std::string::npos) {
+            iterator = parameters_.erase(iterator);
+        } else {
+            ++iterator;
+        }
+    }
+}
+
 void TimingModel::set_binary_model(const std::string& name) {
     const std::string normalized = normalize_param_name(name);
     config_.binary_model_name = normalized;
