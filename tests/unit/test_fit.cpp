@@ -119,5 +119,51 @@ int main()
     }
     CHECK(std::fabs(solution3.chi_squared - chi) / chi < 1e-12);
 
+    testkit::section("SVD: agrees with QR on a well-conditioned system");
+    {
+        const auto svd_solution = solve_least_squares_svd(design3, false);
+        CHECK(std::fabs(svd_solution.updates[0] - solution3.updates[0])
+                  / std::fabs(solution3.updates[0])
+              < 1e-12);
+        CHECK(std::fabs(svd_solution.updates[1] - solution3.updates[1])
+                  / std::fabs(solution3.updates[1])
+              < 1e-12);
+        CHECK(std::fabs(svd_solution.chi_squared - solution3.chi_squared)
+                  / solution3.chi_squared
+              < 1e-12);
+        CHECK(std::fabs(svd_solution.uncertainties[0] - solution3.uncertainties[0])
+                  / std::fabs(solution3.uncertainties[0])
+              < 1e-12);
+    }
+
+    testkit::section("SVD: rank-deficient system gives the minimum-norm solution");
+    {
+        // Column B is 2 * column A: infinitely many solutions; the SVD
+        // cutoff zeroes the null direction and returns the minimum-norm x.
+        std::vector<std::vector<double>> dependent_columns = {
+            { 1.0, 2.0, 3.0, 4.0 },
+            { 2.0, 4.0, 6.0, 8.0 },
+        };
+        const auto dependent = make_design(dependent_columns,
+                                           { 5.0, 10.0, 15.0, 20.0 },
+                                           { 1.0, 1.0, 1.0, 1.0 },
+                                           { "A", "B" });
+        const auto dependent_solution = solve_least_squares_svd(dependent, false);
+        // Minimum-norm solution: A x = c*x0 + 2c*x1 = b = 5c -> x0 + 2x1 = 5;
+        // the minimum-norm x is the row direction (1, 2) scaled: x = (1, 2).
+        CHECK(std::fabs(dependent_solution.updates[0] - 1.0) < 1e-12);
+        CHECK(std::fabs(dependent_solution.updates[1] - 2.0) < 1e-12);
+        CHECK(dependent_solution.chi_squared < 1e-20);
+    }
+
+    testkit::section("solve_least_squares dispatch");
+    {
+        const auto dispatched = solve_least_squares(design3, false, SolverKind::Svd);
+        const auto direct = solve_least_squares_svd(design3, false);
+        CHECK(dispatched.updates[0] == direct.updates[0]);
+        const auto dispatched_qr = solve_least_squares(design3, false, SolverKind::Qr);
+        CHECK(std::fabs(dispatched_qr.updates[0] - solution3.updates[0]) < 1e-15);
+    }
+
     return testkit::report("fit_qr");
 }

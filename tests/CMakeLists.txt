@@ -67,6 +67,13 @@ target_link_libraries(test_binary PRIVATE
 )
 add_test(NAME binary_models COMMAND test_binary)
 
+add_executable(test_toa_selection unit/test_toa_selection.cpp)
+target_link_libraries(test_toa_selection PRIVATE
+    phametron::model
+    phametron_warnings
+)
+add_test(NAME toa_selection COMMAND test_toa_selection)
+
 add_executable(test_fit unit/test_fit.cpp)
 target_link_libraries(test_fit PRIVATE
     phametron::fit

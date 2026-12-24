@@ -1,6 +1,7 @@
 # [L2] phametron_fit — design matrix, QR solver, update functions.
 set(PHAMETRON_FIT_SOURCES
     qr.cpp
+    svd.cpp
     design_matrix.cpp
     updates.cpp
 )

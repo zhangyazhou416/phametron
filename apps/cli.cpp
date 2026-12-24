@@ -17,16 +17,49 @@ void init_logging()
     phametron::log::init(log_config);
 }
 
+namespace {
+
+/// Long option names accepted in the single-dash spelling (`-clock`).
+bool is_known_long_option(const std::string& name)
+{
+    static const char* const kNames[] = {
+        "parfile",   "trace",     "log-level", "resid",    "outpar",    "dump-design",
+        "plot",      "plot-kind", "nofit",     "weighted", "clock",     "clkdir",
+        "ephemeris", "fit",       "set",       "nojump",   "norescale", "epoch",
+        "residuals", "writetim",  "newpar",    "qrfit",    "svdfit",    "dcf",
+        "chol",      "allglitch", "tempo1",    "debug",    "tcheck",    "npsr",
+        "nobs",      "filter",    "pass",      "del",      "select",    "modify",
+        "version",   "help",
+    };
+    for (const char* candidate : kNames) {
+        if (name == candidate) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 void rewrite_single_dash_options(int argc, char** argv, std::vector<std::string>& storage)
 {
     storage.reserve(static_cast<std::size_t>(argc)); // stable .data() below
     for (int i = 1; i < argc; ++i) {
         const std::string token = argv[i];
-        if (token.size() > 2 && token[0] == '-' && token[1] != '-'
-            && !std::isdigit(static_cast<unsigned char>(token[1]))) {
-            storage.push_back("--" + token.substr(1));
-            argv[i] = storage.back().data();
+        if (token.size() <= 2 || token[0] != '-' || token[1] == '-') {
+            continue;
         }
+        // Only known option names are rewritten; option VALUES may start
+        // with a dash too (`-filter "-fe L-wide"`, `-set F0 -3.5`).
+        const std::string body = token.substr(1);
+        const std::size_t equals = body.find('=');
+        const std::string name =
+            equals == std::string::npos ? body : body.substr(0, equals);
+        if (!is_known_long_option(name)) {
+            continue;
+        }
+        storage.push_back("--" + body);
+        argv[i] = storage.back().data();
     }
 }
 
@@ -97,10 +130,21 @@ void configure_cli(CLI::App& app, Options& options)
                  options.allglitch,
                  "fit glitch parameters even outside the data span");
     app.add_flag("--tempo1", options.tempo1, "legacy TEMPO1 emulation mode");
+    app.add_option(
+        "--filter",
+        options.filter_flags,
+        "delete TOAs matching a -flag value pair, repeatable (e.g. '-f L-wide')");
+    app.add_option(
+        "--pass",
+        options.pass_flags,
+        "keep only TOAs matching a -flag value pair, repeatable (e.g. '-f L-wide')");
+    app.add_option("--del",
+                   options.delete_file,
+                   "delete TOAs listed by SAT MJD in this file");
+    app.add_option("--select", options.select_file, "apply a PASS/REJECT selection file");
+    app.add_option("--modify", options.modify_file, "rewrite flags from a modify file");
     app.add_flag("--debug", options.debug, "full debug logging + residuals.dat");
-    app.add_flag("--tcheck",
-                 options.debug,
-                 "stage timing (accepted; not implemented yet)");
+    app.add_flag("--tcheck", options.tcheck, "print the per-stage timing table");
     // Accepted and ignored — no fixed pulsar/observation arrays to size.
     int ignored_alloc = 0;
     app.add_option("--npsr", ignored_alloc, "accepted, ignored (no fixed array)");

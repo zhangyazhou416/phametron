@@ -10,6 +10,7 @@
 #include "phametron/io/parfile.hpp"
 #include "phametron/io/residual_file.hpp"
 #include "phametron/io/timfile_writer.hpp"
+#include "phametron/model/toa_selection.hpp"
 #include "phametron/model/update_epoch.hpp"
 #include "phametron/pipeline/pipeline.hpp"
 #include "phametron/plot/plot.hpp"
@@ -72,12 +73,13 @@ int prepare_run(Options& options)
         return 2;
     }
 
-    // -debug implies full debug logging and the residuals output.
+    // -debug implies full debug logging, the residuals output and timing.
     if (options.debug) {
         if (options.log_level.empty()) {
             phametron::log::configure_levels("debug");
         }
         options.residuals_flag = true;
+        options.tcheck = true;
     }
 
     if (options.par_tim.size() % 2 != 0) {
@@ -87,14 +89,8 @@ int prepare_run(Options& options)
         return 1;
     }
 
-    // Compatibility warnings / errors for requested-but-absent machinery.
+    // Compatibility errors for requested-but-absent machinery.
     try {
-        if (options.svdfit) {
-            PHAMETRON_LOG_WARN(
-                "cli",
-                "-svdfit: SVD solver not implemented; the QR solver is used "
-                "(singular systems may pick a different minimum-norm solution)");
-        }
         if (!options.covariance_file.empty()) {
             PHAMETRON_THROW(NotImplemented,
                             "-dcf/-chol covariance fitting arrives with the noise "
@@ -129,6 +125,32 @@ long long apply_set_tokens(phametron::TimingModel& model,
         PHAMETRON_LOG_INFO("cli", "-set {} = {}", name, raw_value);
     }
     return nits;
+}
+
+void apply_toa_selection(std::vector<ToaInput>& toas, const Options& options)
+{
+    // Order follows the pre-process chain: -del (tim read), -filter/-pass
+    // (preProcessSimple1), -modify, then -select (preProcessSimple2/3).
+    if (!options.delete_file.empty()) {
+        apply_delete_file(toas, options.delete_file);
+        PHAMETRON_LOG_INFO("cli", "-del {}", options.delete_file);
+    }
+    if (!options.filter_flags.empty()) {
+        apply_filter_flags(toas, options.filter_flags);
+        PHAMETRON_LOG_INFO("cli", "-filter applied");
+    }
+    if (!options.pass_flags.empty()) {
+        apply_pass_flags(toas, options.pass_flags);
+        PHAMETRON_LOG_INFO("cli", "-pass applied");
+    }
+    if (!options.modify_file.empty()) {
+        apply_modify_file(toas, options.modify_file);
+        PHAMETRON_LOG_INFO("cli", "-modify {}", options.modify_file);
+    }
+    if (!options.select_file.empty()) {
+        apply_select_file(toas, options.select_file);
+        PHAMETRON_LOG_INFO("cli", "-select {}", options.select_file);
+    }
 }
 
 void apply_fit_selection(phametron::TimingModel& model, const Options& options)
@@ -264,6 +286,26 @@ void log_residual_summary(const std::vector<ToaInput>& toas,
                        summary.count,
                        summary.mean_us,
                        summary.rms_us);
+}
+
+void print_stage_timings(const std::vector<StageTiming>& timings)
+{
+    if (timings.empty()) {
+        return;
+    }
+    double total_ms = 0.0;
+    for (const StageTiming& timing : timings) {
+        total_ms += timing.milliseconds;
+    }
+    PHAMETRON_LOG_INFO("cli", "stage timing:");
+    for (const StageTiming& timing : timings) {
+        PHAMETRON_LOG_INFO("cli",
+                           "  {:<22} {:8.3f} ms  ({:5.1f}%)",
+                           timing.stage,
+                           timing.milliseconds,
+                           total_ms > 0.0 ? 100.0 * timing.milliseconds / total_ms : 0.0);
+    }
+    PHAMETRON_LOG_INFO("cli", "  {:<22} {:8.3f} ms", "total", total_ms);
 }
 
 void write_outputs(const phametron::TimingModel& model,

@@ -32,6 +32,12 @@
 
 namespace phametron {
 
+/// Elapsed time of one pipeline stage (for the -tcheck timing table).
+struct StageTiming {
+    std::string stage;
+    double milliseconds = 0.0;
+};
+
 /// Compute residuals for a whole TOA sequence against a model.
 ///
 /// @param model          timing model (parameters + config)
@@ -40,13 +46,16 @@ namespace phametron {
 ///                       the delay chain (non-'@' sites), unused for '@'-only
 ///                       sequences (may be null there)
 /// @param traced_index   optional 0-based TOA index to trace; -1 = none.
+/// @param timings        optional output: per-stage elapsed times of this call
+///                       (nullptr = no timing collection)
 /// @return caches parallel to `toas`
 /// Throws phametron::Error — EphemerisError for missing/unavailable ephemeris,
 /// InvalidState for empty sequences, ParFileError when PEPOCH/TZRMJD missing.
 std::vector<ToaCache> compute_residuals(const TimingModel& model,
                                         const std::vector<ToaInput>& toas,
                                         const Ephemeris* ephemeris,
-                                        long long traced_index = -1);
+                                        long long traced_index = -1,
+                                        std::vector<StageTiming>* timings = nullptr);
 
 /// Summary statistics of the residuals of the non-deleted TOAs.
 struct ResidualSummary {

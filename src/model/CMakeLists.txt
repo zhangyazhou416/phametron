@@ -25,6 +25,7 @@ set(PHAMETRON_MODEL_SOURCES
     solar_system.cpp
     troposphere.cpp
     timing_model.cpp
+    toa_selection.cpp
     update_epoch.cpp
 )
 add_library(phametron_model ${PHAMETRON_MODEL_SOURCES})

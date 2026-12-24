@@ -157,18 +157,18 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | `-clkdir d` | 同义：额外钟表搜索目录（先于 $TEMPO2/clock，badness 0） | ✅ |
 | `-ephemeris e` | 同义（名称或显式路径；注：此版本 tempo2 无该选项，pham 作为等义扩展） | ✅ |
 | `-tempo1` | 同义 + par `EPHVER 2`/`TEMPO1` 触发同一配置（preProcessSimple.C：TDB 单位制 → TT-TB=Teph + 星历 AU 不乘 IFTE_K、无 Einstein 膨胀/行星 Shapiro/对流层、NE_SW=9.961、FB90/T2C TEMPO 仅记录配置）。对拍：'@' 数据逐位一致；'coe' 形状底座级（5.8 ns），常量差 1.54 μs 为 #7 DC 约定 | ✅ |
-| `-qrfit` | 接受（QR 本就是默认求解器） | ✅ |
-| `-svdfit` | 警告后用 QR（SVD 求解器 M5+；奇异系统最小范数解可能不同，见 DEVIATIONS #16） | 降级 |
+| `-qrfit` | 同义：Householder QR（默认求解器；注：参考实现无 LAPACK 时此选项回退 SVD） | ✅ |
+| `-svdfit` | 同义：Golub–Reinsch SVD（bidiagonalisation + QR 迭代，long double，T2_SVD_TOL=1e-27 截断，最小范数解）。G5 F0 逐位一致、F1 1.7e-16；病态/奇异系统见 DEVIATIONS #16/#20 | ✅ |
 | `-dcf f` / `-chol f` | 显式报错（cholesky 拟合 = M5+ 噪声里程碑） | 未做 |
 | `-noaccel` | 未做（T2 加速路径不存在——pham 每次全量重算，无需开关） | N/A |
 | `-epoch centre/center/left/right/MJD` | 同义（updateEpoch 逐位移植：F0–F3 平移、RAJ/DECJ 自行传播、POSEPOCH/DMEPOCH 覆盖、(int) 截断） | ✅ |
 | `-nojump` | 同义：全部跳变移除（nJumps=0；对拍 F0 1.9e-15） | ✅ |
-| `-allglitch` | 接受 + 警告（glitch 模型未实现） | 降级 |
+| `-allglitch` | 同义：绕过 glitch 拟合的 START/FINISH 范围门控（M5d 起落地） | ✅ |
 | `-norescale` | 同义：误差不按 √(chisq/ndof) 重标 | ✅ |
-| `-filter/-pass/-select/-del/-modify` | 同义（TOA 选择器进 `Session`，链式组合） | 未做 |
+| `-filter/-pass/-select/-del/-modify` | 同义：flag 过滤/通行、SAT 删除表、PASS/REJECT MJD\|TOAERR\|FREQ 区间与 PASS -flag 列表、flag 重写（`model/toa_selection.cpp`；与参考实现删除行逐行一致）。`-select` 的 PROCESS/LOGIC 子句未做 | ✅ |
 | `-npsr/-nobs` | 接受并忽略（无定长数组，无需预分配——写入文档说明） | ✅ |
 | `-debug` | 同义：全模块 debug 日志 + residuals.dat | ✅ |
-| `-tcheck` | 接受 + 警告（阶段计时表未实现） | 降级 |
+| `-tcheck` | 同义：打印 per-stage 计时表（clock_corrections/solar_system/shklovskii/binary_delay/match_jumps/spin_phase/residual_formation + total，毫秒与占比） | ✅ |
 | `-displayVersion` / `-v` / `-h` | `-v`/`-h` 同义；CVS 版本机制废除（git 记录替代） | ✅ |
 
 **Phametron 扩展**（长选项）：`--log-level`、`--print-pipeline`、`--strict-par`、

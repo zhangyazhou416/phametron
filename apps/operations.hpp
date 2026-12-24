@@ -12,6 +12,7 @@
 #include "phametron/io/timfile.hpp"
 #include "phametron/model/timing_model.hpp"
 #include "phametron/model/toa.hpp"
+#include "phametron/pipeline/pipeline.hpp"
 
 #include <memory>
 #include <string>
@@ -27,6 +28,10 @@ int prepare_run(Options& options);
 /// -set <NAME> <value> tokens: overwrite value/prefit and mark the parameter
 /// set. Returns the NITS iteration count (`-set NITS n`), default 1.
 long long apply_set_tokens(TimingModel& model, const std::vector<std::string>& tokens);
+
+/// -del, -filter, -pass, -modify, -select: mark TOAs deleted / rewrite
+/// flags before the pipeline runs.
+void apply_toa_selection(std::vector<ToaInput>& toas, const Options& options);
 
 /// -fit <NAME> (create with value 0 when unset) and -nofit (clear every fit).
 void apply_fit_selection(TimingModel& model, const Options& options);
@@ -58,6 +63,10 @@ void print_trace(long long trace_index,
 void log_residual_summary(const std::vector<ToaInput>& toas,
                           const std::vector<ToaCache>& caches,
                           bool postfit);
+
+/// Print the per-stage timing table collected by the last residual pass
+/// (-tcheck): one line per stage with its elapsed milliseconds.
+void print_stage_timings(const std::vector<StageTiming>& timings);
 
 /// Write the requested output files: --resid, -residuals, --plot, -o,
 /// -newpar and -writetim.

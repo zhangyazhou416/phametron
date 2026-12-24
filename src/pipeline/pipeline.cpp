@@ -628,7 +628,8 @@ void stage_residual_formation(const TimingModel& model,
 std::vector<ToaCache> compute_residuals(const TimingModel& model,
                                         const std::vector<ToaInput>& toas,
                                         const Ephemeris* ephemeris,
-                                        long long traced_index)
+                                        long long traced_index,
+                                        std::vector<StageTiming>* timings)
 {
     if (toas.empty()) {
         PHAMETRON_THROW(InvalidState, "no TOAs to process");
@@ -673,43 +674,60 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
                         "a solar system ephemeris is required for non-barycentric sites");
     }
 
-    stage_clock_corrections(model, toas, caches, traced_index);
-    if (any_chain_site) {
-        stage_solar_system(model,
-                           *ephem,
-                           *time_ephemeris_ptr,
-                           sky_state,
-                           parallax,
-                           toas,
-                           caches,
-                           traced_index);
-    } else {
-        // '@'-only: bat = sat, no delays — still mark ready for the trace.
-        for (std::size_t i = 0; i < toas.size(); ++i) {
-            caches[i].barycentric_arrival_time = toas[i].site_arrival_time;
-            caches[i].barycentric_time_ready = true;
-            if (static_cast<long long>(i) == traced_index) {
-                trace_add(caches[i],
-                          "barycentric_time",
-                          "BAT = SAT as supplied (barycentric '@' TOA)");
+    // One timed call per stage; timings are recorded only when requested.
+    const auto timed = [timings](const char* name, const auto& run) {
+        if (timings == nullptr) {
+            run();
+            return;
+        }
+        const Clock::time_point stage_start = Clock::now();
+        run();
+        timings->push_back({ name, elapsed_ms_since(stage_start) });
+    };
+
+    timed("clock_corrections",
+          [&]() { stage_clock_corrections(model, toas, caches, traced_index); });
+    timed("solar_system", [&]() {
+        if (any_chain_site) {
+            stage_solar_system(model,
+                               *ephem,
+                               *time_ephemeris_ptr,
+                               sky_state,
+                               parallax,
+                               toas,
+                               caches,
+                               traced_index);
+        } else {
+            // '@'-only: bat = sat, no delays — still mark ready for the trace.
+            for (std::size_t i = 0; i < toas.size(); ++i) {
+                caches[i].barycentric_arrival_time = toas[i].site_arrival_time;
+                caches[i].barycentric_time_ready = true;
+                if (static_cast<long long>(i) == traced_index) {
+                    trace_add(caches[i],
+                              "barycentric_time",
+                              "BAT = SAT as supplied (barycentric '@' TOA)");
+                }
             }
         }
-    }
-    stage_shklovskii(model, caches, traced_index);
-    stage_binary_delay(model, toas, caches, traced_index);
+    });
+    timed("shklovskii", [&]() { stage_shklovskii(model, caches, traced_index); });
+    timed("binary_delay",
+          [&]() { stage_binary_delay(model, toas, caches, traced_index); });
     // Per-TOA jump matching must run for BOTH the fit and no-fit paths: the
     // spin phase (phaseJ) and the design matrix both depend on it. TEMPO2
     // does this in preProcessSimple.C "CHECK JUMPS", before any residuals.
-    match_jumps(model, toas, caches);
-    stage_spin_phase(model, caches, traced_index);
-    stage_residual_formation(model,
-                             ephem,
-                             time_ephemeris_ptr,
-                             sky_state,
-                             parallax,
-                             toas,
-                             caches,
-                             traced_index);
+    timed("match_jumps", [&]() { match_jumps(model, toas, caches); });
+    timed("spin_phase", [&]() { stage_spin_phase(model, caches, traced_index); });
+    timed("residual_formation", [&]() {
+        stage_residual_formation(model,
+                                 ephem,
+                                 time_ephemeris_ptr,
+                                 sky_state,
+                                 parallax,
+                                 toas,
+                                 caches,
+                                 traced_index);
+    });
 
     return caches;
 }

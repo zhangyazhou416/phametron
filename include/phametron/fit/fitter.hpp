@@ -54,10 +54,26 @@ struct FitSolution {
     unsigned int nparams = 0;
 };
 
+/// Which least-squares solver to use (`-qrfit` vs `-svdfit`).
+enum class SolverKind {
+    Qr,  ///< Householder QR (default; fast, well-conditioned fits)
+    Svd, ///< Golub-Reinsch SVD with a 1e-27 singular-value cutoff
+};
+
 /// Linear least squares by Householder QR on the whitened system.
-/// (TEMPO2 uses SVD; for the well-conditioned column scalings both share
-/// the same solution to double rounding — see docs/DEVIATIONS.md notes.)
+/// (For the well-conditioned column scalings QR and SVD share the same
+/// solution to double rounding — see docs/DEVIATIONS.md notes.)
 FitSolution solve_least_squares_qr(const DesignMatrix& design, bool rescale_by_chisq);
+
+/// Linear least squares by singular value decomposition — port of the
+/// Golub-Reinsch SVD least-squares routine (bidiagonalisation + QR
+/// iteration in long double, T2_SVD_TOL = 1e-27 cutoff, covariance from
+/// V D^-2 V^T). Gives the minimum-norm solution on rank-deficient systems.
+FitSolution solve_least_squares_svd(const DesignMatrix& design, bool rescale_by_chisq);
+
+/// Solve with the requested solver kind.
+FitSolution
+solve_least_squares(const DesignMatrix& design, bool rescale_by_chisq, SolverKind kind);
 
 /// Assemble the design matrix + residual vector for the model's fitted
 /// parameters (TEMPO2 t2Fit_getFitData + t2Fit_buildDesignMatrix port).

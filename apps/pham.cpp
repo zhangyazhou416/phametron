@@ -73,10 +73,10 @@ int main(int argc, char** argv)
     for (std::size_t i = 0; i + 1 < options.par_tim.size(); i += 2) {
         try {
             phametron::TimingModel model = phametron::read_par_file(options.par_tim[i]);
-            const phametron::TimFile tim =
-                phametron::read_tim_file(options.par_tim[i + 1]);
+            phametron::TimFile tim = phametron::read_tim_file(options.par_tim[i + 1]);
 
-            // --- 2. model edits (preProcess) -------------------------------
+            // --- 2. TOA selection + model edits (preProcess) ---------------
+            phametron::cli::apply_toa_selection(tim.toas, options);
             const long long nits =
                 phametron::cli::apply_set_tokens(model, options.set_tokens);
             phametron::cli::apply_fit_selection(model, options);
@@ -91,6 +91,7 @@ int main(int argc, char** argv)
             model.config().all_glitch_fit = options.allglitch;
             const bool do_fit = !options.nofit && phametron::has_fitted_parameters(model);
             std::vector<phametron::ToaCache> caches;
+            std::vector<phametron::StageTiming> timings; // filled when -tcheck
             if (do_fit) {
                 for (long long iteration = 0; iteration < nits; ++iteration) {
                     // residuals at the current model
@@ -105,26 +106,39 @@ int main(int argc, char** argv)
                         phametron::cli::dump_design_matrix(design,
                                                            options.design_dump_path);
                     }
-                    // least-squares solve + parameter update
+                    // least-squares solve (-svdfit selects the SVD solver)
+                    // + parameter update
+                    const phametron::SolverKind solver = options.svdfit
+                                                             ? phametron::SolverKind::Svd
+                                                             : phametron::SolverKind::Qr;
                     const phametron::FitSolution solution =
-                        phametron::solve_least_squares_qr(design, !options.norescale);
+                        phametron::solve_least_squares(design,
+                                                       !options.norescale,
+                                                       solver);
                     phametron::apply_parameter_updates(model, design, solution);
                 }
                 // post-fit residuals at the updated parameters
-                caches = phametron::compute_residuals(model,
-                                                      tim.toas,
-                                                      ephemeris.get(),
-                                                      options.trace_index);
+                caches =
+                    phametron::compute_residuals(model,
+                                                 tim.toas,
+                                                 ephemeris.get(),
+                                                 options.trace_index,
+                                                 options.tcheck ? &timings : nullptr);
                 phametron::cli::log_fit_result(tim.toas, caches, nits);
             } else {
                 // prefit residuals only (-nofit or nothing to fit)
-                caches = phametron::compute_residuals(model,
-                                                      tim.toas,
-                                                      ephemeris.get(),
-                                                      options.trace_index);
+                caches =
+                    phametron::compute_residuals(model,
+                                                 tim.toas,
+                                                 ephemeris.get(),
+                                                 options.trace_index,
+                                                 options.tcheck ? &timings : nullptr);
             }
 
             // --- 5. report + outputs ---------------------------------------
+            if (options.tcheck) {
+                phametron::cli::print_stage_timings(timings);
+            }
             phametron::cli::print_trace(options.trace_index, tim.toas, caches);
             phametron::cli::log_residual_summary(tim.toas, caches, do_fit);
             phametron::cli::write_outputs(model, tim, caches, options);
