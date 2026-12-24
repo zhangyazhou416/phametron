@@ -25,6 +25,7 @@
 #include "phametron/io/timfile.hpp"
 #include "phametron/model/noise.hpp"
 #include "phametron/pipeline/pipeline.hpp"
+#include "phametron/predict/polyco.hpp"
 
 #include <CLI/CLI.hpp>
 
@@ -105,6 +106,15 @@ int main(int argc, char** argv)
             // The cholesky path forces fitMode=1 (t2fit.C:168 "the Cholesky
             // fit is a weighted fit") — real errors in psr_e/ rese and MODE 1
             // in out.tim.
+            // --- 6. polyco generation (first pulsar, PREFIT model — the
+            // reference engine runs its -polyco block before the fit loop) --
+            if (i == 0 && !options.polyco_spec.empty()) {
+                phametron::PolycoSpec spec =
+                    phametron::cli::parse_polyco_spec(options.polyco_spec);
+                spec.file_prefix = options.polyco_file;
+                phametron::write_polyco(model, ephemeris.get(), spec);
+            }
+
             model.config().weighted_fit = options.weighted || gls_fit;
             model.config().all_glitch_fit = options.allglitch;
             const bool do_fit = !options.nofit && phametron::has_fitted_parameters(model);
@@ -171,6 +181,7 @@ int main(int argc, char** argv)
             phametron::cli::print_trace(options.trace_index, tim.toas, caches);
             phametron::cli::log_residual_summary(tim.toas, caches, do_fit);
             phametron::cli::write_outputs(model, tim, caches, options);
+
         } catch (const phametron::Error&) {
             ++failures; // PHAMETRON_THROW already logged the message at error level
         }

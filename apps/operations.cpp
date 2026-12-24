@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -152,6 +153,31 @@ void apply_toa_modifications(std::vector<ToaInput>& toas, const Options& options
 void apply_noise_inflation(const TimingModel& model, std::vector<ToaInput>& toas)
 {
     phametron::apply_noise_inflation(model, toas);
+}
+
+phametron::PolycoSpec parse_polyco_spec(const std::string& spec_text)
+{
+    // getInputs.C: sscanf("%s %s %d %d %s %s %s") — seven whitespace
+    // separated tokens, the numbers parsed with the long-double reader.
+    std::istringstream stream(spec_text);
+    std::string s1, s2, s3, site, s4, s5, s6;
+    int nspan = 0;
+    int ncoeff = 0;
+    if (!(stream >> s1 >> s2 >> nspan >> ncoeff >> s3 >> site >> s5)) {
+        PHAMETRON_THROW(InvalidArgument,
+                        "error parsing --polyco arguments! Have: \"{}\" "
+                        "(expected \"MJD1 MJD2 NSPAN NCOEFF MAXHA SITE FREQ\")",
+                        spec_text);
+    }
+    phametron::PolycoSpec spec;
+    spec.mjd_start = parse_set_value("MJD1", s1);
+    spec.mjd_end = parse_set_value("MJD2", s2);
+    spec.nspan = nspan;
+    spec.ncoeff = ncoeff;
+    spec.maxha = parse_set_value("MAXHA", s3);
+    spec.site = site;
+    spec.freq = parse_set_value("FREQ", s5);
+    return spec;
 }
 
 void sort_toas_by_sat(std::vector<ToaInput>& toas)

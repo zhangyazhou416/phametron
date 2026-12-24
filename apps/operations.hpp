@@ -13,6 +13,7 @@
 #include "phametron/model/timing_model.hpp"
 #include "phametron/model/toa.hpp"
 #include "phametron/pipeline/pipeline.hpp"
+#include "phametron/predict/polyco.hpp"
 
 #include <memory>
 #include <string>
@@ -40,6 +41,10 @@ void apply_noise_inflation(const TimingModel& model, std::vector<ToaInput>& toas
 /// -modify, -select: rewrite flags / apply the selection file
 /// (preProcessSimple2/3 position in the pre-process chain).
 void apply_toa_modifications(std::vector<ToaInput>& toas, const Options& options);
+
+/// Parse the -polyco argument string
+/// "MJD1 MJD2 NSPAN NCOEFF MAXHA SITE FREQ" (getInputs.C:206-208).
+phametron::PolycoSpec parse_polyco_spec(const std::string& spec_text);
 
 /// Sort the TOA sequence ascending in SAT — the permanent obsn reordering
 /// the reference engine performs once before a -dcf cholesky fit

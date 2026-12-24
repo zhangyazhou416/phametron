@@ -12,32 +12,35 @@ namespace phametron::cli {
 
 /// Flat option storage: one field per CLI flag (filled by configure_cli).
 struct Options {
-    std::vector<std::string> par_tim;      // -f par tim (repeatable)
-    std::string log_level;                 // --log-level
-    std::string resid_path;                // --resid
-    std::string outpar_path;               // -o/--outpar
-    std::string design_dump_path;          // --dump-design
-    std::string plot_device;               // --plot
-    std::string plot_kind = "time";        // --plot-kind
-    long long trace_index = -1;            // --trace
-    bool nofit = false;                    // -n
-    bool weighted = false;                 // -w
-    std::string clock_realization;         // --clock
-    std::vector<std::string> clock_dirs;   // --clkdir (repeatable)
-    std::string ephemeris_override;        // --ephemeris
-    std::vector<std::string> fit_params;   // --fit (repeatable)
-    std::vector<std::string> set_tokens;   // --set NAME VALUE (repeatable)
-    bool nojump = false;                   // --nojump
-    bool norescale = false;                // --norescale
-    std::string epoch_spec;                // --epoch centre|left|right|MJD
-    bool residuals_flag = false;           // --residuals -> residuals.dat
-    bool write_tim = false;                // --writetim  -> out.tim
-    bool newpar = false;                   // --newpar    -> new.par
-    bool qrfit = false;                    // --qrfit (accepted; QR is the solver)
-    bool svdfit = false;                   // --svdfit (warn: QR used)
-    std::string covariance_file;           // --dcf/--chol (error: not implemented)
-    bool allglitch = false;                // --allglitch (fit glitches anywhere)
-    bool tempo1 = false;                   // --tempo1 (legacy emulation mode)
+    std::vector<std::string> par_tim;    // -f par tim (repeatable)
+    std::string log_level;               // --log-level
+    std::string resid_path;              // --resid
+    std::string outpar_path;             // -o/--outpar
+    std::string design_dump_path;        // --dump-design
+    std::string plot_device;             // --plot
+    std::string plot_kind = "time";      // --plot-kind
+    long long trace_index = -1;          // --trace
+    bool nofit = false;                  // -n
+    bool weighted = false;               // -w
+    std::string clock_realization;       // --clock
+    std::vector<std::string> clock_dirs; // --clkdir (repeatable)
+    std::string ephemeris_override;      // --ephemeris
+    std::vector<std::string> fit_params; // --fit (repeatable)
+    std::vector<std::string> set_tokens; // --set NAME VALUE (repeatable)
+    bool nojump = false;                 // --nojump
+    bool norescale = false;              // --norescale
+    std::string epoch_spec;              // --epoch centre|left|right|MJD
+    bool residuals_flag = false;         // --residuals -> residuals.dat
+    bool write_tim = false;              // --writetim  -> out.tim
+    bool newpar = false;                 // --newpar    -> new.par
+    bool qrfit = false;                  // --qrfit (accepted; QR is the solver)
+    bool svdfit = false;                 // --svdfit (warn: QR used)
+    std::string covariance_file;
+    std::string polyco_spec; ///< -polyco "MJD1 MJD2 NSPAN NCOEFF MAXHA SITE FREQ"
+    std::string polyco_file; ///< -polyco_file output name prefix           //
+                             ///< --dcf/--chol (error: not implemented)
+    bool allglitch = false;  // --allglitch (fit glitches anywhere)
+    bool tempo1 = false;     // --tempo1 (legacy emulation mode)
     std::vector<std::string> filter_flags; // --filter (repeatable)
     std::vector<std::string> pass_flags;   // --pass (repeatable)
     std::string delete_file;               // --del

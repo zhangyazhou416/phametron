@@ -124,6 +124,13 @@ void configure_cli(CLI::App& app, Options& options)
     app.add_option("--dcf,--chol",
                    options.covariance_file,
                    "covariance function file for generalised least squares fitting");
+    app.add_option("--polyco",
+                   options.polyco_spec,
+                   "create a TEMPO1-style polyco file: \"MJD1 MJD2 NSPAN NCOEFF "
+                   "MAXHA SITE FREQ\"");
+    app.add_option("--polyco_file",
+                   options.polyco_file,
+                   "leading string for polyco output file names");
     app.add_flag("--allglitch",
                  options.allglitch,
                  "fit glitch parameters even outside the data span");

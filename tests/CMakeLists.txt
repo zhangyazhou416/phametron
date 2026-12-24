@@ -90,3 +90,12 @@ target_link_libraries(test_noise PRIVATE
     phametron_warnings
 )
 add_test(NAME noise_gls COMMAND test_noise)
+
+add_executable(test_polyco unit/test_polyco.cpp)
+target_compile_definitions(test_polyco PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+target_link_libraries(test_polyco PRIVATE
+    phametron::predict
+    phametron::io
+    phametron_warnings
+)
+add_test(NAME polyco_golden COMMAND test_polyco)

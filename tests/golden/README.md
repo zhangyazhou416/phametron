@@ -284,6 +284,35 @@ chisq 只计数据行、dof = 总行数 − 参数数）；第二傅里叶家族
 到先前约束行之后的全行数（对先前约束零耦合）；ECORR 拟合显式报错
 （DEVIATIONS #28）。
 
+## G8-polyco — TEMPO1 式 polyco（M5l，g8_polyco/）
+
+`--polyco "MJD1 MJD2 NSPAN NCOEFF MAXHA SITE FREQ"`（`-polyco_file` 作输出前缀）：
+按日绕过台站中天布置 Chebyshev 节点假 TOA（atimfake，31 点/组、±5 分钟余量、
+1e-8 日截断怪癖），过完整残差管线取模型相位（obsn.phase 的 phaseint 重组 +
+phas1 小数扣除，formResiduals.C:2204/2347-2350），每组 60 分钟做 Chebyshev 拟合
+转常规多项式系数（tzFit + chebpc + pcshft），写 `polyco_new.dat`（TEMPO1 格式，
+下游折叠工具的标准输入）与 `newpolyco.dat`（参考的长格式）。
+
+数据：`g8_polyco/`（G1 的 '@' 纯自转数据 + 参考文件；spec "55264.6 55265.6
+60 12 12 @ 1400"）。'@' 不需历表，CTEST 可独立运行。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g8_polyco/* "$tmp"/ && cd "$tmp"
+# 参考已入库（重生成需 tempo2）：
+#   tempo2 -f minimal.par minimal.tim -polyco "55264.6 55265.6 60 12 12 @ 1400"
+phametron/build/debug/apps/pham -f minimal.par minimal.tim \
+    --polyco "55264.6 55265.6 60 12 12 @ 1400"
+```
+
+M5l 结果（2026-12-24）：`polyco_new.dat` **全部字段逐位一致**（名字/日期/UTC/
+TMID/DM/doppler/rms/rphase/F0/site/span/ncoeff/频率/系数）；`newpolyco.dat`
+头字段逐位一致，rphase 在 4/48 组差 ~2e-9 周期、系数差至 2.1e-12 绝对
+（相位求和顺序的舍入底，DEVIATIONS #29）。'@' 的 doppler -9999.990 为参考
+自身单位怪癖。CTEST 回归点：tests/unit/test_polyco.cpp。
+
+**实现注记**：polyco 在拟合前运行（参考引擎的 -polyco 块位于主拟合循环之前
+——prefit 模型）；'@' 站假 TOA 全走 barycentric 语义；TZR 参考走其自身站链。
+
 后续组（G7 global…）随里程碑加入，流程相同。
 
 ## G5 — fitting（M4 验收）
