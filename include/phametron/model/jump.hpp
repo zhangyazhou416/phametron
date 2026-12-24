@@ -39,6 +39,7 @@ struct JumpSpec {
     std::string match_value;    ///< flag value (FlagMatch kind)
     double value = 0;           ///< jump amplitude (seconds)
     bool fitted = true;         ///< fit flag (0 disables)
+    bool global = false;        ///< fit flag 2: global jump (-global sessions)
     bool per_toa_scale = false; ///< true when the -flag value supplies jumpScale
     bool is_sat_jump = false;   ///< SATJUMP: applied at the clock-corrections
                                 ///< level (TEMPO2 obsn.correctionsTT path)

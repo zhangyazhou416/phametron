@@ -313,7 +313,34 @@ TMID/DM/doppler/rms/rphase/F0/site/span/ncoeff/频率/系数）；`newpolyco.dat
 **实现注记**：polyco 在拟合前运行（参考引擎的 -polyco 块位于主拟合循环之前
 ——prefit 模型）；'@' 站假 TOA 全走 barycentric 语义；TZR 参考走其自身站链。
 
-后续组（G7 global…）随里程碑加入，流程相同。
+## G7 — `-global` 联合拟合（M5m，g7_global/）
+
+`-global global.par`：全局 par 并入每个脉冲星（readParfileGlobal 语义），
+fit flag **2** 的参数为全局列——各模型的派生函数按本模型数据求值，装配为
+[全局, 模型 0 局部, 模型 1 局部, ...] 列序的单一增广 SVD（行按模型拼接、
+各自 error 白化、约束行原样附加），解按列映射缠回每个模型、经普通更新
+函数应用（全局参数值共享）。t2fit.C:356-534 逐式移植。
+
+数据：`g7_global/`——两个 '@' 脉冲星（psr_a/psr_b，各 12 TOA、局部 F1 拟合），
+`global.par`（全局 F0，flag 2）。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g7_global/* "$tmp"/ && cd "$tmp"
+# 参考已入库（重生成需 tempo2；多脉冲星 outpar 命名 NAME_1/NAME_2）：
+#   tempo2 -f psr_a.par psr_a.tim -f psr_b.par psr_b.tim \
+#       -global global.par -outpar t2_out.par
+phametron/build/debug/apps/pham -f psr_a.par psr_a.tim \
+    -f psr_b.par psr_b.tim --global global.par -o out.par
+```
+
+M5m 结果（2026-12-24）：全局 F0 两脉冲星**逐位一致**（rel 0.0）；F1 一致到
+7.3e-16 / 2.9e-16 相对；F1 误差 10 位一致。CTEST 回归点：
+tests/unit/test_global.cpp。
+
+**语义澄清**：JUMP 行的 fit flag 只区分 0/1——flag 2 = 不拟合（参考
+readParfile.C:306），不存在全局跳转旗标（DEVIATIONS #30）。
+
+后续组随里程碑加入，流程相同。
 
 ## G5 — fitting（M4 验收）
 

@@ -36,6 +36,8 @@ struct Options {
     bool qrfit = false;                  // --qrfit (accepted; QR is the solver)
     bool svdfit = false;                 // --svdfit (warn: QR used)
     std::string covariance_file;
+    std::string global_par;  ///< -global: parameter file whose flag-2 lines
+                             ///< fit jointly across all -f pairs
     std::string polyco_spec; ///< -polyco "MJD1 MJD2 NSPAN NCOEFF MAXHA SITE FREQ"
     std::string polyco_file; ///< -polyco_file output name prefix           //
                              ///< --dcf/--chol (error: not implemented)

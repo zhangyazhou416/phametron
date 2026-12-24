@@ -42,6 +42,11 @@ void apply_noise_inflation(const TimingModel& model, std::vector<ToaInput>& toas
 /// (preProcessSimple2/3 position in the pre-process chain).
 void apply_toa_modifications(std::vector<ToaInput>& toas, const Options& options);
 
+/// Merge a -global parameter file into an already-built model: every line
+/// applies through the read_par_file path; lines with fit flag 2 mark
+/// globally-fitted parameters (readParfileGlobal semantics).
+void merge_global_par(phametron::TimingModel& model, const std::string& path);
+
 /// Parse the -polyco argument string
 /// "MJD1 MJD2 NSPAN NCOEFF MAXHA SITE FREQ" (getInputs.C:206-208).
 phametron::PolycoSpec parse_polyco_spec(const std::string& spec_text);

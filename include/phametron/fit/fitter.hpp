@@ -33,6 +33,7 @@ namespace phametron {
 struct FitColumn {
     std::string parameter_name; ///< canonical name ("F0", "PB", "RAJ", ...)
     int element = 0;            ///< element index for array parameters
+    bool is_global = false;     ///< -global column (appended last per model)
     std::vector<double> values; ///< one entry per fitted TOA
 };
 
@@ -125,6 +126,21 @@ void match_jumps(const TimingModel& model,
 void apply_parameter_updates(TimingModel& model,
                              const DesignMatrix& design,
                              const FitSolution& solution);
+
+/// Solve the multi-model (-global) fit: each design carries
+/// [locals..., globals...] columns (the globals marked is_global, LAST per
+/// model as in fillFitInfo); the solve matrix orders them [globals, model-0
+/// locals, model-1 locals, ...] with rows concatenated per model (whitened
+/// by each model's own errors; constraint rows appended raw). Returns the
+/// solve-order solution plus, per model, the solve-column index of each of
+/// its design columns (t2fit.C:356-534's detangling in reverse).
+struct GlobalFitSolution {
+    FitSolution solution;
+    std::vector<std::vector<std::size_t>> model_column_map;
+};
+
+GlobalFitSolution solve_global_fit(const std::vector<DesignMatrix>& designs,
+                                   bool rescale_by_chisq);
 
 /// Postfit step of the TempoNest Fourier-GP fit (t2fit_postfit +
 /// subtractTNPoly, t2fit.C:560-745): with TNsubtractPoly&1 (the default),

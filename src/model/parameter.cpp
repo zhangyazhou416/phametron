@@ -188,7 +188,8 @@ void register_core_descriptors(ParameterRegistry& registry)
             value.value =
                 parse_number_strict(line.value_text, std::string(name) + " value");
             value.is_set = true;
-            value.is_fitted = line.fit_flag > 0;
+            value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
             value.fit_flag = line.fit_flag;
             model.set_parameter(std::move(value));
         };
@@ -347,7 +348,8 @@ void register_core_descriptors(ParameterRegistry& registry)
             value.name = normalize_param_name(line.name);
             value.value = parse_number_strict(line.value_text, "DM value");
             value.is_set = true;
-            value.is_fitted = line.fit_flag > 0;
+            value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
             model.set_parameter(std::move(value));
         };
         registry.add(std::move(d));
@@ -370,7 +372,8 @@ void register_spindown_descriptors(ParameterRegistry& registry)
             value.name = normalize_param_name(line.name);
             value.value = parse_number_strict(line.value_text, value.name + " value");
             value.is_set = true;
-            value.is_fitted = line.fit_flag > 0;
+            value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
             model.set_parameter(std::move(value));
         };
         registry.add(std::move(d));
@@ -386,7 +389,8 @@ void register_spindown_descriptors(ParameterRegistry& registry)
             value.name = "PEPOCH";
             value.value = parse_number_strict(line.value_text, "PEPOCH value");
             value.is_set = true;
-            value.is_fitted = line.fit_flag > 0;
+            value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
             model.set_parameter(std::move(value));
         };
         registry.add(std::move(d));

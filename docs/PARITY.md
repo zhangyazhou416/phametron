@@ -135,9 +135,11 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
   - 协方差拟合（`-dcf`/cholesky 文件、TNRed/TNDM/TNGroup/TNChrom 谱参数）→
     `NoiseModel::covariance()`，GLS 路径（Cholesky 分解协方差）作为 `LinearFitter` 第四实现；
   - TempoNest 参数（TN*）解析与信号注入语义保持（`TNsubtractRed` 等开关照搬）。
-- 全局拟合：`Session` 持多个 `TimingModel`，全局参数（如 GBT 台站钟差）用
-  `GlobalFitContext` 连接设计矩阵分块——替代 TEMPO2 的 `forceGlobalFit` 全局变量与
-  `fitFlag=2` 魔数。
+- 全局拟合：**已落地 M5m**——`solve_global_fit` 把各模型的增广设计
+  （[局部..., 全局...] 列、各自的 error 白化、约束行原样附加）装配为
+  [全局, 模型 0 局部, 模型 1 局部, ...] 列序的单一 long-double SVD，
+  `model_column_map` 把解缠回每个模型（t2fit.C:356-534 的逆过程）；
+  全局参数经普通更新函数应用到每个模型（值共享）。
 - 迭代与收敛、`START/FINISH` 区间、`-norescale`、链接参数（linkFrom/linkTo →
   `ParameterLink{source, target}` 显式结构）全部保留语义。
 
@@ -157,7 +159,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | `-writetim` | 同义：写 out.tim（FORMAT 1 + MODE 1，删除行 `C` 前缀，writeTim 布局） | ✅ |
 | `-gr plugin` / `-output plugin` | 计算类插件移植后可用；GUI 插件见 §11 | 延后 |
 | `-polyco "args"` / `-polyco_file` | 同义：TEMPO1 式 polyco 生成（polyco.C 逐式移植，M5l；`-pred` Chebyshev 预测器未做，显式未支持） | ✅ |
-| `-global g.par` | 支持（全局拟合） | G7 |
+| `-global g.par` | 同义：全局 par 并入每个脉冲星，fit flag 2 参数联合拟合（t2fit.C:356-534 增广装配逐式移植；M5m；golden G7 F0 逐位一致）。注：参考引擎的 JUMP fit flag 只认 0/1（flag 2 = 不拟合，readParfile.C:295-334），Phametron 同语义 | ✅ |
 | `-clock c` | 同义：覆盖 par CLK 目标实现 | ✅ |
 | `-clkdir d` | 同义：额外钟表搜索目录（先于 $TEMPO2/clock，badness 0） | ✅ |
 | `-ephemeris e` | 同义（名称或显式路径；注：此版本 tempo2 无该选项，pham 作为等义扩展） | ✅ |
@@ -190,7 +192,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | G4 binary | 13 个二元模型各一组文献算例 | M3 |
 | G5 fit | F0/F1/RAJ/DECJ/PX/DM 联合拟合、jump、DMX | M4 |
 | G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致） |
-| G7 global | 双脉冲星全局拟合、台站全局参数 | M5 |
+| G7 global | 双脉冲星全局拟合、台站全局参数 | ✅ M5m（g7_global/：两脉冲星 + 全局 F0，F0 逐位一致、F1 机器精度、误差 10 位一致；CTEST test_global） |
 | G8 output | residuals/new.par/polyco 文件逐值 | ✅（residuals/out.tim M5c；polyco M5l：g8_polyco/ 头字段与 rphase 逐位一致，系数至舍入底） |
 
 生成方式：用系统 TEMPO2 对 `tests/golden/data/` 跑出基准（脚本入库，可重生成）；

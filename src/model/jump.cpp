@@ -56,6 +56,8 @@ JumpSpec parse_jump_spec(const std::string& rest)
         }
         return 0.0;
     };
+    // TEMPO2 readParfile.C:295-334: only flag 1 fits — v5 != 1 (including
+    // 2) sets fitJump = 0. There is no global-jump flag in the reference.
     const auto fitted_token = [&tokens](std::size_t index) {
         if (index < tokens.size()) {
             return tokens[index] == "1";

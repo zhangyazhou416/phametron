@@ -72,6 +72,133 @@ int main(int argc, char** argv)
         return status;
     }
 
+    // --- -global session: all -f pairs fit jointly --------------------------
+    // (readParfileGlobal merges the global par into every pulsar; t2fit.C's
+    // doGlobalFit branch assembles [globals, per-pulsar locals] into ONE
+    // augmented SVD, then detangles the estimates per pulsar.)
+    if (!options.global_par.empty()) {
+        if (!options.covariance_file.empty()) {
+            std::fprintf(stderr,
+                         "pham: -global with -dcf covariance fitting is not "
+                         "supported yet\n");
+            return 1;
+        }
+        if (options.par_tim.size() < 2) {
+            std::fprintf(stderr, "pham: -global needs at least one -f par tim pair\n");
+            return 1;
+        }
+        int session_failures = 0;
+        try {
+            struct SessionModel {
+                phametron::TimingModel model;
+                phametron::TimFile tim;
+                std::vector<phametron::ToaCache> caches;
+                std::vector<phametron::StageTiming> timings;
+            };
+            std::vector<SessionModel> session(options.par_tim.size() / 2);
+
+            long long nits = 1;
+            std::unique_ptr<phametron::Ephemeris> ephemeris;
+            for (std::size_t i = 0; i + 1 < options.par_tim.size(); i += 2) {
+                SessionModel& entry = session[i / 2];
+                entry.model = phametron::read_par_file(options.par_tim[i]);
+                entry.tim = phametron::read_tim_file(options.par_tim[i + 1]);
+
+                phametron::merge_tim_noise(entry.model, entry.tim.header.noise);
+                phametron::cli::apply_toa_selection(entry.tim.toas, options);
+                phametron::cli::apply_noise_inflation(entry.model, entry.tim.toas);
+                phametron::cli::apply_toa_modifications(entry.tim.toas, options);
+                nits = phametron::cli::apply_set_tokens(entry.model, options.set_tokens);
+                phametron::cli::apply_fit_selection(entry.model, options);
+                phametron::cli::apply_model_overrides(entry.model, entry.tim, options);
+                entry.model.config().global_fit = true;
+                entry.model.config().weighted_fit = options.weighted;
+                entry.model.config().all_glitch_fit = options.allglitch;
+                if (i == 0) {
+                    ephemeris =
+                        phametron::cli::open_ephemeris(entry.model,
+                                                       options.ephemeris_override);
+                }
+            }
+            // readParfileGlobal: the global file merges into EVERY pulsar.
+            for (SessionModel& entry : session) {
+                phametron::cli::merge_global_par(entry.model, options.global_par);
+            }
+
+            const bool do_fit =
+                !options.nofit && phametron::has_fitted_parameters(session[0].model);
+            if (do_fit) {
+                for (long long iteration = 0; iteration < nits; ++iteration) {
+                    std::vector<phametron::DesignMatrix> designs;
+                    for (SessionModel& entry : session) {
+                        entry.caches = phametron::compute_residuals(entry.model,
+                                                                    entry.tim.toas,
+                                                                    ephemeris.get());
+                        designs.push_back(phametron::build_design_matrix(entry.model,
+                                                                         entry.tim.toas,
+                                                                         entry.caches));
+                    }
+                    const phametron::GlobalFitSolution global =
+                        phametron::solve_global_fit(std::move(designs),
+                                                    !options.norescale);
+                    for (std::size_t m = 0; m < session.size(); ++m) {
+                        SessionModel& entry = session[m];
+                        phametron::FitSolution mapped;
+                        const auto& map = global.model_column_map[m];
+                        mapped.updates.resize(map.size());
+                        mapped.uncertainties.resize(map.size());
+                        for (std::size_t k = 0; k < map.size(); ++k) {
+                            mapped.updates[k] = global.solution.updates[map[k]];
+                            mapped.uncertainties[k] =
+                                global.solution.uncertainties[map[k]];
+                        }
+                        mapped.chi_squared = global.solution.chi_squared;
+                        mapped.ndata = global.solution.ndata;
+                        mapped.nparams = global.solution.nparams;
+                        phametron::apply_parameter_updates(entry.model,
+                                                           designs[m],
+                                                           mapped);
+                        phametron::subtract_tn_poly(entry.model,
+                                                    entry.tim.toas,
+                                                    entry.caches);
+                    }
+                }
+            }
+            for (std::size_t m = 0; m < session.size(); ++m) {
+                SessionModel& entry = session[m];
+                entry.caches = phametron::compute_residuals(
+                    entry.model,
+                    entry.tim.toas,
+                    ephemeris.get(),
+                    options.trace_index,
+                    options.tcheck ? &entry.timings : nullptr);
+                if (options.tcheck) {
+                    phametron::cli::print_stage_timings(entry.timings);
+                }
+                phametron::cli::print_trace(options.trace_index,
+                                            entry.tim.toas,
+                                            entry.caches);
+                phametron::cli::log_residual_summary(entry.tim.toas,
+                                                     entry.caches,
+                                                     do_fit);
+                // Per-model outputs: the reference names multi-pulsar
+                // outpars NAME_1, NAME_2, ... (textOutput.C:1246).
+                phametron::cli::Options model_options = options;
+                if (!model_options.outpar_path.empty() && session.size() > 1) {
+                    model_options.outpar_path += "_" + std::to_string(m + 1);
+                }
+                phametron::cli::write_outputs(entry.model,
+                                              entry.tim,
+                                              entry.caches,
+                                              model_options);
+            }
+        } catch (const phametron::Error&) {
+            ++session_failures;
+        }
+        phametron::log::flush();
+        return session_failures > 0 ? 1 : 0;
+    }
+
     // --- one run per -f par tim pair ---------------------------------------
     int failures = 0;
     for (std::size_t i = 0; i + 1 < options.par_tim.size(); i += 2) {

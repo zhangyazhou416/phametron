@@ -43,11 +43,12 @@ bool tokenize_par_line(const std::string& raw, ParsedParLine& parsed, int line_n
     }
     parsed.value_text = value_token;
 
-    // Optional trailing fit flag (TEMPO2 convention: 1 = fit, 0 = don't).
+    // Optional trailing fit flag (TEMPO2 convention: 1 = fit, 0 = don't,
+    // 2 = fit globally in a -global session).
     std::string flag_token;
     if (stream >> flag_token) {
-        if (flag_token == "0" || flag_token == "1") {
-            parsed.fit_flag = flag_token == "0" ? 0 : 1;
+        if (flag_token == "0" || flag_token == "1" || flag_token == "2") {
+            parsed.fit_flag = flag_token == "0" ? 0 : (flag_token == "1" ? 1 : 2);
         } else {
             // Not a fit flag — it belongs to multi-token parameters (JUMP...).
             parsed.extra.push_back(flag_token);
@@ -62,6 +63,127 @@ bool tokenize_par_line(const std::string& raw, ParsedParLine& parsed, int line_n
 
 } // namespace
 
+/// Apply one parsed .par line to the model — the read_par_file line path,
+/// including the JUMP/SIFUNC/ORBIFUNC special cases. Exported so a -global
+/// parameter file can be merged into already-built models.
+void apply_par_line_to_model(TimingModel& model,
+                             const std::string& raw_line,
+                             const ParsedParLine& parsed,
+                             const std::string& path,
+                             int line_number)
+{
+    const ParameterRegistry& registry = parameter_registry();
+
+
+    // JUMP/SATJUMP carry the rest-of-line as the condition+value spec —
+    // tokenize before the registry lookup (TEMPO2 reads the raw line).
+    const std::string upper_name = normalize_param_name(parsed.name);
+    // SIFUNC <mode>: table interpolation selector (1 = sinc, 2 = linear)
+    // — readParfile.C:573 stores it in param_ifunc.val[0], which the
+    // ELL1 ORBIFUNC block reads to choose its interpolation.
+    if (upper_name == "SIFUNC") {
+        std::istringstream rest_stream(raw_line);
+        std::string keyword;
+        int mode = 0;
+        rest_stream >> keyword >> mode;
+        model.config().ifunc_mode = mode;
+        return;
+    }
+    // ORBIFUNC<n> T V E (readParfile.C:1549): the index is written
+    // glued to the keyword ("ORBIFUNC3 ...") — sscanf(str+8) reads it
+    // from inside the token; a space before the number is unparseable
+    // in TEMPO2 itself (the number lands on stack garbage).
+    if (upper_name.rfind("ORBIFUNC", 0) == 0 && upper_name.size() > 8) {
+        const std::string index_text = upper_name.substr(8);
+        int index = 0;
+        try {
+            index = std::stoi(index_text);
+        } catch (const std::invalid_argument&) {
+            index = -1;
+        }
+        if (index < 1) {
+            PHAMETRON_THROW(ParFileError,
+                            "{}:{}: ORBIFUNC index must be a positive integer "
+                            "glued to the keyword (e.g. 'ORBIFUNC3 ...')",
+                            path,
+                            line_number);
+        }
+        // The row carries <T(MJD)> <V(orbits)> [<E>] after the keyword.
+        std::istringstream rest_stream(raw_line);
+        std::string keyword;
+        double time_mjd = 0, value_orbits = 0;
+        rest_stream >> keyword >> time_mjd >> value_orbits;
+        model.add_orbifunc_entry(index, time_mjd, value_orbits);
+        return;
+    }
+    if (upper_name == "JUMP" || upper_name == "SATJUMP") {
+        std::string rest = raw_line;
+        const std::size_t first = rest.find_first_not_of(" \t");
+        if (first != std::string::npos) {
+            rest = rest.substr(first);
+        }
+        // Strip the keyword itself (first token) and pass the remainder.
+        const std::size_t keyword_end = rest.find_first_of(" \t");
+        if (keyword_end != std::string::npos) {
+            rest = rest.substr(keyword_end + 1);
+        } else {
+            rest.clear();
+        }
+        try {
+            JumpSpec jump = parse_jump_spec(rest);
+            if (upper_name == "SATJUMP") {
+                jump.is_sat_jump = true;
+            }
+            model.add_jump(std::move(jump));
+        } catch (const Error& error) {
+            PHAMETRON_THROW(ParFileError, "{}:{}: {}", path, line_number, error.what());
+        }
+        return;
+    }
+
+    const ParameterDescriptor* descriptor = registry.lookup(parsed.name);
+    if (descriptor == nullptr) {
+        // Unknown parameters are preserved verbatim and echoed on output —
+        // never silently dropped (docs/DESIGN.md §11).
+        PHAMETRON_LOG_WARN("io.parfile",
+                           "unknown parameter '{}' at {}:{} — kept verbatim",
+                           parsed.name,
+                           path,
+                           line_number);
+        model.add_unknown_line(raw_line);
+        return;
+    }
+    try {
+        descriptor->apply(model, parsed);
+    } catch (const Error& error) {
+        // Re-throw with file/line context attached.
+        PHAMETRON_THROW(ParFileError, "{}:{}: {}", path, line_number, error.what());
+    }
+}
+
+std::vector<std::pair<std::string, ParsedParLine>>
+tokenize_par_file(const std::string& path)
+{
+    std::ifstream file(path);
+    if (!file) {
+        PHAMETRON_THROW(FileNotFound,
+                        "cannot open par file '{}' (errno {})",
+                        path,
+                        errno);
+    }
+    std::vector<std::pair<std::string, ParsedParLine>> lines;
+    std::string raw_line;
+    int line_number = 0;
+    while (std::getline(file, raw_line)) {
+        ++line_number;
+        ParsedParLine parsed;
+        if (tokenize_par_line(raw_line, parsed, line_number)) {
+            lines.emplace_back(raw_line, std::move(parsed));
+        }
+    }
+    return lines;
+}
+
 TimingModel read_par_file(const std::string& path)
 {
     std::ifstream file(path);
@@ -73,8 +195,6 @@ TimingModel read_par_file(const std::string& path)
     }
 
     TimingModel model;
-    const ParameterRegistry& registry = parameter_registry();
-
     std::string raw_line;
     int line_number = 0;
     while (std::getline(file, raw_line)) {
@@ -83,97 +203,8 @@ TimingModel read_par_file(const std::string& path)
         if (!tokenize_par_line(raw_line, parsed, line_number)) {
             continue; // blank or comment
         }
-
-        // JUMP/SATJUMP carry the rest-of-line as the condition+value spec —
-        // tokenize before the registry lookup (TEMPO2 reads the raw line).
-        const std::string upper_name = normalize_param_name(parsed.name);
-        // SIFUNC <mode>: table interpolation selector (1 = sinc, 2 = linear)
-        // — readParfile.C:573 stores it in param_ifunc.val[0], which the
-        // ELL1 ORBIFUNC block reads to choose its interpolation.
-        if (upper_name == "SIFUNC") {
-            std::istringstream rest_stream(raw_line);
-            std::string keyword;
-            int mode = 0;
-            rest_stream >> keyword >> mode;
-            model.config().ifunc_mode = mode;
-            continue;
-        }
-        // ORBIFUNC<n> T V E (readParfile.C:1549): the index is written
-        // glued to the keyword ("ORBIFUNC3 ...") — sscanf(str+8) reads it
-        // from inside the token; a space before the number is unparseable
-        // in TEMPO2 itself (the number lands on stack garbage).
-        if (upper_name.rfind("ORBIFUNC", 0) == 0 && upper_name.size() > 8) {
-            const std::string index_text = upper_name.substr(8);
-            int index = 0;
-            try {
-                index = std::stoi(index_text);
-            } catch (const std::invalid_argument&) {
-                index = -1;
-            }
-            if (index < 1) {
-                PHAMETRON_THROW(ParFileError,
-                                "{}:{}: ORBIFUNC index must be a positive integer "
-                                "glued to the keyword (e.g. 'ORBIFUNC3 ...')",
-                                path,
-                                line_number);
-            }
-            // The row carries <T(MJD)> <V(orbits)> [<E>] after the keyword.
-            std::istringstream rest_stream(raw_line);
-            std::string keyword;
-            double time_mjd = 0, value_orbits = 0;
-            rest_stream >> keyword >> time_mjd >> value_orbits;
-            model.add_orbifunc_entry(index, time_mjd, value_orbits);
-            continue;
-        }
-        if (upper_name == "JUMP" || upper_name == "SATJUMP") {
-            std::string rest = raw_line;
-            const std::size_t first = rest.find_first_not_of(" \t");
-            if (first != std::string::npos) {
-                rest = rest.substr(first);
-            }
-            // Strip the keyword itself (first token) and pass the remainder.
-            const std::size_t keyword_end = rest.find_first_of(" \t");
-            if (keyword_end != std::string::npos) {
-                rest = rest.substr(keyword_end + 1);
-            } else {
-                rest.clear();
-            }
-            try {
-                JumpSpec jump = parse_jump_spec(rest);
-                if (upper_name == "SATJUMP") {
-                    jump.is_sat_jump = true;
-                }
-                model.add_jump(std::move(jump));
-            } catch (const Error& error) {
-                PHAMETRON_THROW(ParFileError,
-                                "{}:{}: {}",
-                                path,
-                                line_number,
-                                error.what());
-            }
-            continue;
-        }
-
-        const ParameterDescriptor* descriptor = registry.lookup(parsed.name);
-        if (descriptor == nullptr) {
-            // Unknown parameters are preserved verbatim and echoed on output —
-            // never silently dropped (docs/DESIGN.md §11).
-            PHAMETRON_LOG_WARN("io.parfile",
-                               "unknown parameter '{}' at {}:{} — kept verbatim",
-                               parsed.name,
-                               path,
-                               line_number);
-            model.add_unknown_line(raw_line);
-            continue;
-        }
-        try {
-            descriptor->apply(model, parsed);
-        } catch (const Error& error) {
-            // Re-throw with file/line context attached.
-            PHAMETRON_THROW(ParFileError, "{}:{}: {}", path, line_number, error.what());
-        }
+        apply_par_line_to_model(model, raw_line, parsed, path, line_number);
     }
-
     PHAMETRON_LOG_INFO("io.parfile",
                        "loaded {}: {} parameters, {} unknown lines, name='{}'",
                        path,
@@ -329,6 +360,9 @@ void write_par_file(const TimingModel& model,
         } else {
             file << value->text;
         }
+        // textOutput writes flag/err only for flag-1 params; a -global
+        // (flag-2) parameter echoes its value alone (the flag returns via
+        // the next -global run's par).
         if (value->is_fitted) {
             file << " 1";
             const auto it = uncertainties.find(descriptor.name);
@@ -367,7 +401,7 @@ void write_par_file(const TimingModel& model,
             std::snprintf(buffer, sizeof(buffer), " %.17Lg", value->value);
             file << buffer;
         }
-        file << (jump.fitted ? " 1" : " 0") << "\n";
+        file << (jump.global ? " 2" : (jump.fitted ? " 1" : " 0")) << "\n";
     }
 
     write_noise_block(file, model.noise());

@@ -3,6 +3,7 @@ set(PHAMETRON_FIT_SOURCES
     qr.cpp
     svd.cpp
     design_matrix.cpp
+    global_fit.cpp
     noise_model.cpp
     updates.cpp
 )

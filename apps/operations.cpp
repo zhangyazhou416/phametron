@@ -56,7 +56,8 @@ std::map<std::string, double> fitted_uncertainties(const TimingModel& model)
 {
     std::map<std::string, double> uncertainties;
     for (const auto& [name, parameter] : model.parameters()) {
-        if (parameter.is_fitted && parameter.uncertainty > 0) {
+        if ((parameter.is_fitted || parameter.is_global_fit)
+            && parameter.uncertainty > 0) {
             uncertainties[name] = parameter.uncertainty;
         }
     }
@@ -153,6 +154,19 @@ void apply_toa_modifications(std::vector<ToaInput>& toas, const Options& options
 void apply_noise_inflation(const TimingModel& model, std::vector<ToaInput>& toas)
 {
     phametron::apply_noise_inflation(model, toas);
+}
+
+void merge_global_par(phametron::TimingModel& model, const std::string& path)
+{
+    const auto lines = phametron::tokenize_par_file(path);
+    for (const auto& [raw_line, parsed] : lines) {
+        phametron::apply_par_line_to_model(model,
+                                           raw_line,
+                                           parsed,
+                                           path,
+                                           parsed.line_number);
+    }
+    PHAMETRON_LOG_INFO("cli", "merged global par {}: {} lines", path, lines.size());
 }
 
 phametron::PolycoSpec parse_polyco_spec(const std::string& spec_text)

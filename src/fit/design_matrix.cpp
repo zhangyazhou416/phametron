@@ -957,9 +957,6 @@ DesignMatrix build_design_matrix(TimingModel& model,
     const NoiseParameters& noise = model.noise();
     const bool red_enabled = noise.tn_red_amp != 0 && noise.tn_red_gam != 0;
     const bool dm_enabled = noise.tn_dm_amp != 0 && noise.tn_dm_gam != 0;
-    if (!red_enabled && !dm_enabled) {
-        return design;
-    }
     // The reference engine adds per-epoch jitter columns + jitter
     // constraints whenever ECORR is set (constraints_nestlike jitter path);
     // that machinery is a later milestone — fail loudly rather than
@@ -971,38 +968,96 @@ DesignMatrix build_design_matrix(TimingModel& model,
                         "lines or wait for it");
     }
 
-    const double maxtspan = static_cast<double>(model.numeric_or("FINISH", 0.0L)
-                                                - model.numeric_or("START", 0.0L));
-    design.data_rows = nfit;
-    const int red_count = red_enabled ? noise.tn_red_c + noise.tn_red_log_freqs : 0;
-    const int dm_count = dm_enabled ? noise.tn_dm_c + noise.tn_dm_log_freqs : 0;
-    if (red_count > 0) {
-        append_fourier_family(design,
-                              FourierKind::Red,
-                              model,
-                              noise,
-                              toas,
-                              caches,
-                              design.observation_indices,
-                              static_cast<double>(pepoch),
-                              "TNREDSIN",
-                              "TNREDCOS",
-                              red_count,
-                              maxtspan);
+    if (red_enabled || dm_enabled) {
+        const double maxtspan = static_cast<double>(model.numeric_or("FINISH", 0.0L)
+                                                    - model.numeric_or("START", 0.0L));
+        design.data_rows = nfit;
+        const int red_count = red_enabled ? noise.tn_red_c + noise.tn_red_log_freqs : 0;
+        const int dm_count = dm_enabled ? noise.tn_dm_c + noise.tn_dm_log_freqs : 0;
+        if (red_count > 0) {
+            append_fourier_family(design,
+                                  FourierKind::Red,
+                                  model,
+                                  noise,
+                                  toas,
+                                  caches,
+                                  design.observation_indices,
+                                  static_cast<double>(pepoch),
+                                  "TNREDSIN",
+                                  "TNREDCOS",
+                                  red_count,
+                                  maxtspan);
+        }
+        if (dm_count > 0) {
+            append_fourier_family(design,
+                                  FourierKind::Dm,
+                                  model,
+                                  noise,
+                                  toas,
+                                  caches,
+                                  design.observation_indices,
+                                  static_cast<double>(pepoch),
+                                  "TNREDDMSIN",
+                                  "TNREDDMCOS",
+                                  dm_count,
+                                  maxtspan);
+        }
     }
-    if (dm_count > 0) {
-        append_fourier_family(design,
-                              FourierKind::Dm,
-                              model,
-                              noise,
-                              toas,
-                              caches,
-                              design.observation_indices,
-                              static_cast<double>(pepoch),
-                              "TNREDDMSIN",
-                              "TNREDDMCOS",
-                              dm_count,
-                              maxtspan);
+
+    // --- -global columns: fit-flag-2 parameters, appended LAST -------------
+    // (t2fit.C fillFitInfo copies the global fitinfo after the locals; the
+    // derivatives are the standard per-parameter functions evaluated on
+    // THIS pulsar's data.)
+    if (model.config().global_fit) {
+        struct PendingGlobal {
+            std::string name;
+            std::size_t jump_index = 0;
+        };
+        std::vector<PendingGlobal> globals_pending;
+        for (const auto& [name, parameter] : model.parameters()) {
+            if (!parameter.is_global_fit) {
+                continue;
+            }
+            const ColumnFamily family = fit_column_family(name);
+            if (family == ColumnFamily::Marker) {
+                continue;
+            }
+            globals_pending.push_back(
+                { name,
+                  family == ColumnFamily::Jump
+                      ? static_cast<std::size_t>(std::stoul(name.substr(4))) - 1
+                      : 0 });
+        }
+        std::sort(globals_pending.begin(),
+                  globals_pending.end(),
+                  [](const PendingGlobal& a, const PendingGlobal& b) {
+                      return a.name < b.name;
+                  });
+        for (const PendingGlobal& entry : globals_pending) {
+            const std::string& name = entry.name;
+            const ColumnFamily family = fit_column_family(name);
+            if (family == ColumnFamily::Jump && entry.jump_index < model.jumps().size()
+                && model.jumps()[entry.jump_index].is_sat_jump) {
+                continue;
+            }
+            FitColumn column;
+            column.parameter_name = name;
+            column.is_global = true;
+            column.values.resize(nfit);
+            for (std::size_t row = 0; row < nfit; ++row) {
+                const std::size_t obs = design.observation_indices[row];
+                const ColumnContext ctx{
+                    model,
+                    toas[obs],
+                    caches[obs],
+                    name,
+                    obs,
+                    static_cast<double>(caches[obs].barycentric_arrival_time.days - pepoch)
+                };
+                column.values[row] = fit_column_value(family, ctx);
+            }
+            design.columns.push_back(std::move(column));
+        }
     }
     return design;
 }

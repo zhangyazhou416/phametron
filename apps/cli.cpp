@@ -124,6 +124,10 @@ void configure_cli(CLI::App& app, Options& options)
     app.add_option("--dcf,--chol",
                    options.covariance_file,
                    "covariance function file for generalised least squares fitting");
+    app.add_option("--global",
+                   options.global_par,
+                   "global parameter file: lines with fit flag 2 fit jointly "
+                   "across all -f pairs");
     app.add_option("--polyco",
                    options.polyco_spec,
                    "create a TEMPO1-style polyco file: \"MJD1 MJD2 NSPAN NCOEFF "

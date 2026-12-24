@@ -19,6 +19,7 @@
 
 #include <map>
 #include <string>
+#include <utility>
 
 namespace phametron {
 
@@ -27,6 +28,20 @@ namespace phametron {
 ///   - FileNotFound when the file cannot be opened (message: path + errno)
 ///   - ParFileError on unparseable values (message carries file:line)
 TimingModel read_par_file(const std::string& path);
+
+/// Apply one parsed .par line to the model — the read_par_file line path
+/// (JUMP/SIFUNC/ORBIFUNC special cases included). Used by -global merges.
+void apply_par_line_to_model(TimingModel& model,
+                             const std::string& raw_line,
+                             const ParsedParLine& parsed,
+                             const std::string& path,
+                             int line_number);
+
+/// Tokenize a par file into (raw line, parsed) pairs — comments/blanks
+/// skipped; the raw text feeds the JUMP condition parser.
+/// Throws FileNotFound when the file cannot be opened.
+std::vector<std::pair<std::string, ParsedParLine>>
+tokenize_par_file(const std::string& path);
 
 /// Write a TimingModel back out in TEMPO2-compatible format (post-fit .par).
 /// Parameters that were set print as `NAME VALUE [FIT]`; unknown lines are

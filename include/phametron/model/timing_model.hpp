@@ -39,6 +39,10 @@ struct ParameterValue {
     long_double uncertainty = 0;   ///< error bar from .par or fit
     long_double prefit_value = 0;  ///< snapshot before fitting
     bool is_fitted = false;        ///< fit flag from .par (1 = fit)
+    bool is_global_fit = false;    ///< fit flag 2: fitted GLOBALLY across
+                                   ///< pulsars in a -global session (the
+                                   ///< value lives in every model, updated
+                                   ///< identically)
     int fit_flag = 0;              ///< raw par fit flag. START/FINISH reuse it:
                                    ///< 1 = bound in SAT, 2 = bound in BAT
                                    ///< (TEMPO2 t2Fit.C fitFlag 1/2 semantics)
@@ -66,6 +70,8 @@ struct PulsarParConfig {
     bool planet_shapiro = true;    ///< TEMPO2 PLANET_SHAPIRO default
     bool troposphere = true;     ///< TEMPO2 correctTroposphere default (delay wired M2b)
     bool weighted_fit = false;   ///< TEMPO2 fitMode: 0 = unweighted (default)
+    bool global_fit = false;     ///< TEMPO2 -global: fit flag-2 parameters
+                                 ///< jointly across the session's pulsars
     bool all_glitch_fit = false; ///< TEMPO2 -allglitch (forceAlwaysFitForGlitches):
                                  ///< fit glitch params even outside the data span
     bool ecl_coord = false;      ///< ecliptic coordinate par (ELONG/ELAT family seen)

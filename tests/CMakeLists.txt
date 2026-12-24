@@ -99,3 +99,13 @@ target_link_libraries(test_polyco PRIVATE
     phametron_warnings
 )
 add_test(NAME polyco_golden COMMAND test_polyco)
+
+add_executable(test_global unit/test_global.cpp)
+target_compile_definitions(test_global PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+target_link_libraries(test_global PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME global_fit_golden COMMAND test_global)
