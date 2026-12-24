@@ -13,7 +13,7 @@ golden 基准逐一对拍验证。
 
 ---
 
-## 为什么是 Phametron
+## 为什么是 PHAMETRON
 
 | | |
 |---|---|
@@ -23,7 +23,7 @@ golden 基准逐一对拍验证。
 ## 构建
 
 依赖：CMake ≥ 3.18、C++17 编译器、运行时数据目录（源码树内 `config/`：钟文件、
-历表、观测台表、EOP 等）。Phametron 通过 `$PHAMETRON` 定位它：
+历表、观测台表、EOP 等）。PHAMETRON 通过 `$PHAMETRON` 定位它：
 
 ```bash
 export PHAMETRON=$PWD/config        # 构建树内运行
@@ -58,7 +58,7 @@ cmake --install build/release --prefix ~/.local --component dev       # 只要�
 | 组件 | 文件 |
 |------|------|
 | `runtime` | `<prefix>/bin/pham` —— 命令行程序 · `<prefix>/config/` —— 运行时数据目录 |
-| `dev` | `<prefix>/include/phametron/` —— 库头文件 |
+| `dev` | `<prefix>/include/PHAMETRON/` —— 库头文件 |
 
 安装时同时把数据目录位置写入你的 shell 启动文件，按 `$SHELL` 自动选择：
 
@@ -69,7 +69,7 @@ cmake --install build/release --prefix ~/.local --component dev       # 只要�
 | `fish` | `~/.config/fish/config.fish` | `set -gx PHAMETRON "<prefix>/config"` |
 | 其他 | `~/.profile` | `export PHAMETRON="<prefix>/config"` |
 
-写入内容包在 `# >>> phametron >>> … # <<< phametron <<<` 标记块里，重复安装会
+写入内容包在 `# >>> PHAMETRON >>> … # <<< PHAMETRON <<<` 标记块里，重复安装会
 替换该块（换 prefix 时更新而非重复追加）。设 `PHAMETRON_SKIP_SHELL_ENV=1`
 可跳过；`DESTDIR` 打包安装自动跳过。
 
@@ -104,12 +104,12 @@ pham -f a.par a.tim -f b.par b.tim                  # 一次调用处理多颗�
 G5 golden 数据集的 post-fit 残差图（即上面 `--plot` 那行命令的输出）：
 
 <p align="center">
-  <img src="docs/assets/resid_time.png" alt="Phametron 残差图（post-fit 残差 vs SAT）" width="640">
+  <img src="docs/assets/resid_time.png" alt="PHAMETRON 残差图（post-fit 残差 vs SAT）" width="640">
 </p>
 
 ## 输入文件一眼看懂
 
-Phametron 直接读取标准 TEMPO2 格式——现有的 `.par`/`.tim` 无需改动。
+PHAMETRON 直接读取标准 TEMPO2 格式——现有的 `.par`/`.tim` 无需改动。
 
 `pulsar.par` —— 计时模型，每行一个参数，行尾 `1` = 拟合标志：
 
@@ -189,7 +189,7 @@ TEMPO2 的输出上——纯自转残差、完整天文链、二元模型、拟�
 
 ## 许可证
 
-Phametron 自身代码采用 [MIT](LICENSE)。入树的第三方代码保留各自原许可：
+PHAMETRON 自身代码采用 [MIT](LICENSE)。入树的第三方代码保留各自原许可：
 
 | 组件 | 许可证 |
 |------|--------|
@@ -200,11 +200,11 @@ Phametron 自身代码采用 [MIT](LICENSE)。入树的第三方代码保留各�
 | CLI11 | BSD-3-Clause |
 
 构建出的 `pham` 二进制静态链接了入树的 PGPLOT，该组件随之带上非商业条款；
-phametron 自身源码不受影响（MIT）。
+PHAMETRON 自身源码不受影响（MIT）。
 
 ## 致谢与引用
 
-若 Phametron 对你的工作有用，请通过 [CITATION.cff](CITATION.cff) 引用，并致谢
+若 PHAMETRON 对你的工作有用，请通过 [CITATION.cff](CITATION.cff) 引用，并致谢
 它所立足的基础：
 
 - **TEMPO2** —— Hobbs, Edwards & Manchester 2006, MNRAS 369, 955；Edwards,
@@ -215,7 +215,7 @@ phametron 自身源码不受影响（MIT）。
 
 ## 命名
 
-Phametron 是一个逻辑自洽、且在当前脉冲星计时软件生态中未见明显撞名的候选名。
+PHAMETRON 是一个逻辑自洽、且在当前脉冲星计时软件生态中未见明显撞名的候选名。
 它由 Phase（相位）与 Metron（希腊语"度量"）拼接而成，语义指向"相位度量"：
 脉冲星计时的核心观测量正是脉冲到达相位，拟合的目标也是相位残差。
 命令行可简写为 `pham`。

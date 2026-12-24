@@ -14,7 +14,7 @@ reference.
 
 ---
 
-## Why Phametron
+## Why PHAMETRON
 
 | | |
 |---|---|
@@ -25,7 +25,7 @@ reference.
 
 Requires CMake ≥ 3.18, a C++17 compiler, and the runtime data tree
 (`config/` in the source tree: clock files, ephemerides, observatory and EOP
-tables). Phametron locates it through `$PHAMETRON`:
+tables). PHAMETRON locates it through `$PHAMETRON`:
 
 ```bash
 export PHAMETRON=$PWD/config        # build-tree runs
@@ -60,7 +60,7 @@ What lands where (GNUInstallDirs layout):
 | Component | Files |
 |-----------|-------|
 | `runtime` | `<prefix>/bin/pham` — the CLI · `<prefix>/config/` — the runtime data tree |
-| `dev` | `<prefix>/include/phametron/` — library headers |
+| `dev` | `<prefix>/include/PHAMETRON/` — library headers |
 
 The install also records the data-tree location in your shell startup file,
 detected from `$SHELL`:
@@ -72,7 +72,7 @@ detected from `$SHELL`:
 | `fish` | `~/.config/fish/config.fish` | `set -gx PHAMETRON "<prefix>/config"` |
 | other | `~/.profile` | `export PHAMETRON="<prefix>/config"` |
 
-The lines sit in a delimited block (`# >>> phametron >>> … # <<< phametron <<<`)
+The lines sit in a delimited block (`# >>> PHAMETRON >>> … # <<< PHAMETRON <<<`)
 that is replaced on re-install, so a new prefix updates the existing entry
 instead of duplicating it. `PHAMETRON_SKIP_SHELL_ENV=1` opts out; `DESTDIR`
 installs (packaging) skip it automatically.
@@ -108,12 +108,12 @@ pham -f a.par a.tim -f b.par b.tim                  # multiple pulsars in one ca
 Post-fit residuals of the G5 golden dataset, rendered by the `--plot` line above:
 
 <p align="center">
-  <img src="docs/assets/resid_time.png" alt="Phametron residual plot (post-fit residuals vs SAT)" width="640">
+  <img src="docs/assets/resid_time.png" alt="PHAMETRON residual plot (post-fit residuals vs SAT)" width="640">
 </p>
 
 ## Input files at a glance
 
-Phametron reads the standard TEMPO2 formats — your existing `.par`/`.tim`
+PHAMETRON reads the standard TEMPO2 formats — your existing `.par`/`.tim`
 work unchanged.
 
 `pulsar.par` — timing model, one parameter per line, trailing `1` = fit flag:
@@ -183,7 +183,7 @@ nothing silently drifts.
 |---------|-------------|
 | `PHAMETRON environment path is not set` | The runtime data tree isn't configured. `export PHAMETRON=/path/to/config` (the installer writes this to your shell rc automatically). |
 | `ClockFileError` naming a missing interval | The clock files don't cover some TOA's epoch — the error lists the gap and the affected TOA count, unlike TEMPO2's warn-and-continue. |
-| `-svdfit: SVD solver not implemented` | Expected: phametron's QR solver is used instead; singular systems may pick a different (still valid) minimum-norm solution. `-dcf`/-cholesky fitting errors out until the M5 noise milestone. |
+| `-svdfit: SVD solver not implemented` | Expected: PHAMETRON's QR solver is used instead; singular systems may pick a different (still valid) minimum-norm solution. `-dcf`/-cholesky fitting errors out until the M5 noise milestone. |
 | Plot fails on a headless machine | Use a file device, e.g. `--plot /tmp/r.ps/cps` or `--plot /tmp/r.png/png` (PostScript needs nothing beyond libc). |
 
 ## Documentation
@@ -198,7 +198,7 @@ nothing silently drifts.
 
 ## License
 
-Phametron's own code is [MIT](LICENSE). Vendored third-party code keeps its
+PHAMETRON's own code is [MIT](LICENSE). Vendored third-party code keeps its
 own license:
 
 | Component | License |
@@ -210,12 +210,12 @@ own license:
 | CLI11 | BSD-3-Clause |
 
 A built `pham` binary statically links the vendored PGPLOT and therefore
-carries the non-commercial term for that component; the phametron source
+carries the non-commercial term for that component; the PHAMETRON source
 itself is MIT.
 
 ## Acknowledgements & citation
 
-If Phametron is useful to your work, please cite it via
+If PHAMETRON is useful to your work, please cite it via
 [CITATION.cff](CITATION.cff), and acknowledge the foundations it builds on:
 
 - **TEMPO2** — Hobbs, Edwards & Manchester 2006, MNRAS 369, 955; Edwards,
@@ -227,7 +227,7 @@ If Phametron is useful to your work, please cite it via
 
 ## Naming
 
-Phametron is a self-consistent candidate name with no known collision in the
+PHAMETRON is a self-consistent candidate name with no known collision in the
 current pulsar-timing software ecosystem. It joins **Phase** with **Metron**
 (Greek, "measure"), pointing at "phase measurement": the observable of pulsar
 timing is the pulse phase of arrival, and what we fit is the phase residual.
