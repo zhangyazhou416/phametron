@@ -22,25 +22,25 @@ class TimingModel; // forward (dmx_step_value reads DMX/DMXR parameters)
 
 /// Inputs for the solar wind delay of one observation (all light seconds).
 struct SolarWindInput {
-    const double* psr_position;        ///< unit vector (PM-propagated, obsn.psrPos)
-    const double* sun_ssb;             ///< Sun w.r.t. SSB
-    const double* earth_ssb;           ///< Earth w.r.t. SSB (position only)
-    const double* earth_velocity;      ///< Earth velocity (light s/day)
-    const double* observatory_position;///< observatory_earth (zeros for '@'/'coe')
-    const double* observatory_velocity;///< siteVel (zeros for '@'/'coe')
-    double        observing_frequency_hz;
-    bool          dilate_freq;         ///< TEMPO2 DILATEFREQ (default on)
-    double        einstein_rate;       ///< 0 = no dilation (TEMPO2's sentinel)
-    double        ne_sw;               ///< electron density at 1 AU (default 4)
+    const double* psr_position;         ///< unit vector (PM-propagated, obsn.psrPos)
+    const double* sun_ssb;              ///< Sun w.r.t. SSB
+    const double* earth_ssb;            ///< Earth w.r.t. SSB (position only)
+    const double* earth_velocity;       ///< Earth velocity (light s/day)
+    const double* observatory_position; ///< observatory_earth (zeros for '@'/'coe')
+    const double* observatory_velocity; ///< siteVel (zeros for '@'/'coe')
+    double observing_frequency_hz;
+    bool dilate_freq;     ///< TEMPO2 DILATEFREQ (default on)
+    double einstein_rate; ///< 0 = no dilation (TEMPO2's sentinel)
+    double ne_sw;         ///< electron density at 1 AU (default 4)
 };
 
 /// Spherical solar wind dispersion delay (seconds) — TEMPO2 dm_delays.C
 /// tdis2 for swm==0. Also returns the per-ne_sw conversion factor.
 struct SolarWindResult {
     double delay_seconds;
-    double spherical_factor;           ///< delay per unit ne_sw (obsn.spherical_solar_wind)
-    double observing_frequency_hz;     ///< freqf: the voverc/dilation-corrected
-                                       ///< frequency actually used (TEMPO2 obsn.freqSSB)
+    double spherical_factor;       ///< delay per unit ne_sw (obsn.spherical_solar_wind)
+    double observing_frequency_hz; ///< freqf: the voverc/dilation-corrected
+                                   ///< frequency actually used (TEMPO2 obsn.freqSSB)
 };
 SolarWindResult compute_solar_wind_delay(const SolarWindInput& input);
 

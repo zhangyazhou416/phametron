@@ -27,7 +27,8 @@ namespace {
 constexpr double kEll1kSolarMassTime = 4.925490947e-6;
 } // namespace
 
-long_double ELL1kModel::delay_seconds(const TimingContext& ctx) const {
+long_double ELL1kModel::delay_seconds(const TimingContext& ctx) const
+{
     const TimingModel& model = ctx.model;
     const MJD bbat = ctx.cache.barycentric_arrival_time;
 
@@ -45,7 +46,8 @@ long_double ELL1kModel::delay_seconds(const TimingContext& ctx) const {
     double omdot = 0.0;
     const ParameterValue* omdot_param = model.find_parameter("OMDOT");
     if (omdot_param != nullptr && omdot_param->is_set) {
-        omdot = static_cast<double>(omdot_param->value * M_PI / (180.0 * 86400.0 * 365.25));
+        omdot =
+            static_cast<double>(omdot_param->value * M_PI / (180.0 * 86400.0 * 365.25));
     }
 
     const double nb = 2.0 * M_PI / pb;
@@ -82,9 +84,10 @@ long_double ELL1kModel::delay_seconds(const TimingContext& ctx) const {
     const double e1 = eps1 * std::cos(omdot * tt0) + eps2 * std::sin(omdot * tt0);
     const double e2 = eps2 * std::cos(omdot * tt0) - eps1 * std::sin(omdot * tt0);
 
-    const double dre = x * (std::sin(phase) -
-                            0.5 * (e1 * (std::cos(2.0 * phase) + 3.0) -
-                                   e2 * std::sin(2.0 * phase)));
+    const double dre =
+        x
+        * (std::sin(phase)
+           - 0.5 * (e1 * (std::cos(2.0 * phase) + 3.0) - e2 * std::sin(2.0 * phase)));
     const double drep = x * std::cos(phase);
     const double drepp = -x * std::sin(phase);
 
@@ -93,8 +96,10 @@ long_double ELL1kModel::delay_seconds(const TimingContext& ctx) const {
     const double ds = -2.0 * m2 * dlogbr;
     const double da = a0 * std::sin(phase) + b0 * std::cos(phase);
 
-    const double d2bar = dre * (1.0 - an * drep + std::pow(an * drep, 2) +
-                                0.5 * std::pow(an, 2) * dre * drepp) + ds + da;
+    const double d2bar = dre
+                             * (1.0 - an * drep + std::pow(an * drep, 2)
+                                + 0.5 * std::pow(an, 2) * dre * drepp)
+                         + ds + da;
     const double torb = -d2bar;
     return static_cast<long_double>(torb);
 }

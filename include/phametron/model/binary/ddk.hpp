@@ -12,7 +12,8 @@
 
 namespace phametron {
 
-class DDKModel final : public BinaryModel {
+class DDKModel final : public BinaryModel
+{
 public:
     std::string_view name() const override { return "DDK"; }
     long_double delay_seconds(const TimingContext& ctx) const override;

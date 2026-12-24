@@ -11,7 +11,8 @@
 
 namespace phametron {
 
-class DDHModel final : public BinaryModel {
+class DDHModel final : public BinaryModel
+{
 public:
     std::string_view name() const override { return "DDH"; }
     long_double delay_seconds(const TimingContext& ctx) const override;

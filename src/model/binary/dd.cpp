@@ -17,12 +17,14 @@
 
 namespace phametron {
 
-long_double DDModel::delay_seconds(const TimingContext& ctx) const {
+long_double DDModel::delay_seconds(const TimingContext& ctx) const
+{
     const TimingModel& model = ctx.model;
     // DDmodel.C: m2 = am2 * SUNMASS (SUNMASS = 4.925490947e-6 declared
     // inside DDmodel.C); the core expects the TSUN-scaled value.
     const long_double sunmass = 4.925490947e-6;
-    return dd_delay_core(model, ctx.cache.barycentric_arrival_time,
+    return dd_delay_core(model,
+                         ctx.cache.barycentric_arrival_time,
                          model.numeric_or("SINI", 0.0L),
                          model.numeric_or("M2", 0.0L) * sunmass,
                          model.numeric_or("DR", 0.0L),

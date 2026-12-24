@@ -5,7 +5,8 @@
 #include "phametron/core/error.hpp"
 #include "phametron/core/time.hpp"
 
-int main() {
+int main()
+{
     using phametron::JulianYears;
     using phametron::MJD;
     using phametron::Seconds;
@@ -16,8 +17,8 @@ int main() {
     // if uncommented — that is the whole point.
     // Seconds oops = MJD(55264.0);
 
-    const MJD  pepoch(55264.0L);
-    const MJD  bat(55265.0L);
+    const MJD pepoch(55264.0L);
+    const MJD bat(55265.0L);
     const Seconds one_day = bat - pepoch;
     CHECK(one_day.value == 86400.0L);
 

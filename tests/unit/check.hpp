@@ -10,12 +10,11 @@ namespace testkit {
 inline int failures = 0;
 
 //! Announce a group of checks.
-inline void section(const char* name) {
-    std::printf("-- %s\n", name);
-}
+inline void section(const char* name) { std::printf("-- %s\n", name); }
 
 //! Print the verdict and return the process exit code.
-inline int report(const char* name) {
+inline int report(const char* name)
+{
     if (failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;
@@ -26,11 +25,14 @@ inline int report(const char* name) {
 
 } // namespace testkit
 
-#define CHECK(...)                                                                       \
-    do {                                                                                 \
-        if (!(__VA_ARGS__)) {                                                            \
-            std::fprintf(stderr, "CHECK failed at %s:%d: %s\n", __FILE__, __LINE__,       \
-                         #__VA_ARGS__);                                                  \
-            ++testkit::failures;                                                         \
-        }                                                                                \
+#define CHECK(...)                                      \
+    do {                                                \
+        if (!(__VA_ARGS__)) {                           \
+            std::fprintf(stderr,                        \
+                         "CHECK failed at %s:%d: %s\n", \
+                         __FILE__,                      \
+                         __LINE__,                      \
+                         #__VA_ARGS__);                 \
+            ++testkit::failures;                        \
+        }                                               \
     } while (0)

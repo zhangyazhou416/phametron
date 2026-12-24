@@ -17,7 +17,8 @@
 
 namespace phametron {
 
-std::string normalize_param_name(const std::string& name) {
+std::string normalize_param_name(const std::string& name)
+{
     std::string upper;
     upper.reserve(name.size());
     for (char c : name) {
@@ -29,23 +30,27 @@ std::string normalize_param_name(const std::string& name) {
     return upper;
 }
 
-long_double parse_number_strict(const std::string& text, const std::string& context) {
+long_double parse_number_strict(const std::string& text, const std::string& context)
+{
     const char* start = text.c_str();
-    char*       end   = nullptr;
-    errno             = 0;
+    char* end = nullptr;
+    errno = 0;
     const long_double value = std::strtold(start, &end);
-    while (end != nullptr && *end != '\0' &&
-           std::isspace(static_cast<unsigned char>(*end)) != 0) {
+    while (end != nullptr && *end != '\0'
+           && std::isspace(static_cast<unsigned char>(*end)) != 0) {
         ++end;
     }
     if (end == start || (end != nullptr && *end != '\0')) {
         PHAMETRON_THROW(InvalidArgument,
-                        "cannot parse numeric value '{}' ({})", text, context);
+                        "cannot parse numeric value '{}' ({})",
+                        text,
+                        context);
     }
     return value;
 }
 
-void ParameterRegistry::add(ParameterDescriptor descriptor) {
+void ParameterRegistry::add(ParameterDescriptor descriptor)
+{
     const std::size_t this_index = owned_.size();
     owned_.push_back(std::move(descriptor));
 
@@ -61,7 +66,8 @@ void ParameterRegistry::add(ParameterDescriptor descriptor) {
     }
 }
 
-const ParameterDescriptor* ParameterRegistry::lookup(const std::string& name) const {
+const ParameterDescriptor* ParameterRegistry::lookup(const std::string& name) const
+{
     const std::string key = normalize_param_name(name);
     for (const auto& [indexed_name, index] : index_) {
         if (indexed_name == key) {
@@ -75,7 +81,7 @@ const ParameterDescriptor* ParameterRegistry::lookup(const std::string& name) co
 // other translation units (namespace phametron, not anonymous).
 void register_astrometry_descriptors(ParameterRegistry& registry);
 void register_binary_descriptors(ParameterRegistry& registry);
-void register_glitch_descriptors(ParameterRegistry& registry);   // glitch.cpp
+void register_glitch_descriptors(ParameterRegistry& registry); // glitch.cpp
 
 namespace {
 // Forward declarations of the per-component registration hooks.
@@ -83,7 +89,8 @@ namespace {
 void register_core_descriptors(ParameterRegistry& registry);
 void register_spindown_descriptors(ParameterRegistry& registry);
 
-const ParameterRegistry& global_registry() {
+const ParameterRegistry& global_registry()
+{
     static ParameterRegistry instance = []() {
         ParameterRegistry registry;
         register_core_descriptors(registry);
@@ -99,9 +106,7 @@ const ParameterRegistry& global_registry() {
 
 } // namespace
 
-const ParameterRegistry& parameter_registry() {
-    return global_registry();
-}
+const ParameterRegistry& parameter_registry() { return global_registry(); }
 
 // ---------------------------------------------------------------------------
 // Core descriptors: pulsar identity + configuration keywords. These apply
@@ -112,129 +117,141 @@ namespace {
 
 // Configuration keyword appliers wire parsed values into PulsarParConfig.
 
-void apply_psrj(TimingModel& model, const ParsedParLine& line) {
+void apply_psrj(TimingModel& model, const ParsedParLine& line)
+{
     model.config().pulsar_name = line.value_text;
 }
 
-void apply_ephem(TimingModel& model, const ParsedParLine& line) {
+void apply_ephem(TimingModel& model, const ParsedParLine& line)
+{
     model.config().ephem = normalize_param_name(line.value_text);
 }
 
-void apply_clk(TimingModel& model, const ParsedParLine& line) {
+void apply_clk(TimingModel& model, const ParsedParLine& line)
+{
     model.config().clk = line.value_text;
 }
 
-void apply_units(TimingModel& model, const ParsedParLine& line) {
+void apply_units(TimingModel& model, const ParsedParLine& line)
+{
     // TEMPO2 accepts SI (default, "new tempo2 mode") and TDB (tempo1 emulation).
     const std::string units = normalize_param_name(line.value_text);
     if (units != "SI" && units != "TDB") {
         PHAMETRON_THROW(ParFileError,
-                        "unknown UNITS '{}' (expected SI or TDB)", line.value_text);
+                        "unknown UNITS '{}' (expected SI or TDB)",
+                        line.value_text);
     }
     model.config().units = units;
 }
 
-void apply_timeeph(TimingModel& model, const ParsedParLine& line) {
+void apply_timeeph(TimingModel& model, const ParsedParLine& line)
+{
     // TEMPO2: IF99 (Irwin & Fukushima) or FB90 (Fairhead & Bretagnon).
     const std::string value = normalize_param_name(line.value_text);
     if (value != "IF99" && value != "FB90") {
         PHAMETRON_THROW(ParFileError,
-                        "unknown TIMEEPH '{}' (expected IF99 or FB90)", line.value_text);
+                        "unknown TIMEEPH '{}' (expected IF99 or FB90)",
+                        line.value_text);
     }
     model.config().timeeph = value;
 }
 
-void apply_t2c(TimingModel& model, const ParsedParLine& line) {
+void apply_t2c(TimingModel& model, const ParsedParLine& line)
+{
     // TEMPO2: IAU2000B (default) or TEMPO (tempo1 emulation transform).
     const std::string value = normalize_param_name(line.value_text);
     if (value != "IAU2000B" && value != "TEMPO") {
         PHAMETRON_THROW(ParFileError,
-                        "unknown T2C '{}' (expected IAU2000B or TEMPO)", line.value_text);
+                        "unknown T2C '{}' (expected IAU2000B or TEMPO)",
+                        line.value_text);
     }
     model.config().t2c = value;
 }
 
-void register_core_descriptors(ParameterRegistry& registry) {
+void register_core_descriptors(ParameterRegistry& registry)
+{
     // START/FINISH (t2Fit.C getFitData): fit-range markers, never fitted
     // themselves (no design-matrix columns). Raw fit flag semantics:
     // 1 = bound applies in SAT, 2 = bound applies in BAT.
-    for (const char* name : {"START", "FINISH"}) {
+    for (const char* name : { "START", "FINISH" }) {
         ParameterDescriptor d;
-        d.name        = name;
-        d.units       = "MJD";
+        d.name = name;
+        d.units = "MJD";
         d.description = std::string(name) == "START"
                             ? "Fit range start (raw fit flag: 1 = SAT, 2 = BAT)"
                             : "Fit range end (raw fit flag: 1 = SAT, 2 = BAT)";
-        d.apply       = [name](TimingModel& model, const ParsedParLine& line) {
+        d.apply = [name](TimingModel& model, const ParsedParLine& line) {
             ParameterValue value;
-            value.name      = name;
-            value.value     = parse_number_strict(line.value_text, std::string(name) + " value");
-            value.is_set    = true;
+            value.name = name;
+            value.value =
+                parse_number_strict(line.value_text, std::string(name) + " value");
+            value.is_set = true;
             value.is_fitted = line.fit_flag > 0;
-            value.fit_flag  = line.fit_flag;
+            value.fit_flag = line.fit_flag;
             model.set_parameter(std::move(value));
         };
         registry.add(std::move(d));
     }
     {
         ParameterDescriptor d;
-        d.name        = "PSRJ";
-        d.aliases     = {"PSR", "NAME", "PSRB", "PSR_B"};
-        d.units       = "";
-        d.kind        = ParamKind::Text;
+        d.name = "PSRJ";
+        d.aliases = { "PSR", "NAME", "PSRB", "PSR_B" };
+        d.units = "";
+        d.kind = ParamKind::Text;
         d.description = "Pulsar name (J2000 convention preferred)";
-        d.apply       = &apply_psrj;
+        d.apply = &apply_psrj;
         registry.add(std::move(d));
     }
     {
         ParameterDescriptor d;
-        d.name        = "EPHEM";
-        d.kind        = ParamKind::Config;
+        d.name = "EPHEM";
+        d.kind = ParamKind::Config;
         d.description = "Solar system ephemeris (DE200, DE405, DE421, DE430, DE440)";
-        d.apply       = &apply_ephem;
+        d.apply = &apply_ephem;
         registry.add(std::move(d));
     }
     {
         ParameterDescriptor d;
-        d.name        = "CLK";
-        d.kind        = ParamKind::Config;
-        d.description = "Terrestrial time realization for clock corrections (e.g. TT(BIPM2019))";
-        d.apply       = &apply_clk;
+        d.name = "CLK";
+        d.kind = ParamKind::Config;
+        d.description =
+            "Terrestrial time realization for clock corrections (e.g. TT(BIPM2019))";
+        d.apply = &apply_clk;
         registry.add(std::move(d));
     }
     {
         ParameterDescriptor d;
-        d.name        = "UNITS";
-        d.kind        = ParamKind::Config;
-        d.units       = "";
+        d.name = "UNITS";
+        d.kind = ParamKind::Config;
+        d.units = "";
         d.description = "Unit convention: SI (TEMPO2 native) or TDB (TEMPO emulation)";
-        d.apply       = &apply_units;
+        d.apply = &apply_units;
         registry.add(std::move(d));
     }
     {
         ParameterDescriptor d;
-        d.name        = "TIMEEPH";
-        d.kind        = ParamKind::Config;
+        d.name = "TIMEEPH";
+        d.kind = ParamKind::Config;
         d.description = "Time ephemeris TT-TDB model: IF99 or FB90";
-        d.apply       = &apply_timeeph;
+        d.apply = &apply_timeeph;
         registry.add(std::move(d));
     }
     {
         ParameterDescriptor d;
-        d.name        = "T2C";
-        d.kind        = ParamKind::Config;
+        d.name = "T2C";
+        d.kind = ParamKind::Config;
         d.description = "Terrestrial-to-celestial transformation: IAU2000B or TEMPO";
-        d.apply       = &apply_t2c;
+        d.apply = &apply_t2c;
         registry.add(std::move(d));
     }
     {
         // readParfile.C:168 EOP_FILE — EOP time-series path relative to
         // $TEMPO2 (default /earth/eopc04_IAU2000.62-now).
         ParameterDescriptor d;
-        d.name        = "EOP_FILE";
-        d.kind        = ParamKind::Config;
+        d.name = "EOP_FILE";
+        d.kind = ParamKind::Config;
         d.description = "Earth orientation parameter file (relative to $TEMPO2)";
-        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
             model.config().eop_file = line.value_text;
         };
         registry.add(std::move(d));
@@ -244,10 +261,10 @@ void register_core_descriptors(ParameterRegistry& registry) {
         // TEMPO1 emulation, preProcessSimple.C; the CLI then derives the
         // same config set as -tempo1).
         ParameterDescriptor d;
-        d.name        = "EPHVER";
-        d.units       = "";
+        d.name = "EPHVER";
+        d.units = "";
         d.description = "Ephemeris version: 2/TEMPO1 (TEMPO1 emulation) or 5/TEMPO2";
-        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
             const std::string upper = normalize_param_name(line.value_text);
             ParameterValue value;
             value.name = "EPHVER";
@@ -267,48 +284,48 @@ void register_core_descriptors(ParameterRegistry& registry) {
     }
     {
         ParameterDescriptor d;
-        d.name        = "PLANET_SHAPIRO";
-        d.kind        = ParamKind::Config;
+        d.name = "PLANET_SHAPIRO";
+        d.kind = ParamKind::Config;
         d.description = "Include Shapiro delays from planets (Y/N, TEMPO2 default Y)";
-        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
-            model.config().planet_shapiro =
-                line.value_text[0] == '1' || line.value_text[0] == 'y' ||
-                line.value_text[0] == 'Y';
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().planet_shapiro = line.value_text[0] == '1'
+                                            || line.value_text[0] == 'y'
+                                            || line.value_text[0] == 'Y';
         };
         registry.add(std::move(d));
     }
     {
         ParameterDescriptor d;
-        d.name        = "DILATEFREQ";
-        d.kind        = ParamKind::Config;
+        d.name = "DILATEFREQ";
+        d.kind = ParamKind::Config;
         d.description = "Apply Einstein-rate frequency dilation (Y/N, TEMPO2 default Y)";
-        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
-            model.config().dilate_freq =
-                line.value_text[0] == '1' || line.value_text[0] == 'y' ||
-                line.value_text[0] == 'Y';
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().dilate_freq = line.value_text[0] == '1'
+                                         || line.value_text[0] == 'y'
+                                         || line.value_text[0] == 'Y';
         };
         registry.add(std::move(d));
     }
     {
         ParameterDescriptor d;
-        d.name        = "CORRECT_TROPOSPHERE";
-        d.kind        = ParamKind::Config;
+        d.name = "CORRECT_TROPOSPHERE";
+        d.kind = ParamKind::Config;
         d.description = "Tropospheric delay correction (Y/N; wired with real sites, M2b)";
-        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
             // Stored for M2b; the delay itself is not computed yet.
-            model.config().troposphere =
-                line.value_text[0] == '1' || line.value_text[0] == 'y' ||
-                line.value_text[0] == 'Y';
+            model.config().troposphere = line.value_text[0] == '1'
+                                         || line.value_text[0] == 'y'
+                                         || line.value_text[0] == 'Y';
         };
         registry.add(std::move(d));
     }
     {
         ParameterDescriptor d;
-        d.name        = "NE_SW";
-        d.kind        = ParamKind::Config;
-        d.units       = "cm^-3";
+        d.name = "NE_SW";
+        d.kind = ParamKind::Config;
+        d.units = "cm^-3";
         d.description = "Solar wind electron density at 1 AU (spherical model)";
-        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
             model.config().ne_sw =
                 static_cast<double>(parse_number_strict(line.value_text, "NE_SW value"));
         };
@@ -318,55 +335,56 @@ void register_core_descriptors(ParameterRegistry& registry) {
     // work; the value is available to components from here on).
     {
         ParameterDescriptor d;
-        d.name        = "DM";
-        d.aliases     = {"DM1", "DM2", "DM3", "DM4", "DM5", "DM6", "DM7", "DM8", "DM9"};
-        d.units       = "pc/cm^3";
+        d.name = "DM";
+        d.aliases = { "DM1", "DM2", "DM3", "DM4", "DM5", "DM6", "DM7", "DM8", "DM9" };
+        d.units = "pc/cm^3";
         d.description = "Dispersion measure (and its time derivatives DM1..DM9)";
-        d.reference   = "Hobbs, Edwards & Manchester 2006, Section 3";
-        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+        d.reference = "Hobbs, Edwards & Manchester 2006, Section 3";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
             ParameterValue value;
-            value.name          = normalize_param_name(line.name);
-            value.value         = parse_number_strict(line.value_text, "DM value");
-            value.is_set        = true;
-            value.is_fitted     = line.fit_flag > 0;
+            value.name = normalize_param_name(line.name);
+            value.value = parse_number_strict(line.value_text, "DM value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag > 0;
             model.set_parameter(std::move(value));
         };
         registry.add(std::move(d));
     }
 }
 
-void register_spindown_descriptors(ParameterRegistry& registry) {
+void register_spindown_descriptors(ParameterRegistry& registry)
+{
     // F0..F12: one descriptor each, same apply (index comes from the name).
     for (int k = 0; k < kMaxFrequencyDerivatives; ++k) {
         ParameterDescriptor d;
-        d.name        = "F" + std::to_string(k);
-        d.units       = k == 0 ? "Hz" : "Hz/s^" + std::to_string(k);
+        d.name = "F" + std::to_string(k);
+        d.units = k == 0 ? "Hz" : "Hz/s^" + std::to_string(k);
         d.description = k == 0
-            ? "Spin frequency at PEPOCH"
-            : "Spin frequency derivative of order " + std::to_string(k);
-        d.reference   = "Hobbs, Edwards & Manchester 2006, Section 2";
-        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+                            ? "Spin frequency at PEPOCH"
+                            : "Spin frequency derivative of order " + std::to_string(k);
+        d.reference = "Hobbs, Edwards & Manchester 2006, Section 2";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
             ParameterValue value;
-            value.name        = normalize_param_name(line.name);
-            value.value       = parse_number_strict(line.value_text, value.name + " value");
-            value.is_set      = true;
-            value.is_fitted   = line.fit_flag > 0;
+            value.name = normalize_param_name(line.name);
+            value.value = parse_number_strict(line.value_text, value.name + " value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag > 0;
             model.set_parameter(std::move(value));
         };
         registry.add(std::move(d));
     }
     {
         ParameterDescriptor d;
-        d.name        = "PEPOCH";
-        d.units       = "MJD";
+        d.name = "PEPOCH";
+        d.units = "MJD";
         d.description = "Epoch of the spin-frequency reference (F0..F12 quoted here)";
-        d.reference   = "Hobbs, Edwards & Manchester 2006, Section 2";
-        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+        d.reference = "Hobbs, Edwards & Manchester 2006, Section 2";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
             ParameterValue value;
-            value.name        = "PEPOCH";
-            value.value       = parse_number_strict(line.value_text, "PEPOCH value");
-            value.is_set      = true;
-            value.is_fitted   = line.fit_flag > 0;
+            value.name = "PEPOCH";
+            value.value = parse_number_strict(line.value_text, "PEPOCH value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag > 0;
             model.set_parameter(std::move(value));
         };
         registry.add(std::move(d));

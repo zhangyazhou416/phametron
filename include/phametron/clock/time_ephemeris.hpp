@@ -16,7 +16,8 @@ namespace phametron {
 
 /// The IF99 time ephemeris. One instance per file; stateful (caches the
 /// current Chebyshev record) but not thread-safe — like TEMPO2's ifte.
-class TimeEphemeris {
+class TimeEphemeris
+{
 public:
     /// Open the named file (typically $TEMPO2/ephemeris/TIMEEPH_short.te405).
     /// Throws phametron::Error(EphemerisError) on failure.

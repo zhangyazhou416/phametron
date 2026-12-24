@@ -11,7 +11,8 @@
 
 namespace {
 
-std::string write_temp_tim(const std::string& content, const char* tag) {
+std::string write_temp_tim(const std::string& content, const char* tag)
+{
     std::string path = std::string(PHAMETRON_TEST_DATA) + "/tmp_" + tag + ".tim";
     std::ofstream out(path);
     out << content;
@@ -21,7 +22,8 @@ std::string write_temp_tim(const std::string& content, const char* tag) {
 
 } // namespace
 
-int main() {
+int main()
+{
     using namespace phametron;
 
     testkit::section("format 1 fixture (archive-first, 5 columns)");
@@ -63,10 +65,10 @@ int main() {
 
     testkit::section("format 1 trailing flags");
 
-    const std::string path3 = write_temp_tim(
-        "FORMAT 1\n"
-        "a.rf 1400.000 55264.371234567891 13.48 @ -f 1400 -fe L-wide\n",
-        "fmt1flags");
+    const std::string path3 =
+        write_temp_tim("FORMAT 1\n"
+                       "a.rf 1400.000 55264.371234567891 13.48 @ -f 1400 -fe L-wide\n",
+                       "fmt1flags");
     const TimFile tim3 = read_tim_file(path3);
     CHECK(tim3.toas.size() == 1);
     CHECK(tim3.toas[0].flags.size() == 2);
@@ -76,8 +78,8 @@ int main() {
     testkit::section("error paths");
 
     // Unknown directive is a warning, not an error; unimplemented ones throw.
-    const std::string bad_directive = write_temp_tim("MODE 1\nJUMP 1.0\n1400.0 55264.0 1.0 @\n",
-                                                     "jump");
+    const std::string bad_directive =
+        write_temp_tim("MODE 1\nJUMP 1.0\n1400.0 55264.0 1.0 @\n", "jump");
     bool threw = false;
     try {
         read_tim_file(bad_directive);
@@ -88,9 +90,9 @@ int main() {
     std::remove(bad_directive.c_str());
 
     // TEMPO2 comment prefixes ('C', '#') are skipped silently.
-    const std::string commented = write_temp_tim(
-        "# header\nC comment line\narch.rf 1400.0 55264.0 1.0 @\n",
-        "comment");
+    const std::string commented =
+        write_temp_tim("# header\nC comment line\narch.rf 1400.0 55264.0 1.0 @\n",
+                       "comment");
     const TimFile tim_c = read_tim_file(commented);
     CHECK(tim_c.toas.size() == 1);
     std::remove(commented.c_str());

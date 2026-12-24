@@ -14,8 +14,8 @@ namespace phametron {
 
 /// Plot kind selector for the `--plot` CLI option.
 enum class PlotKind {
-    ResidualTime,  ///< residual (μs) vs SAT (MJD)
-    ResidualFreq,  ///< residual (μs) vs observing frequency (MHz)
+    ResidualTime, ///< residual (μs) vs SAT (MJD)
+    ResidualFreq, ///< residual (μs) vs observing frequency (MHz)
 };
 
 /// Parse `time` / `freq` (default ResidualTime). Throws UsageError on an
@@ -25,10 +25,10 @@ PlotKind parse_plot_kind(const std::string& text);
 /// Open `device` (TEMPO2/PGPLOT syntax, e.g. "/tmp/out.ps/cps" or
 /// "out.ps/ps"), draw the requested residual plot for the non-deleted TOAs,
 /// and close. Returns false when PGPLOT was unavailable at configure time.
-bool plot_residuals(PlotKind                     kind,
+bool plot_residuals(PlotKind kind,
                     const std::vector<ToaInput>& toas,
                     const std::vector<ToaCache>& caches,
-                    const std::string&           device,
-                    const std::string&           pulsar_name);
+                    const std::string& device,
+                    const std::string& pulsar_name);
 
 } // namespace phametron

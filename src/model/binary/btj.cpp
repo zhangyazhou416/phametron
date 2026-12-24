@@ -23,7 +23,8 @@ namespace {
 constexpr int kMaxBtjJumps = 5;
 } // namespace
 
-long_double BTJModel::delay_seconds(const TimingContext& ctx) const {
+long_double BTJModel::delay_seconds(const TimingContext& ctx) const
+{
     const TimingModel& model = ctx.model;
     const MJD bbat = ctx.cache.barycentric_arrival_time;
 
@@ -34,35 +35,41 @@ long_double BTJModel::delay_seconds(const TimingContext& ctx) const {
     }
 
     double tt0 = static_cast<double>((bbat.days - t0_ld) * 86400.0L);
-    double pb  = static_cast<double>(pb_ld * 86400.0L);
+    double pb = static_cast<double>(pb_ld * 86400.0L);
 
-    const double edot   = 0.0;
-    double ecc    = static_cast<double>(model.numeric_or("ECC", 0.0L) + edot * tt0);
-    const double pbdot  = static_cast<double>(model.numeric_or("PBDOT", 0.0L));
+    const double edot = 0.0;
+    double ecc = static_cast<double>(model.numeric_or("ECC", 0.0L) + edot * tt0);
+    const double pbdot = static_cast<double>(model.numeric_or("PBDOT", 0.0L));
     const double xpbdot = 0.0;
-    const double xdot   = static_cast<double>(model.numeric_or("A1DOT", 0.0L));
-    double asini  = static_cast<double>(model.numeric_or("A1", 0.0L) + xdot * tt0);
+    const double xdot = static_cast<double>(model.numeric_or("A1DOT", 0.0L));
+    double asini = static_cast<double>(model.numeric_or("A1", 0.0L) + xdot * tt0);
     const double omdot = static_cast<double>(model.numeric_or("OMDOT", 0.0L));
-    double omega = static_cast<double>(
-        (model.numeric_or("OM", 0.0L) +
-         static_cast<long_double>(omdot * tt0 / (86400.0 * 365.25))) /
-        (180.0 / M_PI));
+    double omega =
+        static_cast<double>((model.numeric_or("OM", 0.0L)
+                             + static_cast<long_double>(omdot * tt0 / (86400.0 * 365.25)))
+                            / (180.0 / M_PI));
     const double gamma = static_cast<double>(model.numeric_or("GAMMA", 0.0L));
 
     double torb = 0.0;
 
     // Orbital jumps: accumulate across every active index i (BTJmodel.C).
     for (int i = 0; i < kMaxBtjJumps; ++i) {
-        const ParameterValue* bpjep = model.find_parameter("BPJEP_" + std::to_string(i + 1));
+        const ParameterValue* bpjep =
+            model.find_parameter("BPJEP_" + std::to_string(i + 1));
         if (bpjep == nullptr || !bpjep->is_set) {
             continue;
         }
         if (bbat.days > bpjep->value) {
-            const ParameterValue* bpjph = model.find_parameter("BPJPH_" + std::to_string(i + 1));
-            const ParameterValue* bpja1 = model.find_parameter("BPJA1_" + std::to_string(i + 1));
-            const ParameterValue* bpjec = model.find_parameter("BPJEC_" + std::to_string(i + 1));
-            const ParameterValue* bpjom = model.find_parameter("BPJOM_" + std::to_string(i + 1));
-            const ParameterValue* bpjpb = model.find_parameter("BPJPB_" + std::to_string(i + 1));
+            const ParameterValue* bpjph =
+                model.find_parameter("BPJPH_" + std::to_string(i + 1));
+            const ParameterValue* bpja1 =
+                model.find_parameter("BPJA1_" + std::to_string(i + 1));
+            const ParameterValue* bpjec =
+                model.find_parameter("BPJEC_" + std::to_string(i + 1));
+            const ParameterValue* bpjom =
+                model.find_parameter("BPJOM_" + std::to_string(i + 1));
+            const ParameterValue* bpjpb =
+                model.find_parameter("BPJPB_" + std::to_string(i + 1));
             const long_double f0 = model.numeric_or("F0", 0.0L);
             if (bpjph != nullptr && bpjph->is_set) {
                 torb -= static_cast<double>(bpjph->value / f0);
@@ -97,16 +104,16 @@ long_double BTJModel::delay_seconds(const TimingContext& ctx) const {
     } while (std::fabs(dep) > 1.0e-12);
     const double bige = ep;
 
-    const double tt  = 1.0 - ecc * ecc;
+    const double tt = 1.0 - ecc * ecc;
     const double som = std::sin(omega);
     const double com = std::cos(omega);
     const double alpha = asini * som;
-    const double beta  = asini * com * std::sqrt(tt);
-    const double sbe   = std::sin(bige);
-    const double cbe   = std::cos(bige);
-    const double q     = alpha * (cbe - ecc) + (beta + gamma) * sbe;
-    const double r     = -alpha * sbe + beta * cbe;
-    const double s     = 1.0 / (1.0 - ecc * cbe);
+    const double beta = asini * com * std::sqrt(tt);
+    const double sbe = std::sin(bige);
+    const double cbe = std::cos(bige);
+    const double q = alpha * (cbe - ecc) + (beta + gamma) * sbe;
+    const double r = -alpha * sbe + beta * cbe;
+    const double s = 1.0 / (1.0 - ecc * cbe);
     torb = -q + (2.0 * M_PI / pb) * q * r * s + torb;
     return static_cast<long_double>(torb);
 }

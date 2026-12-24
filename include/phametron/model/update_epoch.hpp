@@ -35,9 +35,9 @@ namespace phametron {
 /// (raw fit flag 1 = SAT-based), TOAs outside [start−1e-11, finish+1e-11]
 /// days are excluded from the earliest/latest scan. The flag-2 (BAT)
 /// variant falls back to the SAT comparison pre-residuals.
-MJD resolve_epoch_specification(const TimingModel&           model,
+MJD resolve_epoch_specification(const TimingModel& model,
                                 const std::vector<ToaInput>& toas,
-                                const std::string&           specification);
+                                const std::string& specification);
 
 /// Apply the epoch shift to the model (TEMPO2 updateEpoch()).
 void update_epoch(TimingModel& model, MJD new_epoch);

@@ -10,7 +10,8 @@
 
 namespace phametron {
 
-class MSSModel final : public BinaryModel {
+class MSSModel final : public BinaryModel
+{
 public:
     std::string_view name() const override { return "MSS"; }
     long_double delay_seconds(const TimingContext& ctx) const override;

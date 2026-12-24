@@ -35,15 +35,15 @@ namespace phametron {
 /// TOA-list-level settings read from .tim directives.
 struct TimFileHeader {
     std::string source_path;
-    int  format   = 1;    ///< FORMAT directive (1 or 2); default 1
-    int  mode     = 1;    ///< MODE 1 = SAT epoch, 2 = EPOCH directive epoch
-    MJD  epoch{};         ///< MODE 2 reference epoch
+    int format = 1; ///< FORMAT directive (1 or 2); default 1
+    int mode = 1;   ///< MODE 1 = SAT epoch, 2 = EPOCH directive epoch
+    MJD epoch{};    ///< MODE 2 reference epoch
 };
 
 /// Result of reading one .tim file.
 struct TimFile {
-    TimFileHeader            header;
-    std::vector<ToaInput>    toas;
+    TimFileHeader header;
+    std::vector<ToaInput> toas;
 };
 
 /// Read a .tim file. Throws phametron::Error:

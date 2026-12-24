@@ -30,36 +30,37 @@
 
 namespace phametron {
 
-class TimingModel; // forward: descriptors apply lines to the model (defined in timing_model.hpp)
+class TimingModel; // forward: descriptors apply lines to the model (defined in
+                   // timing_model.hpp)
 
 /// One parsed .par line, tokenized. `extra` holds tokens beyond the fit flag
 /// (used by multi-token parameters such as JUMP); unused tokens are preserved
 /// verbatim so output .par files round-trip.
 struct ParsedParLine {
-    std::string name;              ///< as written, e.g. "F0", "RAJ"
-    std::string value_text;        ///< second token, verbatim
-    int         fit_flag = -1;     ///< trailing 0/1; -1 when absent
+    std::string name;               ///< as written, e.g. "F0", "RAJ"
+    std::string value_text;         ///< second token, verbatim
+    int fit_flag = -1;              ///< trailing 0/1; -1 when absent
     std::vector<std::string> extra; ///< remaining tokens, verbatim
-    int         line_number = 0;   ///< 1-based line in the .par file
+    int line_number = 0;            ///< 1-based line in the .par file
 };
 
 /// What kind of value the parameter carries.
 enum class ParamKind {
-    Numeric,   ///< long-double value; TEMPO2 stores these in param[] arrays
-    Text,      ///< string value (e.g. PSRJ, TZRSITE)
-    Config,    ///< model configuration keyword (e.g. EPHEM, CLK, UNITS, REFSUB)
+    Numeric, ///< long-double value; TEMPO2 stores these in param[] arrays
+    Text,    ///< string value (e.g. PSRJ, TZRSITE)
+    Config,  ///< model configuration keyword (e.g. EPHEM, CLK, UNITS, REFSUB)
 };
 
 /// Metadata + parse behaviour of one parameter kind. One instance per
 /// parameter, registered by the component that owns it.
 struct ParameterDescriptor {
-    std::string name;                   ///< canonical name, upper case ("F0")
-    std::vector<std::string> aliases;   ///< accepted synonyms ("F" for "F0"? no —
-                                        ///< listed explicitly, e.g. "RAJ"/"RA")
-    std::string units;                  ///< quoted units ("Hz", "MJD", "deg")
-    std::string description;            ///< one-line physical meaning (doc generation)
-    std::string reference;              ///< literature origin, e.g. "Edwards et al. 2006, Eq. (35)"
-    ParamKind   kind = ParamKind::Numeric;
+    std::string name;                 ///< canonical name, upper case ("F0")
+    std::vector<std::string> aliases; ///< accepted synonyms ("F" for "F0"? no —
+                                      ///< listed explicitly, e.g. "RAJ"/"RA")
+    std::string units;                ///< quoted units ("Hz", "MJD", "deg")
+    std::string description;          ///< one-line physical meaning (doc generation)
+    std::string reference; ///< literature origin, e.g. "Edwards et al. 2006, Eq. (35)"
+    ParamKind kind = ParamKind::Numeric;
 
     /// Apply a parsed line to the model. For Numeric: set value + fit flag.
     /// Must not throw except phametron::Error(ParFileError) on bad values —
@@ -70,7 +71,8 @@ struct ParameterDescriptor {
 };
 
 /// Read-only registry of all known parameter kinds.
-class ParameterRegistry {
+class ParameterRegistry
+{
 public:
     /// Register a descriptor. Takes ownership of a copy. The canonical name
     /// and every alias become lookup keys (case-normalized to upper case).

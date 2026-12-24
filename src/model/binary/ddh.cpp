@@ -7,8 +7,8 @@
 // Requires both H3 and STIG (DDHmodel.C exits otherwise).
 // Reference: Freire & Wex 2010, MNRAS 409, 199.
 
-#include "phametron/model/binary/ddh.hpp"
 #include "phametron/model/binary/dd_core.hpp"
+#include "phametron/model/binary/ddh.hpp"
 #include "phametron/model/timing_model.hpp"
 
 #include "internal/log_macros.hpp"
@@ -18,7 +18,8 @@
 
 namespace phametron {
 
-long_double DDHModel::delay_seconds(const TimingContext& ctx) const {
+long_double DDHModel::delay_seconds(const TimingContext& ctx) const
+{
     const TimingModel& model = ctx.model;
     const ParameterValue* h3 = model.find_parameter("H3");
     const ParameterValue* stig = model.find_parameter("STIG");

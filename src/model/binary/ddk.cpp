@@ -17,7 +17,8 @@
 
 namespace phametron {
 
-long_double DDKModel::delay_seconds(const TimingContext& ctx) const {
+long_double DDKModel::delay_seconds(const TimingContext& ctx) const
+{
     const TimingModel& model = ctx.model;
     const MJD bbat = ctx.cache.barycentric_arrival_time;
 
@@ -39,10 +40,10 @@ long_double DDKModel::delay_seconds(const TimingContext& ctx) const {
     const double ci = std::cos(ki);
 
     // Proper motion in rad/s.
-    const double pmra  = static_cast<double>(model.numeric_or("PMRA", 0.0L)) *
-                         M_PI / (180.0 * 3600.0e3) / (365.25 * 86400.0);
-    const double pmdec = static_cast<double>(model.numeric_or("PMDEC", 0.0L)) *
-                         M_PI / (180.0 * 3600.0e3) / (365.25 * 86400.0);
+    const double pmra = static_cast<double>(model.numeric_or("PMRA", 0.0L)) * M_PI
+                        / (180.0 * 3600.0e3) / (365.25 * 86400.0);
+    const double pmdec = static_cast<double>(model.numeric_or("PMDEC", 0.0L)) * M_PI
+                         / (180.0 * 3600.0e3) / (365.25 * 86400.0);
 
     double dpara = 0.0;
     const ParameterValue* px = model.find_parameter("PX");
@@ -63,8 +64,8 @@ long_double DDKModel::delay_seconds(const TimingContext& ctx) const {
     }
     const double pb = static_cast<double>(pb_ld * 86400.0L);
     const double an = 2.0 * M_PI / pb;
-    const double k = static_cast<double>(model.numeric_or("OMDOT", 0.0L)) /
-                     (rad2deg * 365.25 * 86400.0 * an);
+    const double k = static_cast<double>(model.numeric_or("OMDOT", 0.0L))
+                     / (rad2deg * 365.25 * 86400.0 * an);
 
     const double m2 = static_cast<double>(model.numeric_or("M2", 0.0L)) * sunmass;
     const double t0 = static_cast<double>(model.numeric_or("T0", 0.0L));
@@ -79,14 +80,14 @@ long_double DDKModel::delay_seconds(const TimingContext& ctx) const {
     // DDmodel.C (which keeps degrees and divides by rad2deg later).
     double omz = static_cast<double>(model.numeric_or("OM", 0.0L)) * M_PI / 180.0;
 
-    const double xdot   = static_cast<double>(model.numeric_or("A1DOT", 0.0L));
-    const double pbdot  = static_cast<double>(model.numeric_or("PBDOT", 0.0L));
-    const double edot   = static_cast<double>(model.numeric_or("EDOT", 0.0L));
+    const double xdot = static_cast<double>(model.numeric_or("A1DOT", 0.0L));
+    const double pbdot = static_cast<double>(model.numeric_or("PBDOT", 0.0L));
+    const double edot = static_cast<double>(model.numeric_or("EDOT", 0.0L));
     const double xpbdot = static_cast<double>(model.numeric_or("XPBDOT", 0.0L));
 
     double asi = static_cast<double>(model.numeric_or("A1", 0.0L)) + xdot * tt0;
     const double ecc = static_cast<double>(model.numeric_or("ECC", 0.0L)) + edot * tt0;
-    const double er  = ecc * (1.0 + dr);
+    const double er = ecc * (1.0 + dr);
     const double eth = ecc * (1.0 + dth);
 
     // Kopeikin 1996 Eq. 10: apparent inclination change rate.
@@ -111,11 +112,11 @@ long_double DDKModel::delay_seconds(const TimingContext& ctx) const {
     omz += (pmra * cos_omega + pmdec * sin_omega) / sini * tt0;
 
     // Annual-orbital parallax (Kopeikin 1995 Eq. 15/16 with earth_ssb).
-    const double delta_i0 = -ctx.cache.earth_ssb[0] / kaultsc * sin_alpha +
-                            ctx.cache.earth_ssb[1] / kaultsc * cos_alpha;
-    const double delta_j0 = -ctx.cache.earth_ssb[0] / kaultsc * sin_delta * cos_alpha -
-                            ctx.cache.earth_ssb[1] / kaultsc * sin_delta * sin_alpha +
-                            ctx.cache.earth_ssb[2] / kaultsc * cos_delta;
+    const double delta_i0 = -ctx.cache.earth_ssb[0] / kaultsc * sin_alpha
+                            + ctx.cache.earth_ssb[1] / kaultsc * cos_alpha;
+    const double delta_j0 = -ctx.cache.earth_ssb[0] / kaultsc * sin_delta * cos_alpha
+                            - ctx.cache.earth_ssb[1] / kaultsc * sin_delta * sin_alpha
+                            + ctx.cache.earth_ssb[2] / kaultsc * cos_delta;
 
     const double xpr = delta_i0 * sin_omega - delta_j0 * cos_omega;
     const double ypr = delta_i0 * cos_omega + delta_j0 * sin_omega;
@@ -156,10 +157,10 @@ long_double DDKModel::delay_seconds(const TimingContext& ctx) const {
     const double sw = std::sin(omega);
     const double cw = std::cos(omega);
     const double alpha = asi * sw;
-    const double beta  = asi * std::sqrt(1 - std::pow(eth, 2)) * cw;
-    const double bg    = beta + gamma;
-    const double dre   = alpha * (cu - er) + bg * su;
-    const double drep  = -alpha * su + bg * cu;
+    const double beta = asi * std::sqrt(1 - std::pow(eth, 2)) * cw;
+    const double bg = beta + gamma;
+    const double dre = alpha * (cu - er) + bg * su;
+    const double drep = -alpha * su + bg * cu;
     const double drepp = -alpha * cu - bg * su;
     const double anhat = an / onemecu;
 
@@ -168,12 +169,15 @@ long_double DDKModel::delay_seconds(const TimingContext& ctx) const {
     const double brace = onemecu - si * (sw * cume + sqr1me2 * cw * su);
     const double dlogbr = std::log(brace);
     const double ds = -2 * m2 * dlogbr;
-    const double da = a0 * (std::sin(omega + ae) + ecc * sw) +
-                      b0 * (std::cos(omega + ae) + ecc * cw);
+    const double da =
+        a0 * (std::sin(omega + ae) + ecc * sw) + b0 * (std::cos(omega + ae) + ecc * cw);
 
-    const double d2bar = dre * (1 - anhat * drep + (std::pow(anhat, 2)) *
-                                (std::pow(drep, 2) + 0.5 * dre * drepp -
-                                 0.5 * ecc * su * dre * drep / onemecu)) + ds + da;
+    const double d2bar = dre
+                             * (1 - anhat * drep
+                                + (std::pow(anhat, 2))
+                                      * (std::pow(drep, 2) + 0.5 * dre * drepp
+                                         - 0.5 * ecc * su * dre * drep / onemecu))
+                         + ds + da;
     const double torb = -d2bar;
     return static_cast<long_double>(torb);
 }

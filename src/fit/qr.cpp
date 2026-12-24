@@ -28,7 +28,8 @@ namespace {
 /// Solve the triangular system R x = b (upper triangular, diagonal diag).
 std::vector<long_double> back_substitute(const std::vector<std::vector<long_double>>& r,
                                          const std::vector<long_double>& diag,
-                                         const std::vector<long_double>& b) {
+                                         const std::vector<long_double>& b)
+{
     const std::size_t n = diag.size();
     std::vector<long_double> x(n, 0.0);
     for (std::size_t i = n; i-- > 0;) {
@@ -47,10 +48,11 @@ std::vector<long_double> back_substitute(const std::vector<std::vector<long_doub
 
 /// Solve the triangular system R^T x = b (lower triangular in the same
 /// storage).
-std::vector<long_double> forward_substitute_transposed(
-        const std::vector<std::vector<long_double>>& r,
-        const std::vector<long_double>& diag,
-        const std::vector<long_double>& b) {
+std::vector<long_double>
+forward_substitute_transposed(const std::vector<std::vector<long_double>>& r,
+                              const std::vector<long_double>& diag,
+                              const std::vector<long_double>& b)
+{
     const std::size_t n = diag.size();
     std::vector<long_double> x(n, 0.0);
     for (std::size_t i = 0; i < n; ++i) {
@@ -69,14 +71,15 @@ std::vector<long_double> forward_substitute_transposed(
 
 } // namespace
 
-FitSolution solve_least_squares_qr(const DesignMatrix& design,
-                                   bool rescale_by_chisq) {
+FitSolution solve_least_squares_qr(const DesignMatrix& design, bool rescale_by_chisq)
+{
     const std::size_t ndata = design.residuals.size();
     const std::size_t nparams = design.columns.size();
     if (ndata < nparams) {
         PHAMETRON_THROW(ConvergenceError,
                         "underdetermined fit: {} data points vs {} parameters",
-                        ndata, nparams);
+                        ndata,
+                        nparams);
     }
 
     // Whitened copies: y/e and row/e (TEMPO2's diagonal-cholesky whitening
@@ -117,14 +120,14 @@ FitSolution solve_least_squares_qr(const DesignMatrix& design,
             continue;
         }
         // Sign chosen to avoid cancellation: alpha = -sign(r[k][k]) * ||col||.
-        const double alpha = (r[k][k] > 0) ? -std::sqrt(column_norm2)
-                                           : std::sqrt(column_norm2);
+        const double alpha =
+            (r[k][k] > 0) ? -std::sqrt(column_norm2) : std::sqrt(column_norm2);
         diag[k] = alpha;
         const double v0 = r[k][k] - alpha; // v[k] = col[k] - alpha
         r[k][k] = 1.0;                     // v_hat[k] = 1 (implicit in use)
         reflector_norm2[k] = 1.0;
         for (std::size_t i = k + 1; i < ndata; ++i) {
-            r[i][k] /= v0;                 // v_hat[i] = col[i] / v[k]
+            r[i][k] /= v0; // v_hat[i] = col[i] / v[k]
             reflector_norm2[k] += r[i][k] * r[i][k];
         }
         const double beta = 2.0 / reflector_norm2[k];
@@ -178,8 +181,10 @@ FitSolution solve_least_squares_qr(const DesignMatrix& design,
     // Covariance = (R^T R)^-1; uncertainties = sqrt(diagonal), rescaled by
     // sqrt(reduced chi-squared) when TEMPO2's fitMode asks for it. The
     // diagonal of R^-1 (R^-1)^T: solve R^T z = e_j, then R c = z.
-    const long_double rescale = (rescale_by_chisq && ndata > nparams)
-        ? std::sqrt(chi_squared / static_cast<long_double>(ndata - nparams)) : 1.0L;
+    const long_double rescale =
+        (rescale_by_chisq && ndata > nparams)
+            ? std::sqrt(chi_squared / static_cast<long_double>(ndata - nparams))
+            : 1.0L;
     for (std::size_t j = 0; j < nparams; ++j) {
         if (diag[j] == 0.0) {
             solution.uncertainties[j] = 0.0;
@@ -189,8 +194,8 @@ FitSolution solve_least_squares_qr(const DesignMatrix& design,
         e_j[j] = 1.0;
         const std::vector<long_double> z = forward_substitute_transposed(r, diag, e_j);
         const std::vector<long_double> c = back_substitute(r, diag, z);
-        solution.uncertainties[j] = static_cast<double>(
-            std::sqrt(std::fabs(c[j])) * rescale);
+        solution.uncertainties[j] =
+            static_cast<double>(std::sqrt(std::fabs(c[j])) * rescale);
     }
     return solution;
 }

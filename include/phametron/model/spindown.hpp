@@ -48,28 +48,30 @@ inline constexpr int kMaxFrequencyDerivatives = 13;
 ///                    enters deltaT and ftpd exactly as formResiduals.C does
 ///                    (0 without a binary model)
 long_double spin_phase_cycles(const std::vector<long_double>& frequencies,
-                              const std::vector<bool>&        set_flags,
-                              MJD                             bbat,
-                              MJD                             pepoch,
-                              long_double                     torb_seconds = 0);
+                              const std::vector<bool>& set_flags,
+                              MJD bbat,
+                              MJD pepoch,
+                              long_double torb_seconds = 0);
 
 /// Naive analytic kernel (F0*dt + sum F_k dt^(k+1)/(k+1)!) kept for the
 /// derivative unit tests — mathematically identical to spin_phase_cycles,
 /// different rounding.
 long_double spin_phase_cycles_naive(const std::vector<long_double>& frequencies,
-                                    const std::vector<bool>&        set_flags,
-                                    Seconds                         delta_t);
+                                    const std::vector<bool>& set_flags,
+                                    Seconds delta_t);
 
 /// Analytic phase derivative wrt F_k: dt^(k+1) / (k+1)! cycles per Hz.
 /// Unit tests check this against a central-difference numeric derivative.
-long_double spin_phase_derivative_cycles_per_hz(const std::vector<long_double>& frequencies,
-                                                const std::vector<bool>&        set_flags,
-                                                int                             k,
-                                                Seconds                         delta_t);
+long_double
+spin_phase_derivative_cycles_per_hz(const std::vector<long_double>& frequencies,
+                                    const std::vector<bool>& set_flags,
+                                    int k,
+                                    Seconds delta_t);
 
 /// The spin phase component. Owns the F0..F12 and PEPOCH parameter
 /// descriptors (registered via parameter_registry()).
-class SpindownComponent final : public PhaseComponent {
+class SpindownComponent final : public PhaseComponent
+{
 public:
     std::string_view name() const override { return "Spindown"; }
 

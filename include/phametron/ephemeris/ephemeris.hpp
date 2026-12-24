@@ -26,19 +26,19 @@ namespace phametron {
 /// These mirror the DE file target/center codes (and TEMPO2's jpl_pleph
 /// calls) — do not renumber.
 enum class EphemerisBody {
-    Mercury      = 1,
-    Venus        = 2,
-    Earth        = 3,   ///< Earth centre (derived from EMB minus Moon inside the reader)
-    Mars         = 4,
-    Jupiter      = 5,
-    Saturn       = 6,
-    Uranus       = 7,
-    Neptune      = 8,
-    Pluto        = 9,
-    Moon         = 10,
-    Sun          = 11,
+    Mercury = 1,
+    Venus = 2,
+    Earth = 3, ///< Earth centre (derived from EMB minus Moon inside the reader)
+    Mars = 4,
+    Jupiter = 5,
+    Saturn = 6,
+    Uranus = 7,
+    Neptune = 8,
+    Pluto = 9,
+    Moon = 10,
+    Sun = 11,
     SolarSystemBarycentre = 12,
-    EarthMoonBarycentre   = 13,
+    EarthMoonBarycentre = 13,
 };
 
 /// A solar system state vector: position (light seconds) and velocity
@@ -50,21 +50,21 @@ struct EphemerisState {
 /// Read-only interface over one ephemeris file. Methods throw
 /// phametron::Error(EphemerisError) when a body pair is unavailable or the
 /// requested time lies outside the file's coverage.
-class Ephemeris {
+class Ephemeris
+{
 public:
     virtual ~Ephemeris() = default;
 
     /// Open the named file (full path). Throws EphemerisError on failure.
     /// @param si_units TEMPO2 UNITS SI scaling: one_au *= IFTE_K
     ///        (readEphemeris.C); false when UNITS TDB (TEMPO1 emulation).
-    static std::unique_ptr<Ephemeris> open(const std::string& path,
-                                           bool               si_units = true);
+    static std::unique_ptr<Ephemeris> open(const std::string& path, bool si_units = true);
 
     /// State of `target` relative to `center` at Teph-time `jd_teph`
     /// (Julian Date, ~TDB scale — TEMPO2 passes sat+corrections+2400000.5).
     /// Velocities included (TEMPO2 calls jpl_pleph with calc_velocity=1).
-    virtual EphemerisState state(EphemerisBody target, EphemerisBody center,
-                                 double jd_teph) const = 0;
+    virtual EphemerisState
+    state(EphemerisBody target, EphemerisBody center, double jd_teph) const = 0;
 
     /// The file's nominal AU in metres, scaled as TEMPO2 readEphemeris.C
     /// does: au_km * 1000 * IFTE_K (SI_UNITS) or au_km * 1000 (TDB units).

@@ -17,7 +17,7 @@ namespace phametron {
 /// TIME/TOFFSET statements cannot occur here — the reader rejects them, so
 /// the in-memory TOAs round-trip losslessly.
 void write_tim_file(const std::vector<ToaInput>& toas,
-                    const std::string&           path,
-                    bool                         weighted_fit);
+                    const std::string& path,
+                    bool weighted_fit);
 
 } // namespace phametron

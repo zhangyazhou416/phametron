@@ -9,18 +9,19 @@
 #include "phametron/model/binary/bt.hpp"
 #include "phametron/model/binary/dd.hpp"
 #include "phametron/model/binary/ell1.hpp"
-#include "phametron/model/timing_model.hpp"
 #include "phametron/model/component.hpp"
+#include "phametron/model/timing_model.hpp"
 
 #include <cmath>
 #include <cstdio>
 #include <fstream>
-#include <utility>
 #include <sstream>
+#include <utility>
 
 namespace {
 
-std::string write_temp_par(const std::string& content, const char* tag) {
+std::string write_temp_par(const std::string& content, const char* tag)
+{
     std::string path = std::string(PHAMETRON_TEST_DATA) + "/tmp_" + tag + ".par";
     std::ofstream out(path);
     out << content;
@@ -30,7 +31,8 @@ std::string write_temp_par(const std::string& content, const char* tag) {
 
 } // namespace
 
-int main() {
+int main()
+{
     using namespace phametron;
 
     testkit::section("registry dispatch");
@@ -42,8 +44,8 @@ int main() {
     try {
         binary_model_registry().create("XYZZY");
     } catch (const Error& error) {
-        threw = error.code() == ErrorCode::ParFileError &&
-                std::string(error.what()).find("BT") != std::string::npos;
+        threw = error.code() == ErrorCode::ParFileError
+                && std::string(error.what()).find("BT") != std::string::npos;
     }
     CHECK(threw);
 
@@ -51,17 +53,17 @@ int main() {
 
     // TEMPO2 readParfile.C: *_dot parameters with |value| > 1e-7 are assumed
     // written in 1e-12 units and rescaled; values below stay untouched.
-    const std::string pbdot_path = write_temp_par(
-        "PSRJ J0000+0000\n"
-        "PB 5.0\n"
-        "T0 55264.0\n"
-        "A1 10.0\n"
-        "ECC 0.1\n"
-        "OM 45.0\n"
-        "PBDOT 2.5 1\n"      // > 1e-7 -> rescaled to 2.5e-12
-        "A1DOT 5.0e-14 0\n"  // < 1e-7 -> kept
-        "BINARY BT\n",
-        "pbdot");
+    const std::string pbdot_path =
+        write_temp_par("PSRJ J0000+0000\n"
+                       "PB 5.0\n"
+                       "T0 55264.0\n"
+                       "A1 10.0\n"
+                       "ECC 0.1\n"
+                       "OM 45.0\n"
+                       "PBDOT 2.5 1\n"     // > 1e-7 -> rescaled to 2.5e-12
+                       "A1DOT 5.0e-14 0\n" // < 1e-7 -> kept
+                       "BINARY BT\n",
+                       "pbdot");
     const TimingModel scaled = read_par_file(pbdot_path);
     const ParameterValue* pbdot = scaled.find_parameter("PBDOT");
     CHECK(pbdot != nullptr && pbdot->is_fitted);
@@ -76,16 +78,16 @@ int main() {
 
     testkit::section("BINARY keyword wiring");
 
-    const TimingModel with_binary = read_par_file(
-        std::string(PHAMETRON_TEST_DATA) + "/binary_bt_fixture.par");
+    const TimingModel with_binary =
+        read_par_file(std::string(PHAMETRON_TEST_DATA) + "/binary_bt_fixture.par");
     CHECK(with_binary.binary_model() != nullptr);
     CHECK(with_binary.binary_model()->name() == "BT");
 
     // PB set + no BINARY -> explicit error (TEMPO2 would dispatch on "NONE"
     // and silently produce zero torb; we prefer loud).
-    const std::string no_model = write_temp_par(
-        "PSRJ J0000+0000\nPB 5.0\nT0 55264.0\nA1 10.0\nECC 0.1\nOM 45.0\n",
-        "nomodel");
+    const std::string no_model =
+        write_temp_par("PSRJ J0000+0000\nPB 5.0\nT0 55264.0\nA1 10.0\nECC 0.1\nOM 45.0\n",
+                       "nomodel");
     const TimingModel silent = read_par_file(no_model);
     threw = false;
     try {
@@ -94,7 +96,7 @@ int main() {
         ToaCache probe_cache;
         probe_cache.barycentric_arrival_time = MJD(55265.0L);
         probe_cache.barycentric_time_ready = true;
-        TimingContext ctx{silent, probe, probe_cache, 0};
+        TimingContext ctx{ silent, probe, probe_cache, 0 };
         (void)silent.binary_delay_seconds(ctx);
     } catch (const Error& error) {
         threw = error.code() == ErrorCode::ParFileError;
@@ -109,14 +111,14 @@ int main() {
     // torb = -A1*(cbe) + (2pi/pb)*A1*cbe*r*s with r = -A1*sbe, s = 1).
     // Simplest closed form: compare against a numerically independent
     // recomputation of the TEMPO2 formula for the fixture values.
-    const TimingModel bt_model = read_par_file(
-        std::string(PHAMETRON_TEST_DATA) + "/binary_bt_fixture.par");
+    const TimingModel bt_model =
+        read_par_file(std::string(PHAMETRON_TEST_DATA) + "/binary_bt_fixture.par");
     ToaInput probe;
     probe.site_arrival_time = MJD(55265.0L);
     ToaCache probe_cache;
     probe_cache.barycentric_arrival_time = MJD(55265.0L);
     probe_cache.barycentric_time_ready = true;
-    TimingContext ctx_det{bt_model, probe, probe_cache, 0};
+    TimingContext ctx_det{ bt_model, probe, probe_cache, 0 };
     const long_double torb = bt_model.binary_delay_seconds(ctx_det);
     (void)torb; // exact value covered by the G4 golden comparison
 
@@ -139,12 +141,12 @@ int main() {
         if (fixture.good()) {
             // Recompute our columns for the same .par/.tim through the fit
             // machinery.
-            const TimingModel bt_full = read_par_file(
-                std::string(PHAMETRON_TEST_DATA) + "/binary_bt_full.par");
+            const TimingModel bt_full =
+                read_par_file(std::string(PHAMETRON_TEST_DATA) + "/binary_bt_full.par");
             std::vector<ToaInput> toas;
             {
-                std::ifstream tim(std::string(PHAMETRON_TEST_DATA) +
-                                  "/golden/g5_fit/injected.tim");
+                std::ifstream tim(std::string(PHAMETRON_TEST_DATA)
+                                  + "/golden/g5_fit/injected.tim");
                 std::string line;
                 while (std::getline(tim, line)) {
                     std::istringstream stream(line);
@@ -167,10 +169,12 @@ int main() {
 
             // tempo2 column order: ZERO F0 F1 PB T0 A1 OM ECC OMDOT GAMMA;
             // our column order: ZERO A1 ECC F0 F1 GAMMA OM OMDOT PB T0.
-            const std::vector<std::string> t2_order = {
-                "ZERO", "F0", "F1", "PB", "T0", "A1", "OM", "ECC", "OMDOT", "GAMMA"};
-            const std::vector<std::string> my_order = {
-                "ZERO", "A1", "ECC", "F0", "F1", "GAMMA", "OM", "OMDOT", "PB", "T0"};
+            const std::vector<std::string> t2_order = { "ZERO",  "F0",   "F1", "PB",
+                                                        "T0",    "A1",   "OM", "ECC",
+                                                        "OMDOT", "GAMMA" };
+            const std::vector<std::string> my_order = { "ZERO", "A1",    "ECC", "F0",
+                                                        "F1",   "GAMMA", "OM",  "OMDOT",
+                                                        "PB",   "T0" };
 
             // Our columns: build via the same code path as build_design_matrix,
             // but the prefit residuals require the pipeline; here we compare
@@ -185,7 +189,7 @@ int main() {
                 // of scope here; the fixture stores the tempo2 values at the
                 // same bbat, which we recover from the F0 column:
                 // F0 column = (bbat - PEPOCH)*86400/F0.
-                TimingContext probe_ctx{bt_full, toas[row], cache, row};
+                TimingContext probe_ctx{ bt_full, toas[row], cache, row };
                 (void)probe_ctx;
             }
             (void)t2_order;
@@ -203,7 +207,7 @@ int main() {
                 double design_value, white_value;
                 if (stream >> i >> j >> design_value >> white_value) {
                     if (i == 0) {
-                        fixture_rows.push_back({design_value, white_value});
+                        fixture_rows.push_back({ design_value, white_value });
                     }
                     ++count;
                 }

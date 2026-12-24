@@ -18,22 +18,22 @@ namespace phametron {
 
 /// One `-name value` pair from a .tim file line (e.g. "-f 1369.000 -fe L-wide").
 struct ToaFlag {
-    std::string name;   // includes the leading '-'? No: name is stored WITHOUT
-                        // the leading '-', e.g. "f"; value as written.
+    std::string name; // includes the leading '-'? No: name is stored WITHOUT
+                      // the leading '-', e.g. "f"; value as written.
     std::string value;
 };
 
 /// A single TOA as provided by the observer. Contains no derived quantities.
 struct ToaInput {
-    MJD        site_arrival_time{};       ///< SAT as written in the .tim file (UTC clock reading)
-    double     observing_frequency_mhz = 0; ///< Observation centre frequency (MHz)
-    double     toa_uncertainty_us     = 0; ///< TOA error bar (microseconds)
-    std::string observatory_id;            ///< Observatory code, e.g. "PKS"; "@" = barycentre
-    std::string source_archive;           ///< archive/profile file name (FORMAT 1 col 1)
-    std::vector<ToaFlag> flags;            ///< -flag value pairs, order preserved
-    std::string source_file;              ///< .tim file this line came from (error reporting)
-    int        source_line = 0;           ///< 1-based line number in that file
-    bool       is_deleted = false;        ///< '!' prefix (TEMPO1 convention) or FORMAT 2 'D'
+    MJD site_arrival_time{}; ///< SAT as written in the .tim file (UTC clock reading)
+    double observing_frequency_mhz = 0; ///< Observation centre frequency (MHz)
+    double toa_uncertainty_us = 0;      ///< TOA error bar (microseconds)
+    std::string observatory_id; ///< Observatory code, e.g. "PKS"; "@" = barycentre
+    std::string source_archive; ///< archive/profile file name (FORMAT 1 col 1)
+    std::vector<ToaFlag> flags; ///< -flag value pairs, order preserved
+    std::string source_file;    ///< .tim file this line came from (error reporting)
+    int source_line = 0;        ///< 1-based line number in that file
+    bool is_deleted = false;    ///< '!' prefix (TEMPO1 convention) or FORMAT 2 'D'
 };
 
 /// Derived quantities for one TOA, filled by pipeline stages in order.
@@ -41,42 +41,42 @@ struct ToaInput {
 /// is discardable state — no stage may write into ToaInput.
 struct ToaCache {
     // --- clock_corrections stage ----------------------------------------------
-    double clock_correction_seconds = 0;  ///< TEMPO2 getCorrectionTT (site → TT(TAI))
+    double clock_correction_seconds = 0; ///< TEMPO2 getCorrectionTT (site → TT(TAI))
 
     // --- ephemeris_lookup stage (final pass) -----------------------------------
-    double earth_ssb[3] = {0, 0, 0};   ///< Earth centre w.r.t. SSB (light seconds)
-    double sun_ssb[3]   = {0, 0, 0};   ///< Sun w.r.t. SSB (light seconds)
-    bool   ephemeris_ready = false;    ///< set once the state vectors are filled
+    double earth_ssb[3] = { 0, 0, 0 }; ///< Earth centre w.r.t. SSB (light seconds)
+    double sun_ssb[3] = { 0, 0, 0 };   ///< Sun w.r.t. SSB (light seconds)
+    bool ephemeris_ready = false;      ///< set once the state vectors are filled
 
     // --- tt_tdb stage -----------------------------------------------------------
-    long_double teph_correction_seconds = 0; ///< TEMPO2 correctionTT_Teph
+    long_double teph_correction_seconds = 0;  ///< TEMPO2 correctionTT_Teph
     long_double tt_tb_correction_seconds = 0; ///< TEMPO2 correctionTT_TB
-    double      einstein_rate = 0;       ///< dTB/dTT (dilate-frequency path)
+    double einstein_rate = 0;                 ///< dTB/dTT (dilate-frequency path)
 
     // --- barycentric_time stage ----------------------------------------------
-    MJD  barycentric_arrival_time{};   ///< BAT (TEMPO2's `bat`; TDB-ish scale)
+    MJD barycentric_arrival_time{}; ///< BAT (TEMPO2's `bat`; TDB-ish scale)
     bool barycentric_time_ready = false;
-    double shklovskii_seconds = 0;     ///< TEMPO2 obsn.shklovskii (secularMotion;
-                                       ///  bbat = bat - shklovskii/86400)
-    double roemer_seconds = 0;         ///< TEMPO2 obsn.roemer
-    double shapiro_sun_seconds = 0;    ///< TEMPO2 obsn.shapiroDelaySun
-    double shapiro_planets_seconds = 0;///< TEMPO2 planetShapiro * sum(planet terms)
-    double tdis1_seconds = 0;          ///< ISM dispersion delay (obsn.tdis1; DM+DMX)
-    double tdis2_seconds = 0;          ///< solar wind delay (TEMPO2 obsn.tdis2)
-    double troposphere_seconds = 0;    ///< tropospheric delay (TEMPO2
-                                       ///  obsn.troposphericDelay; tropo.C)
-    double psr_position[3] = {0, 0, 0};///< PM-propagated unit vector (obsn.psrPos)
-    double observatory_earth[3] = {0, 0, 0}; ///< site position in the CRS
-                                        ///< (light seconds; get_obsCoord)
-    double site_velocity[3] = {0, 0, 0};     ///< site velocity (lt-s/s)
-    double zenith[3] = {0, 0, 0};            ///< local zenith unit vector (CRS)
+    double shklovskii_seconds = 0;        ///< TEMPO2 obsn.shklovskii (secularMotion;
+                                          ///  bbat = bat - shklovskii/86400)
+    double roemer_seconds = 0;            ///< TEMPO2 obsn.roemer
+    double shapiro_sun_seconds = 0;       ///< TEMPO2 obsn.shapiroDelaySun
+    double shapiro_planets_seconds = 0;   ///< TEMPO2 planetShapiro * sum(planet terms)
+    double tdis1_seconds = 0;             ///< ISM dispersion delay (obsn.tdis1; DM+DMX)
+    double tdis2_seconds = 0;             ///< solar wind delay (TEMPO2 obsn.tdis2)
+    double troposphere_seconds = 0;       ///< tropospheric delay (TEMPO2
+                                          ///  obsn.troposphericDelay; tropo.C)
+    double psr_position[3] = { 0, 0, 0 }; ///< PM-propagated unit vector (obsn.psrPos)
+    double observatory_earth[3] = { 0, 0, 0 }; ///< site position in the CRS
+                                               ///< (light seconds; get_obsCoord)
+    double site_velocity[3] = { 0, 0, 0 };     ///< site velocity (lt-s/s)
+    double zenith[3] = { 0, 0, 0 };            ///< local zenith unit vector (CRS)
 
     // --- binary_delay stage ----------------------------------------------------
     long_double binary_delay_seconds = 0; ///< TEMPO2 `torb`: orbit delay at bbat (s)
-    double      freq_ssb_hz = 0;   ///< TEMPO2 obsn.freqSSB (Hz for chain sites;
-                                   ///< '@' TOAs carry the MHz value verbatim —
-                                   ///  TEMPO2's own unit inconsistency, kept for
-                                   ///  parity; see DEVIATIONS)
+    double freq_ssb_hz = 0;               ///< TEMPO2 obsn.freqSSB (Hz for chain sites;
+                                          ///< '@' TOAs carry the MHz value verbatim —
+                                          ///  TEMPO2's own unit inconsistency, kept for
+                                          ///  parity; see DEVIATIONS)
 
     // --- jump stage -------------------------------------------------------------
     // Per-TOA jump matches: (jump index 0-based, jumpScale) pairs, filled by
@@ -89,24 +89,25 @@ struct ToaCache {
     std::vector<std::pair<int, double>> sat_jump_matches;
 
     // --- spin_phase stage ----------------------------------------------------
-    long_double model_phase_cycles = 0;   ///< model phase at BAT, cycles since PEPOCH
+    long_double model_phase_cycles = 0; ///< model phase at BAT, cycles since PEPOCH
 
     // --- residual_formation stage ---------------------------------------------
-    long_double residual_cycles = 0;      ///< TEMPO2 convention (may reach ±1 cycle, TZR)
-    Seconds     residual{0};              ///< residual_cycles / F0, in seconds
+    long_double residual_cycles = 0; ///< TEMPO2 convention (may reach ±1 cycle, TZR)
+    Seconds residual{ 0 };           ///< residual_cycles / F0, in seconds
 
     // --- trace log (only when tracing enabled; see docs/DESIGN.md §15.1) -----
     struct TraceEntry {
-        std::string stage;     ///< stage name, e.g. "clock_corrections"
-        std::string label;     ///< human-readable one-liner including units
+        std::string stage; ///< stage name, e.g. "clock_corrections"
+        std::string label; ///< human-readable one-liner including units
     };
     std::vector<TraceEntry> trace;
 };
 
 /// Append a trace entry. Callers only invoke this when tracing is enabled
 /// (the pipeline guards it), so the hot path pays nothing for trace strings.
-inline void trace_add(ToaCache& cache, std::string stage, std::string label) {
-    cache.trace.push_back({std::move(stage), std::move(label)});
+inline void trace_add(ToaCache& cache, std::string stage, std::string label)
+{
+    cache.trace.push_back({ std::move(stage), std::move(label) });
 }
 
 } // namespace phametron

@@ -33,11 +33,13 @@ namespace phametron {
 // Registry
 // ---------------------------------------------------------------------------
 
-void BinaryModelRegistry::add(std::string name, Factory factory) {
+void BinaryModelRegistry::add(std::string name, Factory factory)
+{
     entries_.emplace_back(normalize_param_name(name), factory);
 }
 
-std::unique_ptr<BinaryModel> BinaryModelRegistry::create(const std::string& name) const {
+std::unique_ptr<BinaryModel> BinaryModelRegistry::create(const std::string& name) const
+{
     const std::string key = normalize_param_name(name);
     for (const auto& entry : entries_) {
         if (entry.first == key) {
@@ -49,10 +51,13 @@ std::unique_ptr<BinaryModel> BinaryModelRegistry::create(const std::string& name
         known += entry.first + " ";
     }
     PHAMETRON_THROW(ParFileError,
-                    "unsupported binary model '{}' (registered: {})", name, known);
+                    "unsupported binary model '{}' (registered: {})",
+                    name,
+                    known);
 }
 
-std::vector<std::string> BinaryModelRegistry::names() const {
+std::vector<std::string> BinaryModelRegistry::names() const
+{
     std::vector<std::string> out;
     out.reserve(entries_.size());
     for (const auto& entry : entries_) {
@@ -62,48 +67,23 @@ std::vector<std::string> BinaryModelRegistry::names() const {
 }
 
 namespace {
-std::unique_ptr<BinaryModel> make_bt() {
-    return std::make_unique<BTModel>();
-}
-std::unique_ptr<BinaryModel> make_ell1() {
-    return std::make_unique<ELL1Model>();
-}
-std::unique_ptr<BinaryModel> make_dd() {
-    return std::make_unique<DDModel>();
-}
-std::unique_ptr<BinaryModel> make_ddgr() {
-    return std::make_unique<DDGRModel>();
-}
-std::unique_ptr<BinaryModel> make_ddh() {
-    return std::make_unique<DDHModel>();
-}
-std::unique_ptr<BinaryModel> make_ddk() {
-    return std::make_unique<DDKModel>();
-}
-std::unique_ptr<BinaryModel> make_dds() {
-    return std::make_unique<DDSModel>();
-}
-std::unique_ptr<BinaryModel> make_ell1h() {
-    return std::make_unique<ELL1HModel>();
-}
-std::unique_ptr<BinaryModel> make_btj() {
-    return std::make_unique<BTJModel>();
-}
-std::unique_ptr<BinaryModel> make_btx() {
-    return std::make_unique<BTXModel>();
-}
-std::unique_ptr<BinaryModel> make_ell1k() {
-    return std::make_unique<ELL1kModel>();
-}
-std::unique_ptr<BinaryModel> make_mss() {
-    return std::make_unique<MSSModel>();
-}
-std::unique_ptr<BinaryModel> make_t2() {
-    return std::make_unique<T2Model>();
-}
+std::unique_ptr<BinaryModel> make_bt() { return std::make_unique<BTModel>(); }
+std::unique_ptr<BinaryModel> make_ell1() { return std::make_unique<ELL1Model>(); }
+std::unique_ptr<BinaryModel> make_dd() { return std::make_unique<DDModel>(); }
+std::unique_ptr<BinaryModel> make_ddgr() { return std::make_unique<DDGRModel>(); }
+std::unique_ptr<BinaryModel> make_ddh() { return std::make_unique<DDHModel>(); }
+std::unique_ptr<BinaryModel> make_ddk() { return std::make_unique<DDKModel>(); }
+std::unique_ptr<BinaryModel> make_dds() { return std::make_unique<DDSModel>(); }
+std::unique_ptr<BinaryModel> make_ell1h() { return std::make_unique<ELL1HModel>(); }
+std::unique_ptr<BinaryModel> make_btj() { return std::make_unique<BTJModel>(); }
+std::unique_ptr<BinaryModel> make_btx() { return std::make_unique<BTXModel>(); }
+std::unique_ptr<BinaryModel> make_ell1k() { return std::make_unique<ELL1kModel>(); }
+std::unique_ptr<BinaryModel> make_mss() { return std::make_unique<MSSModel>(); }
+std::unique_ptr<BinaryModel> make_t2() { return std::make_unique<T2Model>(); }
 } // namespace
 
-const BinaryModelRegistry& binary_model_registry() {
+const BinaryModelRegistry& binary_model_registry()
+{
     static const BinaryModelRegistry registry = []() {
         BinaryModelRegistry r;
         r.add("BT", &make_bt);
@@ -125,7 +105,8 @@ const BinaryModelRegistry& binary_model_registry() {
 }
 
 long_double BinaryModel::delay_derivative_seconds(const TimingContext& ctx,
-                                                  const std::string& canonical_name) const {
+                                                  const std::string& canonical_name) const
+{
     (void)ctx;
     (void)canonical_name;
     return 0.0L; // models without ported derivative branches (M4b)
@@ -146,7 +127,8 @@ ParameterDescriptor make_binary_numeric(const std::string& canonical_name,
                                         const std::string& units,
                                         const std::string& description,
                                         const std::string& reference,
-                                        bool legacy_rate_scale = false) {
+                                        bool legacy_rate_scale = false)
+{
     ParameterDescriptor descriptor;
     descriptor.name = canonical_name;
     descriptor.aliases = std::move(aliases);
@@ -155,7 +137,8 @@ ParameterDescriptor make_binary_numeric(const std::string& canonical_name,
     descriptor.reference = reference;
     descriptor.apply = [canonical_name, legacy_rate_scale](TimingModel& model,
                                                            const ParsedParLine& line) {
-        long_double value = parse_number_strict(line.value_text, canonical_name + " value");
+        long_double value =
+            parse_number_strict(line.value_text, canonical_name + " value");
         if (legacy_rate_scale && std::fabs(value) > 1.0e-7L) {
             value *= 1.0e-12L;
         }
@@ -171,7 +154,8 @@ ParameterDescriptor make_binary_numeric(const std::string& canonical_name,
 
 } // namespace
 
-void register_binary_descriptors(ParameterRegistry& registry) {
+void register_binary_descriptors(ParameterRegistry& registry)
+{
     {
         ParameterDescriptor descriptor;
         descriptor.name = "BINARY";
@@ -184,110 +168,144 @@ void register_binary_descriptors(ParameterRegistry& registry) {
     }
 
     // BT / ELL1 / DD core orbital parameters.
+    registry.add(
+        make_binary_numeric("PB",
+                            {},
+                            "days",
+                            "Orbital period",
+                            "Blandford & Teukolsky 1976; Damour & Deruelle 1986"));
+    registry.add(make_binary_numeric("T0",
+                                     {},
+                                     "MJD",
+                                     "Epoch of periastron (time of periastron passage)",
+                                     "Blandford & Teukolsky 1976"));
+    registry.add(make_binary_numeric("TASC",
+                                     {},
+                                     "MJD",
+                                     "Time of ascending node (ELL1 parametrization)",
+                                     "Lange et al. 2001, MNRAS 326, 274"));
+    registry.add(
+        make_binary_numeric("A1",
+                            {},
+                            "lt-s",
+                            "Projected semi-major axis of pulsar orbit, x = a sin i / c",
+                            "Blandford & Teukolsky 1976"));
+    registry.add(make_binary_numeric("ECC",
+                                     { "E" },
+                                     "",
+                                     "Orbital eccentricity",
+                                     "Damour & Deruelle 1986"));
+    registry.add(make_binary_numeric("OM",
+                                     {},
+                                     "deg",
+                                     "Longitude of periastron",
+                                     "Blandford & Teukolsky 1976"));
+    registry.add(make_binary_numeric("OMDOT",
+                                     {},
+                                     "deg/yr",
+                                     "Periastron advance rate",
+                                     "Damour & Deruelle 1986; BT post-Keplerian term"));
+    registry.add(make_binary_numeric("PBDOT",
+                                     {},
+                                     "",
+                                     "Orbital period derivative",
+                                     "Damour & Deruelle 1986",
+                                     /*legacy_rate_scale=*/true));
+    registry.add(
+        make_binary_numeric("XPBDOT",
+                            {},
+                            "",
+                            "Excess orbital period derivative (xdot term of PBDOT)",
+                            "Damour & Deruelle 1986",
+                            /*legacy_rate_scale=*/true));
+    registry.add(make_binary_numeric("A1DOT",
+                                     { "XDOT" },
+                                     "",
+                                     "Projected semi-major axis derivative, dx/dt",
+                                     "Damour & Deruelle 1986",
+                                     /*legacy_rate_scale=*/true));
     registry.add(make_binary_numeric(
-        "PB", {}, "days",
-        "Orbital period",
-        "Blandford & Teukolsky 1976; Damour & Deruelle 1986"));
-    registry.add(make_binary_numeric(
-        "T0", {}, "MJD",
-        "Epoch of periastron (time of periastron passage)",
-        "Blandford & Teukolsky 1976"));
-    registry.add(make_binary_numeric(
-        "TASC", {}, "MJD",
-        "Time of ascending node (ELL1 parametrization)",
-        "Lange et al. 2001, MNRAS 326, 274"));
-    registry.add(make_binary_numeric(
-        "A1", {}, "lt-s",
-        "Projected semi-major axis of pulsar orbit, x = a sin i / c",
-        "Blandford & Teukolsky 1976"));
-    registry.add(make_binary_numeric(
-        "ECC", {"E"}, "",
-        "Orbital eccentricity",
-        "Damour & Deruelle 1986"));
-    registry.add(make_binary_numeric(
-        "OM", {}, "deg",
-        "Longitude of periastron",
-        "Blandford & Teukolsky 1976"));
-    registry.add(make_binary_numeric(
-        "OMDOT", {}, "deg/yr",
-        "Periastron advance rate",
-        "Damour & Deruelle 1986; BT post-Keplerian term"));
-    registry.add(make_binary_numeric(
-        "PBDOT", {}, "",
-        "Orbital period derivative",
-        "Damour & Deruelle 1986",
-        /*legacy_rate_scale=*/true));
-    registry.add(make_binary_numeric(
-        "XPBDOT", {}, "",
-        "Excess orbital period derivative (xdot term of PBDOT)",
-        "Damour & Deruelle 1986",
-        /*legacy_rate_scale=*/true));
-    registry.add(make_binary_numeric(
-        "A1DOT", {"XDOT"}, "",
-        "Projected semi-major axis derivative, dx/dt",
-        "Damour & Deruelle 1986",
-        /*legacy_rate_scale=*/true));
-    registry.add(make_binary_numeric(
-        "GAMMA", {}, "s",
+        "GAMMA",
+        {},
+        "s",
         "Relativistic time-dilation / gravitational-redshift parameter",
         "Damour & Deruelle 1986"));
-    registry.add(make_binary_numeric(
-        "EDOT", {"ECCDOT"}, "",
-        "Eccentricity derivative, de/dt",
-        "Damour & Deruelle 1986",
-        /*legacy_rate_scale=*/true));
+    registry.add(make_binary_numeric("EDOT",
+                                     { "ECCDOT" },
+                                     "",
+                                     "Eccentricity derivative, de/dt",
+                                     "Damour & Deruelle 1986",
+                                     /*legacy_rate_scale=*/true));
 
     // DD post-Keplerian / orbital-shape parameters.
     registry.add(make_binary_numeric(
-        "DR", {}, "",
+        "DR",
+        {},
+        "",
         "Relativistic deformation of the orbit (DD parameter delta_r)",
         "Damour & Deruelle 1986"));
     registry.add(make_binary_numeric(
-        "DTH", {}, "",
+        "DTH",
+        {},
+        "",
         "Relativistic deformation of the orbit (DD parameter delta_theta)",
         "Damour & Deruelle 1986"));
-    registry.add(make_binary_numeric(
-        "SINI", {}, "",
-        "Sine of the orbital inclination (Shapiro delay)",
-        "Damour & Deruelle 1986"));
-    registry.add(make_binary_numeric(
-        "M2", {}, "solar masses",
-        "Mass of the companion star (Shapiro delay)",
-        "Damour & Deruelle 1986"));
+    registry.add(make_binary_numeric("SINI",
+                                     {},
+                                     "",
+                                     "Sine of the orbital inclination (Shapiro delay)",
+                                     "Damour & Deruelle 1986"));
+    registry.add(make_binary_numeric("M2",
+                                     {},
+                                     "solar masses",
+                                     "Mass of the companion star (Shapiro delay)",
+                                     "Damour & Deruelle 1986"));
 
     // ELL1 parameters.
+    registry.add(
+        make_binary_numeric("EPS1",
+                            {},
+                            "",
+                            "First Laplace-Lagrange eccentricity parameter, e sin(omega)",
+                            "Lange et al. 2001, MNRAS 326, 274"));
     registry.add(make_binary_numeric(
-        "EPS1", {}, "",
-        "First Laplace-Lagrange eccentricity parameter, e sin(omega)",
-        "Lange et al. 2001, MNRAS 326, 274"));
-    registry.add(make_binary_numeric(
-        "EPS2", {}, "",
+        "EPS2",
+        {},
+        "",
         "Second Laplace-Lagrange eccentricity parameter, e cos(omega)",
         "Lange et al. 2001, MNRAS 326, 274"));
-    registry.add(make_binary_numeric(
-        "EPS1DOT", {}, "",
-        "Derivative of EPS1",
-        "Lange et al. 2001, MNRAS 326, 274",
-        /*legacy_rate_scale=*/true));
-    registry.add(make_binary_numeric(
-        "EPS2DOT", {}, "",
-        "Derivative of EPS2",
-        "Lange et al. 2001, MNRAS 326, 274",
-        /*legacy_rate_scale=*/true));
+    registry.add(make_binary_numeric("EPS1DOT",
+                                     {},
+                                     "",
+                                     "Derivative of EPS1",
+                                     "Lange et al. 2001, MNRAS 326, 274",
+                                     /*legacy_rate_scale=*/true));
+    registry.add(make_binary_numeric("EPS2DOT",
+                                     {},
+                                     "",
+                                     "Derivative of EPS2",
+                                     "Lange et al. 2001, MNRAS 326, 274",
+                                     /*legacy_rate_scale=*/true));
 
     // FW10 harmonic Shapiro parameters (DDH/ELL1H).
-    registry.add(make_binary_numeric(
-        "H3", {}, "s",
-        "Third harmonic of the Shapiro delay (Freire & Wex 2010)",
-        "Freire & Wex 2010, MNRAS 409, 199"));
-    registry.add(make_binary_numeric(
-        "H4", {}, "s",
-        "Fourth harmonic of the Shapiro delay (Freire & Wex 2010)",
-        "Freire & Wex 2010, MNRAS 409, 199"));
-    registry.add(make_binary_numeric(
-        "STIG", {}, "",
-        "Orthometric ratio varsigma = h4/h3 (Freire & Wex 2010)",
-        "Freire & Wex 2010, MNRAS 409, 199"));
+    registry.add(
+        make_binary_numeric("H3",
+                            {},
+                            "s",
+                            "Third harmonic of the Shapiro delay (Freire & Wex 2010)",
+                            "Freire & Wex 2010, MNRAS 409, 199"));
+    registry.add(
+        make_binary_numeric("H4",
+                            {},
+                            "s",
+                            "Fourth harmonic of the Shapiro delay (Freire & Wex 2010)",
+                            "Freire & Wex 2010, MNRAS 409, 199"));
+    registry.add(
+        make_binary_numeric("STIG",
+                            {},
+                            "",
+                            "Orthometric ratio varsigma = h4/h3 (Freire & Wex 2010)",
+                            "Freire & Wex 2010, MNRAS 409, 199"));
     {
         ParameterDescriptor descriptor;
         descriptor.name = "NHARM";
@@ -306,20 +324,26 @@ void register_binary_descriptors(ParameterRegistry& registry) {
     }
 
     // Kopeikin apparent-parameter geometry (DDK).
+    registry.add(make_binary_numeric("KOM",
+                                     {},
+                                     "deg",
+                                     "Longitude of the ascending node (Kopeikin 1996)",
+                                     "Kopeikin 1996, ApJ 467, L93"));
+    registry.add(make_binary_numeric("KIN",
+                                     {},
+                                     "deg",
+                                     "Orbital inclination angle (Kopeikin 1996)",
+                                     "Kopeikin 1996, ApJ 467, L93"));
     registry.add(make_binary_numeric(
-        "KOM", {}, "deg",
-        "Longitude of the ascending node (Kopeikin 1996)",
-        "Kopeikin 1996, ApJ 467, L93"));
-    registry.add(make_binary_numeric(
-        "KIN", {}, "deg",
-        "Orbital inclination angle (Kopeikin 1996)",
-        "Kopeikin 1996, ApJ 467, L93"));
-    registry.add(make_binary_numeric(
-        "SHAPMAX", {}, "",
+        "SHAPMAX",
+        {},
+        "",
         "DDS Shapiro-delay shape parameter (sdds = 1 - exp(-SHAPMAX))",
         "Damour & Deruelle 1986 with the DDS parametrisation"));
     registry.add(make_binary_numeric(
-        "MTOT", {}, "solar masses",
+        "MTOT",
+        {},
+        "solar masses",
         "Total system mass (DDGR derives all PK parameters from MTOT/M2)",
         "Taylor & Weisberg 1989, ApJ 345, 434"));
 
@@ -347,10 +371,10 @@ void register_binary_descriptors(ParameterRegistry& registry) {
         {
             ParameterDescriptor d;
             d.name = "DMX_" + idx;
-            d.aliases = {"DMX" + std::to_string(index)};
+            d.aliases = { "DMX" + std::to_string(index) };
             d.units = "pc/cm^3";
-            d.description = "Dispersion measure step " + idx +
-                            " (valid DMXR1_" + idx + " <= SAT < DMXR2_" + idx + ")";
+            d.description = "Dispersion measure step " + idx + " (valid DMXR1_" + idx
+                            + " <= SAT < DMXR2_" + idx + ")";
             d.apply = [dmx_name = "DMX_" + idx](TimingModel& model,
                                                 const ParsedParLine& line) {
                 ParameterValue value;
@@ -362,13 +386,13 @@ void register_binary_descriptors(ParameterRegistry& registry) {
             };
             registry.add(std::move(d));
         }
-        for (const std::string bound : {"DMXR1_", "DMXR2_"}) {
+        for (const std::string bound : { "DMXR1_", "DMXR2_" }) {
             ParameterDescriptor d;
             d.name = bound + idx;
-            d.aliases = {bound + std::to_string(index)};
+            d.aliases = { bound + std::to_string(index) };
             d.units = "MJD";
-            d.description = "DMX step " + idx +
-                (bound == "DMXR1_" ? " start epoch" : " end epoch");
+            d.description =
+                "DMX step " + idx + (bound == "DMXR1_" ? " start epoch" : " end epoch");
             d.apply = [bound_name = bound + idx](TimingModel& model,
                                                  const ParsedParLine& line) {
                 ParameterValue value;
@@ -384,12 +408,12 @@ void register_binary_descriptors(ParameterRegistry& registry) {
     for (int index = 1; index <= 5; ++index) {
         const std::string suffix = std::to_string(index);
         const std::vector<std::pair<std::string, std::string>> jump_params = {
-            {"BPJEP_" + suffix, "Epoch of orbital jump " + suffix + " (MJD)"},
-            {"BPJPH_" + suffix, "Orbital phase jump " + suffix + " (days)"},
-            {"BPJA1_" + suffix, "Projected semi-major axis jump " + suffix + " (lt-s)"},
-            {"BPJEC_" + suffix, "Eccentricity jump " + suffix},
-            {"BPJOM_" + suffix, "Longitude-of-periastron jump " + suffix + " (rad)"},
-            {"BPJPB_" + suffix, "Orbital period jump " + suffix + " (days)"},
+            { "BPJEP_" + suffix, "Epoch of orbital jump " + suffix + " (MJD)" },
+            { "BPJPH_" + suffix, "Orbital phase jump " + suffix + " (days)" },
+            { "BPJA1_" + suffix, "Projected semi-major axis jump " + suffix + " (lt-s)" },
+            { "BPJEC_" + suffix, "Eccentricity jump " + suffix },
+            { "BPJOM_" + suffix, "Longitude-of-periastron jump " + suffix + " (rad)" },
+            { "BPJPB_" + suffix, "Orbital period jump " + suffix + " (days)" },
         };
         for (const auto& [jp_name, jp_desc] : jump_params) {
             ParameterDescriptor d;
@@ -408,22 +432,29 @@ void register_binary_descriptors(ParameterRegistry& registry) {
         }
     }
     // MSS extra secular parameters.
+    registry.add(
+        make_binary_numeric("A2DOT",
+                            {},
+                            "lt-s/yr^2",
+                            "Second derivative of the projected semi-major axis (MSS)",
+                            "Wex 1998 formalism"));
+    registry.add(
+        make_binary_numeric("OM2DOT",
+                            {},
+                            "deg/yr^2",
+                            "Second derivative of the longitude of periastron (MSS)",
+                            "Wex 1998 formalism"));
     registry.add(make_binary_numeric(
-        "A2DOT", {}, "lt-s/yr^2",
-        "Second derivative of the projected semi-major axis (MSS)",
-        "Wex 1998 formalism"));
-    registry.add(make_binary_numeric(
-        "OM2DOT", {}, "deg/yr^2",
-        "Second derivative of the longitude of periastron (MSS)",
-        "Wex 1998 formalism"));
-    registry.add(make_binary_numeric(
-        "E2DOT", {}, "",
+        "E2DOT",
+        {},
+        "",
         "Second derivative of the eccentricity (MSS; scaled 1e-20 at read)",
         "Wex 1998 formalism"));
-    registry.add(make_binary_numeric(
-        "ORBPX", {}, "mas",
-        "Orbital parallax (MSS; scaled 1/3.086e21 at read)",
-        "Kopeikin 1995, ApJ 439, L5"));
+    registry.add(make_binary_numeric("ORBPX",
+                                     {},
+                                     "mas",
+                                     "Orbital parallax (MSS; scaled 1/3.086e21 at read)",
+                                     "Kopeikin 1995, ApJ 439, L5"));
 
     // Orbital frequency polynomial FB0..FB19 (TEMPO2 param_fb.aSize = 20);
     // FB is an alias for FB0.
@@ -434,11 +465,11 @@ void register_binary_descriptors(ParameterRegistry& registry) {
             aliases.push_back("FB");
         }
         registry.add(make_binary_numeric(
-            name, std::move(aliases),
+            name,
+            std::move(aliases),
             index == 0 ? "Hz" : "Hz/s^" + std::to_string(index),
-            index == 0
-                ? "Orbital frequency (alternative to PB)"
-                : "Orbital frequency derivative of order " + std::to_string(index),
+            index == 0 ? "Orbital frequency (alternative to PB)"
+                       : "Orbital frequency derivative of order " + std::to_string(index),
             "Lange et al. 2001, MNRAS 326, 274"));
     }
 }

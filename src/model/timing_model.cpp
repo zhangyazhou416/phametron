@@ -1,16 +1,17 @@
 // TimingModel implementation: parameter storage + component composition.
 
-#include "phametron/model/timing_model.hpp"
 #include "phametron/model/binary/binary_model.hpp"
 #include "phametron/model/glitch.hpp"
 #include "phametron/model/spindown.hpp"
+#include "phametron/model/timing_model.hpp"
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
 
 namespace phametron {
 
-TimingModel::TimingModel() {
+TimingModel::TimingModel()
+{
     // M1 composition: spin expansion only. M2 inserts the delay chain
     // (astrometry, solar system) and M3 the binary components — this
     // constructor is where the composition grows, nowhere else changes.
@@ -18,27 +19,33 @@ TimingModel::TimingModel() {
     phase_components_.push_back(std::make_unique<GlitchComponent>());
 }
 
-void TimingModel::set_parameter(ParameterValue value) {
+void TimingModel::set_parameter(ParameterValue value)
+{
     value.prefit_value = value.value; // prefit snapshot == parsed value until a fit runs
     parameters_[value.name] = std::move(value);
 }
 
-const ParameterValue* TimingModel::find_parameter(const std::string& canonical_name) const {
+const ParameterValue* TimingModel::find_parameter(const std::string& canonical_name) const
+{
     const auto it = parameters_.find(canonical_name);
     return (it != parameters_.end()) ? &it->second : nullptr;
 }
 
-ParameterValue* TimingModel::find_parameter(const std::string& canonical_name) {
+ParameterValue* TimingModel::find_parameter(const std::string& canonical_name)
+{
     const auto it = parameters_.find(canonical_name);
     return (it != parameters_.end()) ? &it->second : nullptr;
 }
 
-long_double TimingModel::numeric_or(const std::string& canonical_name, long_double fallback) const {
+long_double TimingModel::numeric_or(const std::string& canonical_name,
+                                    long_double fallback) const
+{
     const ParameterValue* value = find_parameter(canonical_name);
     return (value != nullptr && value->is_set) ? value->value : fallback;
 }
 
-std::vector<long_double> TimingModel::spin_frequencies() const {
+std::vector<long_double> TimingModel::spin_frequencies() const
+{
     std::vector<long_double> frequencies(kMaxFrequencyDerivatives, 0);
     for (int k = 0; k < kMaxFrequencyDerivatives; ++k) {
         const ParameterValue* value = find_parameter("F" + std::to_string(k));
@@ -49,7 +56,8 @@ std::vector<long_double> TimingModel::spin_frequencies() const {
     return frequencies;
 }
 
-std::vector<bool> TimingModel::spin_frequency_set() const {
+std::vector<bool> TimingModel::spin_frequency_set() const
+{
     std::vector<bool> set_flags(kMaxFrequencyDerivatives, false);
     for (int k = 0; k < kMaxFrequencyDerivatives; ++k) {
         const ParameterValue* value = find_parameter("F" + std::to_string(k));
@@ -60,7 +68,8 @@ std::vector<bool> TimingModel::spin_frequency_set() const {
     return set_flags;
 }
 
-MJD TimingModel::spin_reference_epoch() const {
+MJD TimingModel::spin_reference_epoch() const
+{
     const ParameterValue* pepoch = find_parameter("PEPOCH");
     if (pepoch == nullptr || !pepoch->is_set) {
         PHAMETRON_THROW(ParFileError, "PEPOCH is missing from the .par file");
@@ -68,7 +77,8 @@ MJD TimingModel::spin_reference_epoch() const {
     return MJD(pepoch->value);
 }
 
-MJD TimingModel::position_reference_epoch() const {
+MJD TimingModel::position_reference_epoch() const
+{
     const ParameterValue* posepoch = find_parameter("POSEPOCH");
     if (posepoch != nullptr && posepoch->is_set) {
         return MJD(posepoch->value);
@@ -77,7 +87,8 @@ MJD TimingModel::position_reference_epoch() const {
     return spin_reference_epoch();
 }
 
-void TimingModel::add_orbifunc_entry(int index, double time_mjd, double value_orbits) {
+void TimingModel::add_orbifunc_entry(int index, double time_mjd, double value_orbits)
+{
     // TEMPO2 orbifuncT/V arrays are 1-based (slot n-1); entry n grows the
     // table even when it skips indices (sparse slots read as 0 there — we
     // keep a dense vector, which matches every real table).
@@ -86,11 +97,12 @@ void TimingModel::add_orbifunc_entry(int index, double time_mjd, double value_or
         orbifunc_times_.resize(slot + 1, 0.0);
         orbifunc_values_.resize(slot + 1, 0.0);
     }
-    orbifunc_times_[slot]  = time_mjd;
+    orbifunc_times_[slot] = time_mjd;
     orbifunc_values_[slot] = value_orbits;
 }
 
-void TimingModel::add_jump(JumpSpec jump) {
+void TimingModel::add_jump(JumpSpec jump)
+{
     // TEMPO2: jumpVal[k] is read from the JUMP line itself (str4/str3); the
     // fitted parameter is registered as "JUMP<1-based>" in seconds.
     ParameterValue value;
@@ -102,15 +114,15 @@ void TimingModel::add_jump(JumpSpec jump) {
     jumps_.push_back(std::move(jump));
 }
 
-void TimingModel::clear_jumps() {
+void TimingModel::clear_jumps()
+{
     // TEMPO2 -nojump: nJumps=0 drops the jump list; the JUMP<k> value
     // parameters must go with it (stale fitted entries would otherwise
     // resurface in -outpar and the design-matrix bookkeeping).
     jumps_.clear();
     for (auto iterator = parameters_.begin(); iterator != parameters_.end();) {
-        if (iterator->first.rfind("JUMP", 0) == 0 &&
-            iterator->first.find_first_not_of("0123456789", 4) ==
-                std::string::npos) {
+        if (iterator->first.rfind("JUMP", 0) == 0
+            && iterator->first.find_first_not_of("0123456789", 4) == std::string::npos) {
             iterator = parameters_.erase(iterator);
         } else {
             ++iterator;
@@ -118,7 +130,8 @@ void TimingModel::clear_jumps() {
     }
 }
 
-void TimingModel::set_binary_model(const std::string& name) {
+void TimingModel::set_binary_model(const std::string& name)
+{
     const std::string normalized = normalize_param_name(name);
     config_.binary_model_name = normalized;
     if (normalized.empty() || normalized == "NONE") {
@@ -128,25 +141,29 @@ void TimingModel::set_binary_model(const std::string& name) {
     binary_model_ = binary_model_registry().create(normalized);
 }
 
-long_double TimingModel::binary_delay_seconds(const TimingContext& ctx) const {
+long_double TimingModel::binary_delay_seconds(const TimingContext& ctx) const
+{
     // TEMPO2 formResiduals.C gates the whole binary section on PB or FB0
     // being set (param_pb / param_fb paramSet[0]).
     const ParameterValue* pb = find_parameter("PB");
     const ParameterValue* fb0 = find_parameter("FB0");
-    const bool binary_active = (pb != nullptr && pb->is_set) ||
-                               (fb0 != nullptr && fb0->is_set);
+    const bool binary_active =
+        (pb != nullptr && pb->is_set) || (fb0 != nullptr && fb0->is_set);
     if (!binary_active) {
         return 0.0L;
     }
     if (binary_model_ == nullptr) {
-        PHAMETRON_THROW(ParFileError,
-                        "PB/FB0 is set but no BINARY model is configured in the .par file");
+        PHAMETRON_THROW(
+            ParFileError,
+            "PB/FB0 is set but no BINARY model is configured in the .par file");
     }
     return binary_model_->delay_seconds(ctx);
 }
 
-long_double TimingModel::phase_at_bat(
-    MJD bat, const std::vector<std::pair<int, double>>& jump_matches) const {
+long_double
+TimingModel::phase_at_bat(MJD bat,
+                          const std::vector<std::pair<int, double>>& jump_matches) const
+{
     // Synthetic observation context (TEMPO2's TZR trick): the dummy
     // input/cache live only for this call. The binary orbit delay is
     // evaluated here too so the spin phase (TTZR included) sees the same
@@ -156,13 +173,13 @@ long_double TimingModel::phase_at_bat(
 
     ToaCache synthetic_cache;
     synthetic_cache.barycentric_arrival_time = bat;
-    synthetic_cache.barycentric_time_ready   = true;
-    synthetic_cache.jump_matches             = jump_matches;
+    synthetic_cache.barycentric_time_ready = true;
+    synthetic_cache.jump_matches = jump_matches;
 
     long_double total_phase = 0;
     for (const auto& component : phase_components_) {
         // Aggregate init in declaration order: model, input, cache, index.
-        TimingContext ctx{*this, synthetic, synthetic_cache, 0};
+        TimingContext ctx{ *this, synthetic, synthetic_cache, 0 };
         // The binary orbit delay is evaluated here so the spin phase (TZR
         // included) sees the same torb as a real TOA (TEMPO2 computes torb
         // for every obsn entry).

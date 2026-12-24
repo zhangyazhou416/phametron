@@ -13,13 +13,15 @@
 #include <cmath>
 #include <vector>
 
-int main() {
+int main()
+{
     using namespace phametron;
 
     testkit::section("TZR reference: residual at TZRMJD is zero");
 
-    const TimingModel model = read_par_file(std::string(PHAMETRON_TEST_DATA) + "/simple.par");
-    const TimFile     tim   = read_tim_file(std::string(PHAMETRON_TEST_DATA) + "/simple.tim");
+    const TimingModel model =
+        read_par_file(std::string(PHAMETRON_TEST_DATA) + "/simple.par");
+    const TimFile tim = read_tim_file(std::string(PHAMETRON_TEST_DATA) + "/simple.tim");
     const std::vector<ToaCache> caches = compute_residuals(model, tim.toas, nullptr);
 
     // TZRMJD = 55264.5; exact TEMPO2 algorithm (phase_reference.hpp):
@@ -33,20 +35,20 @@ int main() {
         return f0 * dt + f1 * dt * dt / 2.0L;
     };
     const long_double first_phase = spin_phase(55264.371234567891L);
-    const long_double phas1 = first_phase - static_cast<long double>(
-        static_cast<long long>(first_phase)); // frac, fmod semantics
-    const long_double expected_cycles =
-        -fold_phase_cycles(spin_phase(55264.5L) - phas1);
+    const long_double phas1 = first_phase
+                              - static_cast<long double>(static_cast<long long>(
+                                  first_phase)); // frac, fmod semantics
+    const long_double expected_cycles = -fold_phase_cycles(spin_phase(55264.5L) - phas1);
     CHECK(std::fabs(caches[0].residual_cycles - expected_cycles) < 1e-15L);
     CHECK(std::fabs(caches[0].residual.value - expected_cycles / f0) < 1e-21L);
 
     // TZR-ness, net effect: a TOA exactly at TZRMJD gets residual 0.
     std::vector<ToaInput> at_tzr;
     ToaInput exact;
-    exact.site_arrival_time        = MJD(55264.5L);
-    exact.observing_frequency_mhz  = 1400.0;
-    exact.toa_uncertainty_us       = 1.0;
-    exact.observatory_id           = "@";
+    exact.site_arrival_time = MJD(55264.5L);
+    exact.observing_frequency_mhz = 1400.0;
+    exact.toa_uncertainty_us = 1.0;
+    exact.observatory_id = "@";
     at_tzr.push_back(exact);
     const std::vector<ToaCache> tzr_caches = compute_residuals(model, at_tzr, nullptr);
     CHECK(std::fabs(tzr_caches[0].residual.value) < 1e-27L);
@@ -59,7 +61,8 @@ int main() {
 
     testkit::section("MEAN policy: first TOA residual ~0");
 
-    TimingModel mean_model = read_par_file(std::string(PHAMETRON_TEST_DATA) + "/simple.par");
+    TimingModel mean_model =
+        read_par_file(std::string(PHAMETRON_TEST_DATA) + "/simple.par");
     mean_model.config().reference_policy = ReferencePolicy::Mean;
     const std::vector<ToaCache> mean_caches =
         compute_residuals(mean_model, tim.toas, nullptr);
@@ -68,7 +71,7 @@ int main() {
     testkit::section("trace log on demand");
 
     const std::vector<ToaCache> traced = compute_residuals(model, tim.toas, nullptr, 0);
-    CHECK(traced[0].trace.size() >= 4);  // clock, barycentric, spin, residuals
+    CHECK(traced[0].trace.size() >= 4); // clock, barycentric, spin, residuals
     CHECK(traced[0].trace[0].stage == "clock_corrections");
     CHECK(traced[0].trace[1].stage == "barycentric_time");
     // Untraced TOAs carry no trace.
@@ -85,9 +88,9 @@ int main() {
 
     std::vector<ToaInput> site_toa;
     ToaInput pks;
-    pks.site_arrival_time       = MJD(55264.5L);
+    pks.site_arrival_time = MJD(55264.5L);
     pks.observing_frequency_mhz = 1400.0;
-    pks.observatory_id          = "PKS";
+    pks.observatory_id = "PKS";
     site_toa.push_back(pks);
     bool threw = false;
     try {

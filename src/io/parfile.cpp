@@ -20,23 +20,26 @@ namespace {
 
 /// Tokenize one .par line: name, value, optional fit flag, extras.
 /// Returns false for blank lines and comments (which are skipped, not errors).
-bool tokenize_par_line(const std::string& raw, ParsedParLine& parsed, int line_number) {
+bool tokenize_par_line(const std::string& raw, ParsedParLine& parsed, int line_number)
+{
     std::istringstream stream(raw);
-    std::string        name_token;
+    std::string name_token;
     if (!(stream >> name_token)) {
         return false; // blank
     }
     if (name_token[0] == '#') {
         return false; // comment
     }
-    parsed.name        = name_token;
+    parsed.name = name_token;
     parsed.line_number = line_number;
     parsed.extra.clear();
 
     std::string value_token;
     if (!(stream >> value_token)) {
         PHAMETRON_THROW(ParFileError,
-                        "parameter '{}' at line {} has no value", name_token, line_number);
+                        "parameter '{}' at line {} has no value",
+                        name_token,
+                        line_number);
     }
     parsed.value_text = value_token;
 
@@ -59,18 +62,21 @@ bool tokenize_par_line(const std::string& raw, ParsedParLine& parsed, int line_n
 
 } // namespace
 
-TimingModel read_par_file(const std::string& path) {
+TimingModel read_par_file(const std::string& path)
+{
     std::ifstream file(path);
     if (!file) {
         PHAMETRON_THROW(FileNotFound,
-                        "cannot open par file '{}' (errno {})", path, errno);
+                        "cannot open par file '{}' (errno {})",
+                        path,
+                        errno);
     }
 
-    TimingModel            model;
+    TimingModel model;
     const ParameterRegistry& registry = parameter_registry();
 
     std::string raw_line;
-    int         line_number = 0;
+    int line_number = 0;
     while (std::getline(file, raw_line)) {
         ++line_number;
         ParsedParLine parsed;
@@ -108,7 +114,8 @@ TimingModel read_par_file(const std::string& path) {
                 PHAMETRON_THROW(ParFileError,
                                 "{}:{}: ORBIFUNC index must be a positive integer "
                                 "glued to the keyword (TEMPO2: 'ORBIFUNC3 ...')",
-                                path, line_number);
+                                path,
+                                line_number);
             }
             // The row carries <T(MJD)> <V(orbits)> [<E>] after the keyword.
             std::istringstream rest_stream(raw_line);
@@ -138,7 +145,11 @@ TimingModel read_par_file(const std::string& path) {
                 }
                 model.add_jump(std::move(jump));
             } catch (const Error& error) {
-                PHAMETRON_THROW(ParFileError, "{}:{}: {}", path, line_number, error.what());
+                PHAMETRON_THROW(ParFileError,
+                                "{}:{}: {}",
+                                path,
+                                line_number,
+                                error.what());
             }
             continue;
         }
@@ -149,7 +160,9 @@ TimingModel read_par_file(const std::string& path) {
             // never silently dropped (docs/DESIGN.md §11).
             PHAMETRON_LOG_WARN("io.parfile",
                                "unknown parameter '{}' at {}:{} — kept verbatim",
-                               parsed.name, path, line_number);
+                               parsed.name,
+                               path,
+                               line_number);
             model.add_unknown_line(raw_line);
             continue;
         }
@@ -163,7 +176,9 @@ TimingModel read_par_file(const std::string& path) {
 
     PHAMETRON_LOG_INFO("io.parfile",
                        "loaded {}: {} parameters, {} unknown lines, name='{}'",
-                       path, model.parameters().size(), model.unknown_lines().size(),
+                       path,
+                       model.parameters().size(),
+                       model.unknown_lines().size(),
                        model.config().pulsar_name);
     if (model.config().ecl_coord) {
         // TEMPO2 checkAllSet: ELONG/ELAT must appear as a complete pair (the
@@ -172,10 +187,10 @@ TimingModel read_par_file(const std::string& path) {
         const ParameterValue* decj = model.find_parameter("DECJ");
         const ParameterValue* melong = model.find_parameter("PMELONG");
         const ParameterValue* melat = model.find_parameter("PMELAT");
-        const bool position_ok = raj != nullptr && raj->is_set &&
-                                 decj != nullptr && decj->is_set;
-        const bool pm_ok = (melong != nullptr && melong->is_set) ==
-                           (melat != nullptr && melat->is_set);
+        const bool position_ok =
+            raj != nullptr && raj->is_set && decj != nullptr && decj->is_set;
+        const bool pm_ok =
+            (melong != nullptr && melong->is_set) == (melat != nullptr && melat->is_set);
         if (!position_ok || !pm_ok) {
             PHAMETRON_THROW(ParFileError,
                             "ecliptic coordinates require ELONG+ELAT (and "
@@ -185,12 +200,16 @@ TimingModel read_par_file(const std::string& path) {
     return model;
 }
 
-void write_par_file(const TimingModel&                   model,
-                    const std::string&                   path,
-                    const std::map<std::string, double>& uncertainties) {
+void write_par_file(const TimingModel& model,
+                    const std::string& path,
+                    const std::map<std::string, double>& uncertainties)
+{
     std::ofstream file(path);
     if (!file) {
-        PHAMETRON_THROW(IoError, "cannot open output par file '{}' (errno {})", path, errno);
+        PHAMETRON_THROW(IoError,
+                        "cannot open output par file '{}' (errno {})",
+                        path,
+                        errno);
     }
 
     if (!model.config().pulsar_name.empty()) {
@@ -199,19 +218,24 @@ void write_par_file(const TimingModel&                   model,
 
     // Configuration keywords: only the ones the .par actually set, so pure
     // .par files round-trip without invented defaults.
-    if (!model.config().ephem.empty())   file << "EPHEM "   << model.config().ephem   << "\n";
-    if (!model.config().clk.empty())     file << "CLK "     << model.config().clk     << "\n";
-    if (!model.config().units.empty())   file << "UNITS "   << model.config().units   << "\n";
-    if (!model.config().timeeph.empty()) file << "TIMEEPH " << model.config().timeeph << "\n";
-    if (!model.config().t2c.empty())     file << "T2C "     << model.config().t2c     << "\n";
+    if (!model.config().ephem.empty())
+        file << "EPHEM " << model.config().ephem << "\n";
+    if (!model.config().clk.empty())
+        file << "CLK " << model.config().clk << "\n";
+    if (!model.config().units.empty())
+        file << "UNITS " << model.config().units << "\n";
+    if (!model.config().timeeph.empty())
+        file << "TIMEEPH " << model.config().timeeph << "\n";
+    if (!model.config().t2c.empty())
+        file << "T2C " << model.config().t2c << "\n";
     if (!model.config().refphs_text.empty())
         file << "REFPHS " << model.config().refphs_text << "\n";
 
     // Registration order gives a stable, documented output ordering.
     for (const ParameterDescriptor& descriptor : parameter_registry().all()) {
         const ParameterValue* value = model.find_parameter(descriptor.name);
-        if (value == nullptr || !value->is_set || descriptor.kind == ParamKind::Config ||
-            value->hide_from_output) {
+        if (value == nullptr || !value->is_set || descriptor.kind == ParamKind::Config
+            || value->hide_from_output) {
             // hide_from_output: raw helper values (e.g. ELONG before its
             // conversion to RAJ/DECJ) — the converted parameter is echoed
             // instead, matching the reference engine's outpar.
@@ -221,7 +245,7 @@ void write_par_file(const TimingModel&                   model,
         if (descriptor.kind == ParamKind::Numeric) {
             // %.*Lg round-trips long doubles; TEMPO2 prints par values alike.
             const int buffer_size = 128;
-            char      buffer[buffer_size];
+            char buffer[buffer_size];
             std::snprintf(buffer, sizeof(buffer), "%.17Lg", value->value);
             file << buffer;
         } else {
@@ -233,7 +257,9 @@ void write_par_file(const TimingModel&                   model,
             if (it != uncertainties.end()) {
                 // TEMPO2 outpar's 4th column: the post-fit uncertainty.
                 char err_buffer[64];
-                std::snprintf(err_buffer, sizeof(err_buffer), "%.17Lg",
+                std::snprintf(err_buffer,
+                              sizeof(err_buffer),
+                              "%.17Lg",
                               static_cast<long double>(it->second));
                 file << "  " << err_buffer;
             }

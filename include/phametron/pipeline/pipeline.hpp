@@ -43,15 +43,14 @@ namespace phametron {
 /// @return caches parallel to `toas`
 /// Throws phametron::Error — EphemerisError for missing/unavailable ephemeris,
 /// InvalidState for empty sequences, ParFileError when PEPOCH/TZRMJD missing.
-std::vector<ToaCache> compute_residuals(const TimingModel&            model,
-                                        const std::vector<ToaInput>&  toas,
-                                        const Ephemeris*              ephemeris,
-                                        long long                     traced_index = -1);
+std::vector<ToaCache> compute_residuals(const TimingModel& model,
+                                        const std::vector<ToaInput>& toas,
+                                        const Ephemeris* ephemeris,
+                                        long long traced_index = -1);
 
 /// Render a traced TOA as the human-readable --trace report (docs/DESIGN.md §15.1):
 /// one line per stage with the value and its units.
-std::string format_trace(std::size_t                observation_index,
-                         const ToaInput&            input,
-                         const ToaCache&            cache);
+std::string
+format_trace(std::size_t observation_index, const ToaInput& input, const ToaCache& cache);
 
 } // namespace phametron

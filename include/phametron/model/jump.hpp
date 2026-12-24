@@ -32,16 +32,16 @@ enum class JumpConditionKind {
 
 struct JumpSpec {
     JumpConditionKind kind = JumpConditionKind::MjdRange;
-    std::string condition_text;   ///< raw condition tokens (for error messages)
-    double bound1 = 0;            ///< mjd1/f1 (range kinds)
-    double bound2 = 0;            ///  mjd2/f2 (range kinds)
-    std::string match_name;       ///< name/tel/flag-name
-    std::string match_value;      ///< flag value (FlagMatch kind)
-    double value = 0;             ///< jump amplitude (seconds)
-    bool fitted = true;           ///< fit flag (0 disables)
-    bool per_toa_scale = false;   ///< true when the -flag value supplies jumpScale
-    bool is_sat_jump = false;     ///< SATJUMP: applied at the clock-corrections
-                                  ///< level (TEMPO2 obsn.correctionsTT path)
+    std::string condition_text; ///< raw condition tokens (for error messages)
+    double bound1 = 0;          ///< mjd1/f1 (range kinds)
+    double bound2 = 0;          ///  mjd2/f2 (range kinds)
+    std::string match_name;     ///< name/tel/flag-name
+    std::string match_value;    ///< flag value (FlagMatch kind)
+    double value = 0;           ///< jump amplitude (seconds)
+    bool fitted = true;         ///< fit flag (0 disables)
+    bool per_toa_scale = false; ///< true when the -flag value supplies jumpScale
+    bool is_sat_jump = false;   ///< SATJUMP: applied at the clock-corrections
+                                ///< level (TEMPO2 obsn.correctionsTT path)
 };
 
 /// Parse a JUMP line's condition/value/fit tokens (TEMPO2 readParfile.C).

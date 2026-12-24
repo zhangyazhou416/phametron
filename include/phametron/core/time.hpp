@@ -54,21 +54,25 @@ struct JulianYears {
 };
 
 /// Sum of two durations.
-inline Seconds operator+(const Seconds& first, const Seconds& second) {
+inline Seconds operator+(const Seconds& first, const Seconds& second)
+{
     return Seconds(first.value + second.value);
 }
 
 /// Difference of two points in time, in seconds.
 /// (a - b) is positive when `a` is later than `b`.
-inline Seconds operator-(const MJD& later, const MJD& earlier) {
+inline Seconds operator-(const MJD& later, const MJD& earlier)
+{
     return Seconds((later.days - earlier.days) * kSecondsPerDay);
 }
 
 /// Shift a point in time by a duration.
-inline MJD operator+(const MJD& start, const Seconds& duration) {
+inline MJD operator+(const MJD& start, const Seconds& duration)
+{
     return MJD(start.days + duration.value / kSecondsPerDay);
 }
-inline MJD operator-(const MJD& start, const Seconds& duration) {
+inline MJD operator-(const MJD& start, const Seconds& duration)
+{
     return MJD(start.days - duration.value / kSecondsPerDay);
 }
 

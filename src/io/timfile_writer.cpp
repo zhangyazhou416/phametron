@@ -11,8 +11,9 @@
 namespace phametron {
 
 void write_tim_file(const std::vector<ToaInput>& toas,
-                    const std::string&           path,
-                    bool                         weighted_fit) {
+                    const std::string& path,
+                    bool weighted_fit)
+{
     std::FILE* out = std::fopen(path.c_str(), "w");
     if (out == nullptr) {
         PHAMETRON_THROW(IoError, "cannot open tim output '{}'", path);
@@ -30,7 +31,8 @@ void write_tim_file(const std::vector<ToaInput>& toas,
         }
         // " %s %.8lf %.17Lf %.5lf %s " then flags — the FORMAT 1 five
         // columns: archive, freq (MHz), SAT, error (us), site.
-        std::fprintf(out, " %s %.8lf %.17Lf %.5lf %s ",
+        std::fprintf(out,
+                     " %s %.8lf %.17Lf %.5lf %s ",
                      toa.source_archive.c_str(),
                      toa.observing_frequency_mhz,
                      toa.site_arrival_time.days,

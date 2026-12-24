@@ -12,7 +12,8 @@
 
 #include <string>
 
-int main() {
+int main()
+{
     using phametron::Error;
     using phametron::ErrorCode;
     using phametron::log::Level;
@@ -71,9 +72,9 @@ int main() {
     try {
         throwing();
     } catch (const Error& error) {
-        threw = error.code() == ErrorCode::ParFileError &&
-                error.what() != nullptr &&
-                std::string(error.what()).find("synthetic failure at value 42") != std::string::npos;
+        threw = error.code() == ErrorCode::ParFileError && error.what() != nullptr
+                && std::string(error.what()).find("synthetic failure at value 42")
+                       != std::string::npos;
     }
     CHECK(threw);
 

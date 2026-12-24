@@ -28,9 +28,9 @@
 #include "phametron/core/long_double.hpp"
 #include "phametron/core/time.hpp"
 #include "phametron/model/component.hpp"
-#include "phametron/model/toa.hpp"
 #include "phametron/model/parameter.hpp"
 #include "phametron/model/timing_model.hpp"
+#include "phametron/model/toa.hpp"
 
 #include <string>
 
@@ -42,19 +42,19 @@ inline constexpr int kMaxGlitches = 20;
 /// Which glitch parameter a name is (canonical upper-case, "GLF0_1" form).
 enum class GlitchParamKind {
     None,
-    Epoch,      // GLEP_n
-    Phase,      // GLPH_n          (cycles)
-    Freq,       // GLF0_n          (Hz)
-    FreqDot,    // GLF1_n          (Hz/s)
-    FreqDot2,   // GLF2_n          (Hz/s^2)
-    Tau,        // GLTD_n/2/3      (days)
-    Decay,      // GLF0D_n/2/3     (Hz)
+    Epoch,    // GLEP_n
+    Phase,    // GLPH_n          (cycles)
+    Freq,     // GLF0_n          (Hz)
+    FreqDot,  // GLF1_n          (Hz/s)
+    FreqDot2, // GLF2_n          (Hz/s^2)
+    Tau,      // GLTD_n/2/3      (days)
+    Decay,    // GLF0D_n/2/3     (Hz)
 };
 
 struct GlitchParamRef {
     GlitchParamKind kind = GlitchParamKind::None;
-    int             index = 0;   // 1-based glitch number n
-    int             family = 0;  // exponential family 0/1/2 (GLTD_n -> 0 ...)
+    int index = 0;  // 1-based glitch number n
+    int family = 0; // exponential family 0/1/2 (GLTD_n -> 0 ...)
 };
 
 /// Parse a canonical parameter name into its glitch reference; kind None
@@ -67,21 +67,21 @@ std::string glitch_parameter_name(GlitchParamKind kind, int index, int family = 
 /// The glitch phase contribution (cycles) for one observation — TEMPO2
 /// formResiduals.C phase4, replicated term-by-term including the
 /// long-double/double truncation of the second/third exponentials.
-long_double glitch_phase_cycles(const TimingModel& model,
-                                MJD                bbat,
-                                long_double        torb_seconds);
+long_double
+glitch_phase_cycles(const TimingModel& model, MJD bbat, long_double torb_seconds);
 
 /// One design-matrix cell of the glitch column family (t2FitFunc_stdGlitch
 /// port): 0 before GLEP_n, otherwise the per-parameter derivative in the
 /// scaled fit units (GLF2 keeps the 1e9 column scaling). `name` is the
 /// canonical GLxxx_n parameter.
 double glitch_column_value(const TimingModel& model,
-                           const ToaCache&    cache,
+                           const ToaCache& cache,
                            const std::string& name);
 
 /// The glitch phase component. Registers no parameters itself — the
 /// descriptors live in register_glitch_descriptors (parameter registry).
-class GlitchComponent final : public PhaseComponent {
+class GlitchComponent final : public PhaseComponent
+{
 public:
     std::string_view name() const override { return "Glitch"; }
 

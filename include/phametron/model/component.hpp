@@ -27,14 +27,15 @@ class TimingModel; // forward
 /// This struct replaces TEMPO2's bare-index signatures
 /// (psr, ipos, x, i, k...) — every member has a name and a meaning.
 struct TimingContext {
-    const TimingModel& model;         ///< the full model (parameters + config)
-    const ToaInput&    input;         ///< observer data of the current TOA
-    ToaCache&          cache;         ///< derived data so far for this TOA
-    std::size_t        observation_index; ///< position in the TOA sequence
+    const TimingModel& model;      ///< the full model (parameters + config)
+    const ToaInput& input;         ///< observer data of the current TOA
+    ToaCache& cache;               ///< derived data so far for this TOA
+    std::size_t observation_index; ///< position in the TOA sequence
 };
 
 /// A component contributing accumulated phase (cycles) at an observation time.
-class PhaseComponent {
+class PhaseComponent
+{
 public:
     virtual ~PhaseComponent() = default;
 
@@ -50,7 +51,8 @@ public:
 /// A component contributing a time delay (seconds) at an observation time.
 /// Placeholder until M2; the interface is fixed now so the pipeline shape
 /// does not change when the astrometric chain lands.
-class DelayComponent {
+class DelayComponent
+{
 public:
     virtual ~DelayComponent() = default;
 

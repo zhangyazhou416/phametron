@@ -34,8 +34,8 @@ namespace phametron {
 /// One step of a resolved chain: which file, what it corrected to, its value.
 /// Mirrors TEMPO2's observation.correctionsTT[] entries.
 struct ClockCorrectionStep {
-    double      correction;   ///< seconds
-    std::string corrects_to;  ///< clock realization reached by this step
+    double correction;       ///< seconds
+    std::string corrects_to; ///< clock realization reached by this step
 };
 
 /// The resolved correction chain for one observation.
@@ -56,8 +56,8 @@ struct ClockCorrectionResult {
 /// does not cover the observation time.
 ClockCorrectionResult compute_clock_corrections(const std::string& clock_from,
                                                 const std::string& clock_to,
-                                                MJD                sat_days,
-                                                bool               site_fallback_utc = true);
+                                                MJD sat_days,
+                                                bool site_fallback_utc = true);
 
 /// Add an extra clock-file search directory (TEMPO2 -clkdir semantics:
 /// files there get badness offset -0 → preferred over $TEMPO2/clock copies).

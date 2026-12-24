@@ -22,58 +22,59 @@
 #include "phametron/model/phase_reference.hpp"
 #include "phametron/model/toa.hpp"
 
+#include "phametron/model/jump.hpp"
 #include <map>
 #include <memory>
 #include <string>
 #include <vector>
-#include "phametron/model/jump.hpp"
 
 namespace phametron {
 
 /// One parameter instance: current value + fit bookkeeping.
 /// (TEMPO2 parallel arrays collapsed into one object; docs/DESIGN.md §7.3.)
 struct ParameterValue {
-    std::string name;                 ///< canonical upper-case name ("F0")
-    long_double value = 0;            ///< current value (units: see descriptor)
-    long_double uncertainty = 0;      ///< error bar from .par or fit
-    long_double prefit_value = 0;     ///< snapshot before fitting
-    bool        is_fitted = false;    ///< fit flag from .par (1 = fit)
-    int         fit_flag = 0;         ///< raw par fit flag. START/FINISH reuse it:
-                                      ///< 1 = bound in SAT, 2 = bound in BAT
-                                      ///< (TEMPO2 t2Fit.C fitFlag 1/2 semantics)
-    bool        is_set = false;       ///< appeared in the .par file
-    bool        hide_from_output = false; ///< raw helper value (e.g. ELONG as
-                                          ///  parsed) — never echoed to .par
-    std::string text;                 ///< raw text for Text/Config kinds
+    std::string name;              ///< canonical upper-case name ("F0")
+    long_double value = 0;         ///< current value (units: see descriptor)
+    long_double uncertainty = 0;   ///< error bar from .par or fit
+    long_double prefit_value = 0;  ///< snapshot before fitting
+    bool is_fitted = false;        ///< fit flag from .par (1 = fit)
+    int fit_flag = 0;              ///< raw par fit flag. START/FINISH reuse it:
+                                   ///< 1 = bound in SAT, 2 = bound in BAT
+                                   ///< (TEMPO2 t2Fit.C fitFlag 1/2 semantics)
+    bool is_set = false;           ///< appeared in the .par file
+    bool hide_from_output = false; ///< raw helper value (e.g. ELONG as
+                                   ///  parsed) — never echoed to .par
+    std::string text;              ///< raw text for Text/Config kinds
 };
 
 /// Par-file configuration keywords that describe the pulsar/model setup.
 /// Process-wide choices (search paths, emulation modes) live in
 /// RuntimeConfig instead — a par keyword only lands here if it is per-pulsar.
 struct PulsarParConfig {
-    std::string pulsar_name;      ///< PSRJ/PSR/NAME
-    std::string ephem;            ///< EPHEM  (DE405, DE440, ...)
-    std::string clk;              ///< CLK    (terrestrial time realization)
-    std::string units;            ///< UNITS  (SI | TDB)
-    std::string timeeph;          ///< TIMEEPH (IF99 | FB90)
-    std::string t2c;              ///< T2C    (IAU2000B | TEMPO)
-    std::string refphs_text;      ///< REFPHS as written ("" = default)
+    std::string pulsar_name; ///< PSRJ/PSR/NAME
+    std::string ephem;       ///< EPHEM  (DE405, DE440, ...)
+    std::string clk;         ///< CLK    (terrestrial time realization)
+    std::string units;       ///< UNITS  (SI | TDB)
+    std::string timeeph;     ///< TIMEEPH (IF99 | FB90)
+    std::string t2c;         ///< T2C    (IAU2000B | TEMPO)
+    std::string refphs_text; ///< REFPHS as written ("" = default)
     ReferencePolicy reference_policy = ReferencePolicy::Mean;
-    std::string binary_model_name;///< BINARY as written ("" / "NONE" = none)
-    double      ne_sw = 4.0;      ///< solar wind density at 1 AU (TEMPO2 NE_SW_DEFAULT)
-    bool        dilate_freq = true;   ///< TEMPO2 DILATEFREQ default
-    bool        planet_shapiro = true; ///< TEMPO2 PLANET_SHAPIRO default
-    bool        troposphere = true;   ///< TEMPO2 correctTroposphere default (delay wired M2b)
-    bool        weighted_fit = false; ///< TEMPO2 fitMode: 0 = unweighted (default)
-    bool        all_glitch_fit = false; ///< TEMPO2 -allglitch (forceAlwaysFitForGlitches):
-                                          ///< fit glitch params even outside the data span
-    bool        ecl_coord = false;    ///< ecliptic coordinate par (ELONG/ELAT family seen)
+    std::string binary_model_name; ///< BINARY as written ("" / "NONE" = none)
+    double ne_sw = 4.0;            ///< solar wind density at 1 AU (TEMPO2 NE_SW_DEFAULT)
+    bool dilate_freq = true;       ///< TEMPO2 DILATEFREQ default
+    bool planet_shapiro = true;    ///< TEMPO2 PLANET_SHAPIRO default
+    bool troposphere = true;     ///< TEMPO2 correctTroposphere default (delay wired M2b)
+    bool weighted_fit = false;   ///< TEMPO2 fitMode: 0 = unweighted (default)
+    bool all_glitch_fit = false; ///< TEMPO2 -allglitch (forceAlwaysFitForGlitches):
+                                 ///< fit glitch params even outside the data span
+    bool ecl_coord = false;      ///< ecliptic coordinate par (ELONG/ELAT family seen)
     std::string eop_file = "/earth/eopc04_IAU2000.62-now"; ///< EOP series (EOP_FILE)
-    int         ifunc_mode = 1;       ///< table interpolation mode: 1 = sinc,
-                                      ///< 2 = linear (TEMPO2 param_ifunc.val[0])
+    int ifunc_mode = 1; ///< table interpolation mode: 1 = sinc,
+                        ///< 2 = linear (TEMPO2 param_ifunc.val[0])
 };
 
-class TimingModel {
+class TimingModel
+{
 public:
     TimingModel();
 
@@ -84,17 +85,20 @@ public:
 
     /// Find a parameter by canonical name; nullptr when absent.
     const ParameterValue* find_parameter(const std::string& canonical_name) const;
-    ParameterValue*       find_parameter(const std::string& canonical_name);
+    ParameterValue* find_parameter(const std::string& canonical_name);
 
     /// All parameters in registration order (stable output ordering).
-    const std::map<std::string, ParameterValue>& parameters() const { return parameters_; }
+    const std::map<std::string, ParameterValue>& parameters() const
+    {
+        return parameters_;
+    }
 
     /// Numeric convenience: value of a set numeric parameter, else `fallback`.
     long_double numeric_or(const std::string& canonical_name, long_double fallback) const;
 
     // --- configuration --------------------------------------------------------
 
-    PulsarParConfig&       config()       { return config_; }
+    PulsarParConfig& config() { return config_; }
     const PulsarParConfig& config() const { return config_; }
 
     /// Raw lines for parameters the registry does not know. They are warned
@@ -112,14 +116,14 @@ public:
     /// synthetic observation — pass the real TOA's matches when computing its
     /// phase (TEMPO2's phaseJ uses obsn.jump[] which every obsn carries,
     /// TZR included).
-    long_double phase_at_bat(
-        MJD bat,
-        const std::vector<std::pair<int, double>>& jump_matches = {}) const;
+    long_double
+    phase_at_bat(MJD bat,
+                 const std::vector<std::pair<int, double>>& jump_matches = {}) const;
 
     /// Frequency derivatives F0..Fk as a vector, unset ones 0 (order kept for
     /// the spin kernel); callers check set_flags rather than comparing to 0.
     std::vector<long_double> spin_frequencies() const;
-    std::vector<bool>        spin_frequency_set() const;
+    std::vector<bool> spin_frequency_set() const;
 
     /// Epoch the spin expansion references: PEPOCH when set, else the first
     /// TOA epoch is expected to be supplied by the pipeline (TEMPO2 errors
@@ -169,7 +173,8 @@ public:
     /// and the fit entirely.
     void clear_jumps();
     /// 1-based index of a jump in jumps() (matches the JUMP<n> parameter keys).
-    std::size_t jumps_index(const JumpSpec& jump) const {
+    std::size_t jumps_index(const JumpSpec& jump) const
+    {
         for (std::size_t i = 0; i < jumps_.size(); ++i) {
             if (&jumps_[i] == &jump) {
                 return i + 1;

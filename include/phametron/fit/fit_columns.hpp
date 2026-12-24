@@ -41,20 +41,20 @@ double fit_column_std_position(const TimingModel& model,
 
 /// Everything one design-matrix cell needs (the t2FitFunc_* signature).
 struct ColumnContext {
-    const TimingModel& model;             ///< full model (ranges, F0, binary)
-    const ToaInput&    toa;               ///< observer data (SAT for ranges)
-    const ToaCache&    cache;             ///< derived data (BAT, matches, vectors)
-    const std::string& param_name;        ///< canonical name of the column
-    std::size_t        observation_index; ///< position in the TOA sequence
-    double             x_days;            ///< bbat - PEPOCH (days)
+    const TimingModel& model;      ///< full model (ranges, F0, binary)
+    const ToaInput& toa;           ///< observer data (SAT for ranges)
+    const ToaCache& cache;         ///< derived data (BAT, matches, vectors)
+    const std::string& param_name; ///< canonical name of the column
+    std::size_t observation_index; ///< position in the TOA sequence
+    double x_days;                 ///< bbat - PEPOCH (days)
 };
 
 enum class ColumnFamily {
-    Std,     ///< F*/RAJ/DECJ/PM*/PX/DSHK/DM/binary (t2FitFunc_std*)
-    Jump,    ///< JUMP<k> (t2FitFunc_jump)
-    Dmx,     ///< DMX_<nnnn> (t2FitFunc_dmx)
-    Glitch,  ///< GLxxx_n (t2FitFunc_stdGlitch)
-    Marker,  ///< START/FINISH/ELONG family: range markers, never columns
+    Std,    ///< F*/RAJ/DECJ/PM*/PX/DSHK/DM/binary (t2FitFunc_std*)
+    Jump,   ///< JUMP<k> (t2FitFunc_jump)
+    Dmx,    ///< DMX_<nnnn> (t2FitFunc_dmx)
+    Glitch, ///< GLxxx_n (t2FitFunc_stdGlitch)
+    Marker, ///< START/FINISH/ELONG family: range markers, never columns
 };
 
 /// Map a canonical parameter name to its column family.

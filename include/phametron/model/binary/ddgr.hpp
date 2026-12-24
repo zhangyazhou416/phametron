@@ -10,7 +10,8 @@
 
 namespace phametron {
 
-class DDGRModel final : public BinaryModel {
+class DDGRModel final : public BinaryModel
+{
 public:
     std::string_view name() const override { return "DDGR"; }
     long_double delay_seconds(const TimingContext& ctx) const override;

@@ -24,7 +24,8 @@
 
 namespace phametron {
 
-class T2Model final : public BinaryModel {
+class T2Model final : public BinaryModel
+{
 public:
     std::string_view name() const override { return "T2"; }
     long_double delay_seconds(const TimingContext& ctx) const override;

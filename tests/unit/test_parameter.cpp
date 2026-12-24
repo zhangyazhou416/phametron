@@ -5,7 +5,8 @@
 #include "phametron/core/error.hpp"
 #include "phametron/model/parameter.hpp"
 
-int main() {
+int main()
+{
     using namespace phametron;
 
     testkit::section("global registry: known parameters");
@@ -13,8 +14,8 @@ int main() {
     // The global registry is assembled from the component files; the M1 set
     // must contain at least the spin parameters and the reference phase set.
     CHECK(parameter_registry().lookup("F0") != nullptr);
-    CHECK(parameter_registry().lookup("f0") != nullptr);       // case-insensitive
-    CHECK(parameter_registry().lookup("  f12 ") != nullptr);   // trimmed
+    CHECK(parameter_registry().lookup("f0") != nullptr);     // case-insensitive
+    CHECK(parameter_registry().lookup("  f12 ") != nullptr); // trimmed
     CHECK(parameter_registry().lookup("PEPOCH") != nullptr);
     CHECK(parameter_registry().lookup("TZRMJD") != nullptr);
     CHECK(parameter_registry().lookup("TZRFRQ") != nullptr);
@@ -34,10 +35,10 @@ int main() {
 
     ParameterRegistry local;
     ParameterDescriptor primary;
-    primary.name    = "F0";
-    primary.aliases = {"FREQ"};
-    primary.units   = "Hz";
-    primary.kind    = ParamKind::Numeric;
+    primary.name = "F0";
+    primary.aliases = { "FREQ" };
+    primary.units = "Hz";
+    primary.kind = ParamKind::Numeric;
     local.add(primary);
 
     CHECK(local.lookup("f0") != nullptr);

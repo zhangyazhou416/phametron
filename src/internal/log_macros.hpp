@@ -25,30 +25,37 @@
 #include "phametron/core/error.hpp"
 #include "phametron/core/log.hpp"
 
-#define PHAMETRON_FILENAME (strrchr(__FILE__, '/') ? strrchr(__FILE__, '/') + 1 : __FILE__)
+#define PHAMETRON_FILENAME \
+    (strrchr(__FILE__, '/') ? strrchr(__FILE__, '/') + 1 : __FILE__)
 
 namespace phametron::log::detail {
 
-/// Fetch (or lazily create) the named spdlog logger owned by Phametron's private registry.
+/// Fetch (or lazily create) the named spdlog logger owned by Phametron's private
+/// registry.
 std::shared_ptr<spdlog::logger> get_logger(std::string_view module);
 
 /// Prepend the "[file:function@line] " location tag to a formatted message.
 std::string augment_location(const char* file, const char* function, int line);
 
 /// Simple RAII timer for uniform operation timing logs (pipeline stages).
-class ScopedTimer {
+class ScopedTimer
+{
 public:
     explicit ScopedTimer(std::string module, std::string label)
         : module_(std::move(module)),
           label_(std::move(label)),
-          start_(std::chrono::steady_clock::now()) {}
+          start_(std::chrono::steady_clock::now())
+    {
+    }
 
-    double elapsed_ms() const noexcept {
+    double elapsed_ms() const noexcept
+    {
         const auto now = std::chrono::steady_clock::now();
         return std::chrono::duration<double, std::milli>(now - start_).count();
     }
 
-    ~ScopedTimer() {
+    ~ScopedTimer()
+    {
         if (!dismissed_) {
             auto logger = get_logger(module_);
             SPDLOG_LOGGER_DEBUG(logger, "{} completed ({:.2f} ms)", label_, elapsed_ms());
@@ -58,10 +65,10 @@ public:
     void dismiss() noexcept { dismissed_ = true; }
 
 private:
-    std::string                           module_;
-    std::string                           label_;
+    std::string module_;
+    std::string label_;
     std::chrono::steady_clock::time_point start_;
-    bool                                  dismissed_ = false;
+    bool dismissed_ = false;
 };
 
 } // namespace phametron::log::detail
@@ -75,64 +82,82 @@ private:
 // The should_log() guard runs before fmt::format so disabled statements pay
 // only a registry lookup; trace/debug statements in hot loops stay cheap.
 // ---------------------------------------------------------------------------
-#define PHAMETRON_LOG_TRACE(module, ...)                                              \
-    do {                                                                              \
-        if (::phametron::log::should_log(module, ::phametron::log::Level::Trace)) {   \
-            ::phametron::log::write(module, ::phametron::log::Level::Trace,           \
-                ::phametron::log::detail::augment_location(PHAMETRON_FILENAME,        \
-                                                            __FUNCTION__, __LINE__)   \
-                    + fmt::format(__VA_ARGS__));                                      \
-        }                                                                             \
+#define PHAMETRON_LOG_TRACE(module, ...)                                            \
+    do {                                                                            \
+        if (::phametron::log::should_log(module, ::phametron::log::Level::Trace)) { \
+            ::phametron::log::write(                                                \
+                module,                                                             \
+                ::phametron::log::Level::Trace,                                     \
+                ::phametron::log::detail::augment_location(PHAMETRON_FILENAME,      \
+                                                           __FUNCTION__,            \
+                                                           __LINE__)                \
+                    + fmt::format(__VA_ARGS__));                                    \
+        }                                                                           \
     } while (0)
 
-#define PHAMETRON_LOG_DEBUG(module, ...)                                              \
-    do {                                                                              \
-        if (::phametron::log::should_log(module, ::phametron::log::Level::Debug)) {   \
-            ::phametron::log::write(module, ::phametron::log::Level::Debug,           \
-                ::phametron::log::detail::augment_location(PHAMETRON_FILENAME,        \
-                                                            __FUNCTION__, __LINE__)   \
-                    + fmt::format(__VA_ARGS__));                                      \
-        }                                                                             \
+#define PHAMETRON_LOG_DEBUG(module, ...)                                            \
+    do {                                                                            \
+        if (::phametron::log::should_log(module, ::phametron::log::Level::Debug)) { \
+            ::phametron::log::write(                                                \
+                module,                                                             \
+                ::phametron::log::Level::Debug,                                     \
+                ::phametron::log::detail::augment_location(PHAMETRON_FILENAME,      \
+                                                           __FUNCTION__,            \
+                                                           __LINE__)                \
+                    + fmt::format(__VA_ARGS__));                                    \
+        }                                                                           \
     } while (0)
 
-#define PHAMETRON_LOG_INFO(module, ...)                                               \
-    do {                                                                              \
-        if (::phametron::log::should_log(module, ::phametron::log::Level::Info)) {    \
-            ::phametron::log::write(module, ::phametron::log::Level::Info,            \
-                ::phametron::log::detail::augment_location(PHAMETRON_FILENAME,        \
-                                                            __FUNCTION__, __LINE__)   \
-                    + fmt::format(__VA_ARGS__));                                      \
-        }                                                                             \
+#define PHAMETRON_LOG_INFO(module, ...)                                            \
+    do {                                                                           \
+        if (::phametron::log::should_log(module, ::phametron::log::Level::Info)) { \
+            ::phametron::log::write(                                               \
+                module,                                                            \
+                ::phametron::log::Level::Info,                                     \
+                ::phametron::log::detail::augment_location(PHAMETRON_FILENAME,     \
+                                                           __FUNCTION__,           \
+                                                           __LINE__)               \
+                    + fmt::format(__VA_ARGS__));                                   \
+        }                                                                          \
     } while (0)
 
-#define PHAMETRON_LOG_WARN(module, ...)                                               \
-    do {                                                                              \
-        if (::phametron::log::should_log(module, ::phametron::log::Level::Warn)) {    \
-            ::phametron::log::write(module, ::phametron::log::Level::Warn,            \
-                ::phametron::log::detail::augment_location(PHAMETRON_FILENAME,        \
-                                                            __FUNCTION__, __LINE__)   \
-                    + fmt::format(__VA_ARGS__));                                      \
-        }                                                                             \
+#define PHAMETRON_LOG_WARN(module, ...)                                            \
+    do {                                                                           \
+        if (::phametron::log::should_log(module, ::phametron::log::Level::Warn)) { \
+            ::phametron::log::write(                                               \
+                module,                                                            \
+                ::phametron::log::Level::Warn,                                     \
+                ::phametron::log::detail::augment_location(PHAMETRON_FILENAME,     \
+                                                           __FUNCTION__,           \
+                                                           __LINE__)               \
+                    + fmt::format(__VA_ARGS__));                                   \
+        }                                                                          \
     } while (0)
 
-#define PHAMETRON_LOG_ERROR(module, ...)                                              \
-    do {                                                                              \
-        if (::phametron::log::should_log(module, ::phametron::log::Level::Error)) {   \
-            ::phametron::log::write(module, ::phametron::log::Level::Error,           \
-                ::phametron::log::detail::augment_location(PHAMETRON_FILENAME,        \
-                                                            __FUNCTION__, __LINE__)   \
-                    + fmt::format(__VA_ARGS__));                                      \
-        }                                                                             \
+#define PHAMETRON_LOG_ERROR(module, ...)                                            \
+    do {                                                                            \
+        if (::phametron::log::should_log(module, ::phametron::log::Level::Error)) { \
+            ::phametron::log::write(                                                \
+                module,                                                             \
+                ::phametron::log::Level::Error,                                     \
+                ::phametron::log::detail::augment_location(PHAMETRON_FILENAME,      \
+                                                           __FUNCTION__,            \
+                                                           __LINE__)                \
+                    + fmt::format(__VA_ARGS__));                                    \
+        }                                                                           \
     } while (0)
 
-#define PHAMETRON_LOG_CRITICAL(module, ...)                                           \
-    do {                                                                              \
-        if (::phametron::log::should_log(module, ::phametron::log::Level::Critical)) {\
-            ::phametron::log::write(module, ::phametron::log::Level::Critical,        \
-                ::phametron::log::detail::augment_location(PHAMETRON_FILENAME,        \
-                                                            __FUNCTION__, __LINE__)   \
-                    + fmt::format(__VA_ARGS__));                                      \
-        }                                                                             \
+#define PHAMETRON_LOG_CRITICAL(module, ...)                                            \
+    do {                                                                               \
+        if (::phametron::log::should_log(module, ::phametron::log::Level::Critical)) { \
+            ::phametron::log::write(                                                   \
+                module,                                                                \
+                ::phametron::log::Level::Critical,                                     \
+                ::phametron::log::detail::augment_location(PHAMETRON_FILENAME,         \
+                                                           __FUNCTION__,               \
+                                                           __LINE__)                   \
+                    + fmt::format(__VA_ARGS__));                                       \
+        }                                                                              \
     } while (0)
 
 // ---------------------------------------------------------------------------
@@ -145,14 +170,16 @@ private:
 // Usage:  PHAMETRON_THROW(ParFileError, "cannot parse value '{}' at line {}",
 //                          text, line_number);
 // ---------------------------------------------------------------------------
-#define PHAMETRON_THROW(error_code, ...)                                              \
-    do {                                                                              \
-        const std::string phametron_throw_message =                                   \
-            ::phametron::log::detail::augment_location(PHAMETRON_FILENAME,            \
-                                                        __FUNCTION__, __LINE__)       \
-            + fmt::format(__VA_ARGS__);                                               \
-        ::phametron::log::write("error", ::phametron::log::Level::Error,              \
-                                phametron_throw_message);                             \
-        throw ::phametron::Error(::phametron::ErrorCode::error_code,                  \
-                                 phametron_throw_message);                            \
+#define PHAMETRON_THROW(error_code, ...)                                   \
+    do {                                                                   \
+        const std::string phametron_throw_message =                        \
+            ::phametron::log::detail::augment_location(PHAMETRON_FILENAME, \
+                                                       __FUNCTION__,       \
+                                                       __LINE__)           \
+            + fmt::format(__VA_ARGS__);                                    \
+        ::phametron::log::write("error",                                   \
+                                ::phametron::log::Level::Error,            \
+                                phametron_throw_message);                  \
+        throw ::phametron::Error(::phametron::ErrorCode::error_code,       \
+                                 phametron_throw_message);                 \
     } while (0)

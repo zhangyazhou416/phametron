@@ -26,36 +26,38 @@ namespace phametron {
 namespace {
 
 /// Parameter value or 0 when unset (TEMPO2 val[k] defaults to 0).
-long_double value_or_zero(const TimingModel& model, const std::string& name) {
+long_double value_or_zero(const TimingModel& model, const std::string& name)
+{
     return model.numeric_or(name, 0.0L);
 }
 
-bool all_digits(const std::string& text) {
-    return !text.empty() &&
-           std::all_of(text.begin(), text.end(), [](char c) {
-               return std::isdigit(static_cast<unsigned char>(c));
-           });
+bool all_digits(const std::string& text)
+{
+    return !text.empty() && std::all_of(text.begin(), text.end(), [](char c) {
+        return std::isdigit(static_cast<unsigned char>(c));
+    });
 }
 
 } // namespace
 
-GlitchParamRef parse_glitch_parameter(const std::string& canonical_name) {
+GlitchParamRef parse_glitch_parameter(const std::string& canonical_name)
+{
     GlitchParamRef ref;
     // Longest prefixes first (GLF0D3_ before GLF0D_ before GLF0_).
     static constexpr std::array<std::pair<std::string_view, GlitchParamKind>, 11>
-        kPrefixes{{
-            {"GLEP_",  GlitchParamKind::Epoch},
-            {"GLPH_",  GlitchParamKind::Phase},
-            {"GLF0D3_", GlitchParamKind::Decay},
-            {"GLF0D2_", GlitchParamKind::Decay},
-            {"GLF0D_",  GlitchParamKind::Decay},
-            {"GLF0_",  GlitchParamKind::Freq},
-            {"GLF1_",  GlitchParamKind::FreqDot},
-            {"GLF2_",  GlitchParamKind::FreqDot2},
-            {"GLTD3_", GlitchParamKind::Tau},
-            {"GLTD2_", GlitchParamKind::Tau},
-            {"GLTD_",  GlitchParamKind::Tau},
-        }};
+        kPrefixes{ {
+            { "GLEP_", GlitchParamKind::Epoch },
+            { "GLPH_", GlitchParamKind::Phase },
+            { "GLF0D3_", GlitchParamKind::Decay },
+            { "GLF0D2_", GlitchParamKind::Decay },
+            { "GLF0D_", GlitchParamKind::Decay },
+            { "GLF0_", GlitchParamKind::Freq },
+            { "GLF1_", GlitchParamKind::FreqDot },
+            { "GLF2_", GlitchParamKind::FreqDot2 },
+            { "GLTD3_", GlitchParamKind::Tau },
+            { "GLTD2_", GlitchParamKind::Tau },
+            { "GLTD_", GlitchParamKind::Tau },
+        } };
 
     for (const auto& [prefix, kind] : kPrefixes) {
         if (canonical_name.rfind(prefix, 0) != 0) {
@@ -65,7 +67,7 @@ GlitchParamRef parse_glitch_parameter(const std::string& canonical_name) {
         if (!all_digits(suffix)) {
             continue;
         }
-        ref.kind  = kind;
+        ref.kind = kind;
         ref.index = std::stoi(suffix);
         if (kind == GlitchParamKind::Tau || kind == GlitchParamKind::Decay) {
             // Exponential family 0/1/2 from the digit before the underscore
@@ -81,27 +83,34 @@ GlitchParamRef parse_glitch_parameter(const std::string& canonical_name) {
     return ref;
 }
 
-std::string glitch_parameter_name(GlitchParamKind kind, int index, int family) {
+std::string glitch_parameter_name(GlitchParamKind kind, int index, int family)
+{
     const std::string n = std::to_string(index);
     switch (kind) {
-        case GlitchParamKind::Epoch:    return "GLEP_" + n;
-        case GlitchParamKind::Phase:    return "GLPH_" + n;
-        case GlitchParamKind::Freq:     return "GLF0_" + n;
-        case GlitchParamKind::FreqDot:  return "GLF1_" + n;
-        case GlitchParamKind::FreqDot2: return "GLF2_" + n;
-        case GlitchParamKind::Tau:
-            return family == 0 ? "GLTD_" + n : "GLTD" + std::to_string(family + 1) + "_" + n;
-        case GlitchParamKind::Decay:
-            return family == 0 ? "GLF0D_" + n : "GLF0D" + std::to_string(family + 1) + "_" + n;
-        case GlitchParamKind::None:
-            break;
+    case GlitchParamKind::Epoch:
+        return "GLEP_" + n;
+    case GlitchParamKind::Phase:
+        return "GLPH_" + n;
+    case GlitchParamKind::Freq:
+        return "GLF0_" + n;
+    case GlitchParamKind::FreqDot:
+        return "GLF1_" + n;
+    case GlitchParamKind::FreqDot2:
+        return "GLF2_" + n;
+    case GlitchParamKind::Tau:
+        return family == 0 ? "GLTD_" + n : "GLTD" + std::to_string(family + 1) + "_" + n;
+    case GlitchParamKind::Decay:
+        return family == 0 ? "GLF0D_" + n
+                           : "GLF0D" + std::to_string(family + 1) + "_" + n;
+    case GlitchParamKind::None:
+        break;
     }
     return "";
 }
 
-long_double glitch_phase_cycles(const TimingModel& model,
-                                MJD                bbat,
-                                long_double        torb_seconds) {
+long_double
+glitch_phase_cycles(const TimingModel& model, MJD bbat, long_double torb_seconds)
+{
     // Any GLEP_n set? If not, the component contributes nothing and PEPOCH
     // is not required (TEMPO2's glitch block sits behind the same gate).
     bool any_glitch = false;
@@ -119,14 +128,12 @@ long_double glitch_phase_cycles(const TimingModel& model,
 
     const ParameterValue* pepoch = model.find_parameter("PEPOCH");
     if (pepoch == nullptr || !pepoch->is_set) {
-        PHAMETRON_THROW(ParFileError,
-                        "PEPOCH is required to evaluate glitch epochs");
+        PHAMETRON_THROW(ParFileError, "PEPOCH is required to evaluate glitch epochs");
     }
 
     // formResiduals.C: tp = (ntpd+ftpd)*86400 == deltaT ((bbat-PEPOCH)*86400
     // plus torb); tgl uses PEPOCH without torb; the gate is `tp >= tgl`.
-    const long_double tp =
-        (bbat.days - pepoch->value) * 86400.0L + torb_seconds;
+    const long_double tp = (bbat.days - pepoch->value) * 86400.0L + torb_seconds;
 
     long_double phase = 0;
     for (int n = 1; n <= kMaxGlitches; ++n) {
@@ -144,29 +151,39 @@ long_double glitch_phase_cycles(const TimingModel& model,
         // Exponential-decay terms (families 0/1/2; family 0 keeps long-double
         // exponential precision, families 1/2 truncate to double). A zero or
         // unset GLTDx contributes exactly 0 (expf = 1 and the factor tau = 0).
-        long_double exponential[3] = {0, 0, 0};
+        long_double exponential[3] = { 0, 0, 0 };
         for (int family = 0; family < 3; ++family) {
-            const long_double tau = value_or_zero(
-                model, glitch_parameter_name(GlitchParamKind::Tau, n, family));
+            const long_double tau =
+                value_or_zero(model,
+                              glitch_parameter_name(GlitchParamKind::Tau, n, family));
             if (tau == 0.0L) {
                 continue;
             }
-            const long_double decay = value_or_zero(
-                model, glitch_parameter_name(GlitchParamKind::Decay, n, family));
+            const long_double decay =
+                value_or_zero(model,
+                              glitch_parameter_name(GlitchParamKind::Decay, n, family));
             const long_double exponent = -dt1 / 86400.0L / tau;
             const long_double one_minus_exp =
-                family == 0
-                    ? 1.0L - std::exp(exponent)
-                    : 1.0L - static_cast<long_double>(static_cast<double>(std::exp(exponent)));
+                family == 0 ? 1.0L - std::exp(exponent)
+                            : 1.0L
+                                  - static_cast<long_double>(
+                                      static_cast<double>(std::exp(exponent)));
             exponential[family] = decay * tau * 86400.0L * one_minus_exp;
         }
 
         // One left-to-right sum, TEMPO2's expression order verbatim:
         // GLPH + GLF0*dt1 + 0.5*GLF1*dt1^2 + (1/6)*GLF2*dt1^3 + exp0 + exp1 + exp2.
-        long_double term = value_or_zero(model, glitch_parameter_name(GlitchParamKind::Phase, n));
-        term += value_or_zero(model, glitch_parameter_name(GlitchParamKind::Freq, n)) * dt1;
-        term += 0.5L * value_or_zero(model, glitch_parameter_name(GlitchParamKind::FreqDot, n)) * dt1 * dt1;
-        term += (1.0 / 6.0) * value_or_zero(model, glitch_parameter_name(GlitchParamKind::FreqDot2, n)) * dt1 * dt1 * dt1;
+        long_double term =
+            value_or_zero(model, glitch_parameter_name(GlitchParamKind::Phase, n));
+        term +=
+            value_or_zero(model, glitch_parameter_name(GlitchParamKind::Freq, n)) * dt1;
+        term += 0.5L
+                * value_or_zero(model, glitch_parameter_name(GlitchParamKind::FreqDot, n))
+                * dt1 * dt1;
+        term +=
+            (1.0 / 6.0)
+            * value_or_zero(model, glitch_parameter_name(GlitchParamKind::FreqDot2, n))
+            * dt1 * dt1 * dt1;
         term += exponential[0];
         term += exponential[1];
         term += exponential[2];
@@ -176,8 +193,9 @@ long_double glitch_phase_cycles(const TimingModel& model,
 }
 
 double glitch_column_value(const TimingModel& model,
-                           const ToaCache&    cache,
-                           const std::string& name) {
+                           const ToaCache& cache,
+                           const std::string& name)
+{
     const GlitchParamRef ref = parse_glitch_parameter(name);
     if (ref.kind == GlitchParamKind::None || ref.kind == GlitchParamKind::Epoch) {
         return 0.0;
@@ -189,64 +207,70 @@ double glitch_column_value(const TimingModel& model,
     }
     const long_double bbat = cache.barycentric_arrival_time.days;
     if (bbat < glep->value) {
-        return 0.0;  // t2FitFunc_stdGlitch: bbat >= GLEP gate (no torb here —
-    }                // the fit columns use the plain bbat difference)
+        return 0.0; // t2FitFunc_stdGlitch: bbat >= GLEP gate (no torb here —
+    }               // the fit columns use the plain bbat difference)
     const long_double f0 = model.numeric_or("F0", 0.0L);
     const long_double dt1 = (bbat - glep->value) * 86400.0L;
 
     switch (ref.kind) {
-        case GlitchParamKind::Phase:
-            return static_cast<double>(1.0L / f0);
-        case GlitchParamKind::Freq:
-            return static_cast<double>(dt1 / f0);
-        case GlitchParamKind::FreqDot:
-            return static_cast<double>(0.5L * dt1 * dt1 / f0);
-        case GlitchParamKind::FreqDot2:
-            // 1.0L/6.0 here (long double) — the column side of TEMPO2's
-            // scaled GLF2 variable (the update factor is 1e27).
-            return static_cast<double>((1.0L / 6.0L) * std::pow(dt1 / 1.0e9L, 3) / f0);
-        case GlitchParamKind::Decay:
-        case GlitchParamKind::Tau: {
-            const long_double tau = value_or_zero(
-                model, glitch_parameter_name(GlitchParamKind::Tau, ref.index, ref.family));
-            const long_double decay = value_or_zero(
-                model, glitch_parameter_name(GlitchParamKind::Decay, ref.index, ref.family));
-            const long_double expf =
-                tau != 0.0L ? std::exp(-dt1 / 86400.0L / tau) : 1.0L;
-            if (ref.kind == GlitchParamKind::Decay) {
-                return static_cast<double>(tau * 86400.0L * (1.0L - expf) / f0);
-            }
-            return static_cast<double>(
-                decay * 86400.0L * (1.0L - (1.0L + dt1 / 86400.0L / tau) * expf) / f0);
+    case GlitchParamKind::Phase:
+        return static_cast<double>(1.0L / f0);
+    case GlitchParamKind::Freq:
+        return static_cast<double>(dt1 / f0);
+    case GlitchParamKind::FreqDot:
+        return static_cast<double>(0.5L * dt1 * dt1 / f0);
+    case GlitchParamKind::FreqDot2:
+        // 1.0L/6.0 here (long double) — the column side of TEMPO2's
+        // scaled GLF2 variable (the update factor is 1e27).
+        return static_cast<double>((1.0L / 6.0L) * std::pow(dt1 / 1.0e9L, 3) / f0);
+    case GlitchParamKind::Decay:
+    case GlitchParamKind::Tau: {
+        const long_double tau = value_or_zero(
+            model,
+            glitch_parameter_name(GlitchParamKind::Tau, ref.index, ref.family));
+        const long_double decay = value_or_zero(
+            model,
+            glitch_parameter_name(GlitchParamKind::Decay, ref.index, ref.family));
+        const long_double expf = tau != 0.0L ? std::exp(-dt1 / 86400.0L / tau) : 1.0L;
+        if (ref.kind == GlitchParamKind::Decay) {
+            return static_cast<double>(tau * 86400.0L * (1.0L - expf) / f0);
         }
-        case GlitchParamKind::Epoch:
-        case GlitchParamKind::None:
-            break;
+        return static_cast<double>(decay * 86400.0L
+                                   * (1.0L - (1.0L + dt1 / 86400.0L / tau) * expf) / f0);
+    }
+    case GlitchParamKind::Epoch:
+    case GlitchParamKind::None:
+        break;
     }
     return 0.0;
 }
 
-long_double GlitchComponent::phase(const TimingContext& ctx) const {
-    return glitch_phase_cycles(ctx.model, ctx.cache.barycentric_arrival_time,
+long_double GlitchComponent::phase(const TimingContext& ctx) const
+{
+    return glitch_phase_cycles(ctx.model,
+                               ctx.cache.barycentric_arrival_time,
                                ctx.cache.binary_delay_seconds);
 }
 
-void register_glitch_descriptors(ParameterRegistry& registry) {
+void register_glitch_descriptors(ParameterRegistry& registry)
+{
     // TEMPO2 initialise.C: GLEP/GLPH/GLF0/GLF1/GLF2 arrays sized 20, the
     // exponential families 40. We support n = 1..20 per family.
-    auto add_numeric = [&](const std::string& name, const std::string& units,
+    auto add_numeric = [&](const std::string& name,
+                           const std::string& units,
                            const std::string& description) {
         ParameterDescriptor d;
-        d.name        = name;
-        d.units       = units;
+        d.name = name;
+        d.units = units;
         d.description = description;
-        d.reference   = "Edwards, Hobbs & Manchester 2006, MNRAS 372, 1549 (glitch section)";
-        d.apply       = [name](TimingModel& model, const ParsedParLine& line) {
+        d.reference =
+            "Edwards, Hobbs & Manchester 2006, MNRAS 372, 1549 (glitch section)";
+        d.apply = [name](TimingModel& model, const ParsedParLine& line) {
             ParameterValue value;
-            value.name        = name;
-            value.value       = parse_number_strict(line.value_text, name + " value");
-            value.is_set      = true;
-            value.is_fitted   = line.fit_flag > 0;
+            value.name = name;
+            value.value = parse_number_strict(line.value_text, name + " value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag > 0;
             model.set_parameter(std::move(value));
         };
         registry.add(std::move(d));
@@ -254,19 +278,27 @@ void register_glitch_descriptors(ParameterRegistry& registry) {
 
     for (int n = 1; n <= kMaxGlitches; ++n) {
         const std::string idx = std::to_string(n);
-        add_numeric("GLEP_" + idx, "MJD",    "Glitch " + idx + " epoch");
-        add_numeric("GLPH_" + idx, "cycle",  "Glitch " + idx + " phase jump");
-        add_numeric("GLF0_" + idx, "Hz",     "Glitch " + idx + " permanent spin-frequency jump");
-        add_numeric("GLF1_" + idx, "Hz/s",   "Glitch " + idx + " permanent frequency-derivative jump");
-        add_numeric("GLF2_" + idx, "Hz/s^2", "Glitch " + idx + " permanent second-derivative jump");
+        add_numeric("GLEP_" + idx, "MJD", "Glitch " + idx + " epoch");
+        add_numeric("GLPH_" + idx, "cycle", "Glitch " + idx + " phase jump");
+        add_numeric("GLF0_" + idx,
+                    "Hz",
+                    "Glitch " + idx + " permanent spin-frequency jump");
+        add_numeric("GLF1_" + idx,
+                    "Hz/s",
+                    "Glitch " + idx + " permanent frequency-derivative jump");
+        add_numeric("GLF2_" + idx,
+                    "Hz/s^2",
+                    "Glitch " + idx + " permanent second-derivative jump");
         for (int family = 0; family < 3; ++family) {
             const std::string suffix = family == 0 ? "" : std::to_string(family + 1);
-            add_numeric("GLTD" + suffix + "_" + idx, "day",
-                        "Glitch " + idx + " exponential decay time constant" +
-                            (suffix.empty() ? "" : " (" + suffix + ")"));
-            add_numeric("GLF0D" + suffix + "_" + idx, "Hz",
-                        "Glitch " + idx + " decaying exponential frequency amplitude" +
-                            (suffix.empty() ? "" : " (" + suffix + ")"));
+            add_numeric("GLTD" + suffix + "_" + idx,
+                        "day",
+                        "Glitch " + idx + " exponential decay time constant"
+                            + (suffix.empty() ? "" : " (" + suffix + ")"));
+            add_numeric("GLF0D" + suffix + "_" + idx,
+                        "Hz",
+                        "Glitch " + idx + " decaying exponential frequency amplitude"
+                            + (suffix.empty() ? "" : " (" + suffix + ")"));
         }
     }
 }

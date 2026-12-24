@@ -20,12 +20,12 @@
 //   binary   : per-model param>=0 branch via
 //              BinaryModel::delay_derivative_seconds
 
-#include "phametron/fit/fitter.hpp"
-#include "phametron/fit/fit_columns.hpp"
-#include "phametron/model/glitch.hpp"
-#include "phametron/model/timing_model.hpp"
 #include "phametron/core/units.hpp"
+#include "phametron/fit/fit_columns.hpp"
+#include "phametron/fit/fitter.hpp"
+#include "phametron/model/glitch.hpp"
 #include "phametron/model/spindown.hpp"
+#include "phametron/model/timing_model.hpp"
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
@@ -36,54 +36,56 @@
 
 namespace phametron {
 
-double fit_column_std_freq(const TimingModel& model, double x_days, int k) {
+double fit_column_std_freq(const TimingModel& model, double x_days, int k)
+{
     // t2FitFunc_stdFreq verbatim (the brake-index branch is dead in TEMPO2:
     // bindex = 0).
     const long_double f0 = model.numeric_or("F0", 0.0L);
     switch (k) {
-        case 0:
-            return static_cast<double>(x_days * 24.0L * 3600.0L / f0);
-        case 1:
-            return 0.5 * x_days * x_days;
-        case 2:
-            return 1.0 / 6.0 * x_days * x_days * x_days / 1.0e9;
-        case 3:
-            return 1.0 / 24.0 * x_days / 1.0e18 * x_days * x_days * x_days;
-        case 4:
-            return 1.0 / 120.0 * std::pow(x_days, 5.0) / 1.0e18;
-        case 5:
-            return 1.0 / 720.0 * std::pow(x_days, 6.0) / 1.0e18;
-        case 6:
-            return 1.0 / 5040.0 * std::pow(x_days, 7.0) / 1.0e18;
-        case 7:
-            return 1.0 / 40320.0 * std::pow(x_days, 8.0) / 1.0e18;
-        case 8:
-            return 1.0 / 362880.0 * std::pow(x_days, 9.0) / 1.0e18;
-        case 9:
-            return 1.0 / 3628800.0 * std::pow(x_days, 10.0) / 1.0e18;
-        case 10:
-            return 1.0 / 3628800.0 / 11.0 * std::pow(x_days, 11.0) / 1.0e23;
-        case 11:
-            return 1.0 / 3628800.0 / 11.0 / 12.0 * std::pow(x_days, 12.0) / 1.0e23;
-        case 12:
-            return 1.0 / 3628800.0 / 11.0 / 12.0 / 13.0 *
-                   std::pow(x_days, 13.0) / 1.0e23;
-        default: {
-            // The original's best effort at bigger powers.
-            long_double value = 1.0 / 3628800.0L / 11.0L / 12.0L / 13.0L / 14.0L;
-            value *= std::pow(x_days / static_cast<long double>(k),
-                              static_cast<long double>(k + 1)) / 1.0e23L;
-            return static_cast<double>(value);
-        }
+    case 0:
+        return static_cast<double>(x_days * 24.0L * 3600.0L / f0);
+    case 1:
+        return 0.5 * x_days * x_days;
+    case 2:
+        return 1.0 / 6.0 * x_days * x_days * x_days / 1.0e9;
+    case 3:
+        return 1.0 / 24.0 * x_days / 1.0e18 * x_days * x_days * x_days;
+    case 4:
+        return 1.0 / 120.0 * std::pow(x_days, 5.0) / 1.0e18;
+    case 5:
+        return 1.0 / 720.0 * std::pow(x_days, 6.0) / 1.0e18;
+    case 6:
+        return 1.0 / 5040.0 * std::pow(x_days, 7.0) / 1.0e18;
+    case 7:
+        return 1.0 / 40320.0 * std::pow(x_days, 8.0) / 1.0e18;
+    case 8:
+        return 1.0 / 362880.0 * std::pow(x_days, 9.0) / 1.0e18;
+    case 9:
+        return 1.0 / 3628800.0 * std::pow(x_days, 10.0) / 1.0e18;
+    case 10:
+        return 1.0 / 3628800.0 / 11.0 * std::pow(x_days, 11.0) / 1.0e23;
+    case 11:
+        return 1.0 / 3628800.0 / 11.0 / 12.0 * std::pow(x_days, 12.0) / 1.0e23;
+    case 12:
+        return 1.0 / 3628800.0 / 11.0 / 12.0 / 13.0 * std::pow(x_days, 13.0) / 1.0e23;
+    default: {
+        // The original's best effort at bigger powers.
+        long_double value = 1.0 / 3628800.0L / 11.0L / 12.0L / 13.0L / 14.0L;
+        value *= std::pow(x_days / static_cast<long double>(k),
+                          static_cast<long double>(k + 1))
+                 / 1.0e23L;
+        return static_cast<double>(value);
+    }
     }
 }
 
 double fit_column_std_position(const TimingModel& model,
                                const ToaCache& cache,
-                               const std::string& canonical_name) {
+                               const std::string& canonical_name)
+{
     // t2FitFunc_stdPosition verbatim: Earth-direction geometry from
     // earth_ssb, pulsar direction from RAJ/DECJ, per-TOA from the cache.
-    double rce[3] = {cache.earth_ssb[0], cache.earth_ssb[1], cache.earth_ssb[2]};
+    double rce[3] = { cache.earth_ssb[0], cache.earth_ssb[1], cache.earth_ssb[2] };
     const double re = std::sqrt(rce[0] * rce[0] + rce[1] * rce[1] + rce[2] * rce[2]);
 
     // TEMPO2: axy = rce[2]/AULTSC; s = axy/(re/AULTSC); deltae = atan2(s,
@@ -95,14 +97,15 @@ double fit_column_std_position(const TimingModel& model,
     const double deltae = std::atan2(s_ratio, std::sqrt(1.0 - s_ratio * s_ratio));
     const double alphae = std::atan2(rce[1], rce[0]);
 
-    const double psrra  = static_cast<double>(model.numeric_or("RAJ", 0.0L));
+    const double psrra = static_cast<double>(model.numeric_or("RAJ", 0.0L));
     const double psrdec = static_cast<double>(model.numeric_or("DECJ", 0.0L));
 
-    const double raj_term = re * std::cos(deltae) * std::cos(psrdec) *
-                            std::sin(psrra - alphae);
-    const double decj_term = re * (std::cos(deltae) * std::sin(psrdec) *
-                                   std::cos(psrra - alphae) -
-                                   std::sin(deltae) * std::cos(psrdec));
+    const double raj_term =
+        re * std::cos(deltae) * std::cos(psrdec) * std::sin(psrra - alphae);
+    const double decj_term =
+        re
+        * (std::cos(deltae) * std::sin(psrdec) * std::cos(psrra - alphae)
+           - std::sin(deltae) * std::cos(psrdec));
 
     // t0 = bbat - POSEPOCH in days (x + PEPOCH - POSEPOCH, with x = bbat -
     // PEPOCH).
@@ -129,27 +132,28 @@ double fit_column_std_position(const TimingModel& model,
         constexpr double pxconv = 1.74532925199432958E-2 / 3600.0e3;
         // rca = earth_ssb + observatory_earth; observatory_earth is zero for
         // '@'/'coe' (real-site values join in M2b).
-        const double rca[3] = {cache.earth_ssb[0], cache.earth_ssb[1],
-                               cache.earth_ssb[2]};
+        const double rca[3] = { cache.earth_ssb[0],
+                                cache.earth_ssb[1],
+                                cache.earth_ssb[2] };
         const double rr = rca[0] * rca[0] + rca[1] * rca[1] + rca[2] * rca[2];
-        const double rcos1 = cache.psr_position[0] * rca[0] +
-                             cache.psr_position[1] * rca[1] +
-                             cache.psr_position[2] * rca[2];
+        const double rcos1 = cache.psr_position[0] * rca[0]
+                             + cache.psr_position[1] * rca[1]
+                             + cache.psr_position[2] * rca[2];
         return 0.5 * pxconv * (rr - rcos1 * rcos1) / 499.00478364;
     }
     if (canonical_name == "DSHK") {
         // t2fit_position.C param_dshk: t0 = (bbat - POSEPOCH)*86400 s;
         // dResidual/dDSHK = t0^2/2/c * (PMRA^2+PMDEC^2)*mas_yr2rad_s^2 * kpc2m.
-        constexpr long_double kKpcToMetres           = 3.08568025e19L;
+        constexpr long_double kKpcToMetres = 3.08568025e19L;
         constexpr long_double kMasPerYearToRadPerSec = 1.536281850e-16L;
         const long_double t0_seconds = t0_ld * 86400.0L;
-        const long_double pmra  = model.numeric_or("PMRA", 0.0L);
+        const long_double pmra = model.numeric_or("PMRA", 0.0L);
         const long_double pmdec = model.numeric_or("PMDEC", 0.0L);
         return static_cast<double>(
-            t0_seconds * t0_seconds / 2.0L / kSpeedOfLight *
-            (pmra * pmra * kMasPerYearToRadPerSec * kMasPerYearToRadPerSec +
-             pmdec * pmdec * kMasPerYearToRadPerSec * kMasPerYearToRadPerSec) *
-            kKpcToMetres);
+            t0_seconds * t0_seconds / 2.0L / kSpeedOfLight
+            * (pmra * pmra * kMasPerYearToRadPerSec * kMasPerYearToRadPerSec
+               + pmdec * pmdec * kMasPerYearToRadPerSec * kMasPerYearToRadPerSec)
+            * kKpcToMetres);
     }
     return 0.0;
 }
@@ -157,7 +161,8 @@ double fit_column_std_position(const TimingModel& model,
 // The DM column builder needs the same SolarWindInput geometry as the
 // delay path; it is implemented in the pipeline translation unit where
 // those helpers live.
-double fit_column_std_dm(const ToaCache& cache) {
+double fit_column_std_dm(const ToaCache& cache)
+{
     // t2FitFunc_stdDm k=0: 1/(DM_CONST * (freqSSB/1e6)^2) with the LEGACY
     // DM_CONST = 2.41e-4 (tempo2.h:116) — not DM_CONST_SI, which belongs to
     // the solar-wind path. freq==0 means infinite frequency: no column.
@@ -172,8 +177,9 @@ double fit_column_std_dm(const ToaCache& cache) {
 /// t2fit.C 899-902: an unset START/FINISH bound becomes the data-span
 /// value, stored as a set parameter (fit flag cleared) so -outpar and the
 /// glitch gate see the effective range.
-ParameterValue* write_back_bound(TimingModel& model, const char* name,
-                                 long_double effective) {
+ParameterValue*
+write_back_bound(TimingModel& model, const char* name, long_double effective)
+{
     ParameterValue* slot = model.find_parameter(name);
     if (slot != nullptr) {
         slot->value = effective;
@@ -181,9 +187,9 @@ ParameterValue* write_back_bound(TimingModel& model, const char* name,
         return slot;
     }
     ParameterValue fresh;
-    fresh.name    = name;
-    fresh.value   = effective;
-    fresh.is_set  = true;      // paramSet = 1
+    fresh.name = name;
+    fresh.value = effective;
+    fresh.is_set = true; // paramSet = 1
     fresh.fit_flag = 0;
     model.set_parameter(std::move(fresh));
     return model.find_parameter(name);
@@ -194,16 +200,17 @@ ParameterValue* write_back_bound(TimingModel& model, const char* name,
 // as a name -> family -> per-row value function table.
 // ---------------------------------------------------------------------------
 
-bool all_digits(const std::string& text) {
-    return !text.empty() &&
-           std::all_of(text.begin(), text.end(), [](char c) {
-               return std::isdigit(static_cast<unsigned char>(c));
-           });
+bool all_digits(const std::string& text)
+{
+    return !text.empty() && std::all_of(text.begin(), text.end(), [](char c) {
+        return std::isdigit(static_cast<unsigned char>(c));
+    });
 }
 
-ColumnFamily fit_column_family(const std::string& name) {
-    if (name == "START" || name == "FINISH" || name == "ELONG" || name == "ELAT" ||
-        name == "PMELONG" || name == "PMELAT") {
+ColumnFamily fit_column_family(const std::string& name)
+{
+    if (name == "START" || name == "FINISH" || name == "ELONG" || name == "ELAT"
+        || name == "PMELONG" || name == "PMELAT") {
         // Range markers / read-time-converted values: no columns (START/
         // FINISH are "not actually fitted for", t2fit.C; ELONG family is
         // converted to RAJ/DECJ at read time).
@@ -218,78 +225,80 @@ ColumnFamily fit_column_family(const std::string& name) {
     if (parse_glitch_parameter(name).kind != GlitchParamKind::None) {
         return ColumnFamily::Glitch;
     }
-    return ColumnFamily::Std;  // F*/positions/DM + binary params (value-side
-                               // throws when neither applies)
+    return ColumnFamily::Std; // F*/positions/DM + binary params (value-side
+                              // throws when neither applies)
 }
 
-double fit_column_value(ColumnFamily family, const ColumnContext& ctx) {
+double fit_column_value(ColumnFamily family, const ColumnContext& ctx)
+{
     switch (family) {
-        case ColumnFamily::Jump: {
-            // t2FitFunc_jump: -jumpScale when the TOA matches this jump.
-            const int index = std::stoi(ctx.param_name.substr(4));  // 1-based
-            for (const auto& [jump_index, scale] : ctx.cache.jump_matches) {
-                if (jump_index + 1 == index) {
-                    return -scale;
-                }
+    case ColumnFamily::Jump: {
+        // t2FitFunc_jump: -jumpScale when the TOA matches this jump.
+        const int index = std::stoi(ctx.param_name.substr(4)); // 1-based
+        for (const auto& [jump_index, scale] : ctx.cache.jump_matches) {
+            if (jump_index + 1 == index) {
+                return -scale;
             }
+        }
+        return 0.0;
+    }
+    case ColumnFamily::Dmx: {
+        // t2FitFunc_dmx: 1/(DM_CONST*(freqSSB/1e6)^2) inside
+        // [DMXR1_k, DMXR2_k); LEGACY DM_CONST = 2.41e-4.
+        const std::string suffix = ctx.param_name.substr(4);
+        const ParameterValue* r1 = ctx.model.find_parameter("DMXR1_" + suffix);
+        const ParameterValue* r2 = ctx.model.find_parameter("DMXR2_" + suffix);
+        if (r1 == nullptr || !r1->is_set || r2 == nullptr || !r2->is_set) {
             return 0.0;
         }
-        case ColumnFamily::Dmx: {
-            // t2FitFunc_dmx: 1/(DM_CONST*(freqSSB/1e6)^2) inside
-            // [DMXR1_k, DMXR2_k); LEGACY DM_CONST = 2.41e-4.
-            const std::string suffix = ctx.param_name.substr(4);
-            const ParameterValue* r1 = ctx.model.find_parameter("DMXR1_" + suffix);
-            const ParameterValue* r2 = ctx.model.find_parameter("DMXR2_" + suffix);
-            if (r1 == nullptr || !r1->is_set || r2 == nullptr || !r2->is_set) {
-                return 0.0;
-            }
-            const double sat = static_cast<double>(ctx.toa.site_arrival_time.days);
-            if (sat > r1->value && sat < r2->value) {
-                const double freq_mhz = ctx.cache.freq_ssb_hz / 1.0e6;
-                return 1.0 / (2.41e-4 * freq_mhz * freq_mhz);
-            }
-            return 0.0;
+        const double sat = static_cast<double>(ctx.toa.site_arrival_time.days);
+        if (sat > r1->value && sat < r2->value) {
+            const double freq_mhz = ctx.cache.freq_ssb_hz / 1.0e6;
+            return 1.0 / (2.41e-4 * freq_mhz * freq_mhz);
         }
-        case ColumnFamily::Glitch:
-            return glitch_column_value(ctx.model, ctx.cache, ctx.param_name);
-        case ColumnFamily::Std: {
-            const std::string& name = ctx.param_name;
-            if (name == "ZERO") {
-                return 1.0;
-            }
-            if (name.rfind("F", 0) == 0 && name.size() > 1 && all_digits(name.substr(1))) {
-                return fit_column_std_freq(ctx.model, ctx.x_days,
-                                           std::stoi(name.substr(1)));
-            }
-            if (name == "RAJ" || name == "DECJ" || name == "PMRA" ||
-                name == "PMDEC" || name == "PMRA2" || name == "PMDEC2" ||
-                name == "PX" || name == "DSHK") {
-                return fit_column_std_position(ctx.model, ctx.cache, name);
-            }
-            if (name == "DM") {
-                return fit_column_std_dm(ctx.cache);
-            }
-            // Binary parameters dispatch to the model's derivative branch
-            // (t2FitFunc_binaryModels).
-            if (ctx.model.binary_model() != nullptr) {
-                TimingContext probe_ctx{ctx.model, ctx.toa,
-                                        const_cast<ToaCache&>(ctx.cache),
-                                        ctx.observation_index};
-                return static_cast<double>(
-                    ctx.model.binary_model()->delay_derivative_seconds(probe_ctx, name));
-            }
-            PHAMETRON_THROW(ParFileError,
-                            "no derivative support for fitted parameter '{}'", name);
+        return 0.0;
+    }
+    case ColumnFamily::Glitch:
+        return glitch_column_value(ctx.model, ctx.cache, ctx.param_name);
+    case ColumnFamily::Std: {
+        const std::string& name = ctx.param_name;
+        if (name == "ZERO") {
+            return 1.0;
         }
-        case ColumnFamily::Marker:
-            break;
+        if (name.rfind("F", 0) == 0 && name.size() > 1 && all_digits(name.substr(1))) {
+            return fit_column_std_freq(ctx.model, ctx.x_days, std::stoi(name.substr(1)));
+        }
+        if (name == "RAJ" || name == "DECJ" || name == "PMRA" || name == "PMDEC"
+            || name == "PMRA2" || name == "PMDEC2" || name == "PX" || name == "DSHK") {
+            return fit_column_std_position(ctx.model, ctx.cache, name);
+        }
+        if (name == "DM") {
+            return fit_column_std_dm(ctx.cache);
+        }
+        // Binary parameters dispatch to the model's derivative branch
+        // (t2FitFunc_binaryModels).
+        if (ctx.model.binary_model() != nullptr) {
+            TimingContext probe_ctx{ ctx.model,
+                                     ctx.toa,
+                                     const_cast<ToaCache&>(ctx.cache),
+                                     ctx.observation_index };
+            return static_cast<double>(
+                ctx.model.binary_model()->delay_derivative_seconds(probe_ctx, name));
+        }
+        PHAMETRON_THROW(ParFileError,
+                        "no derivative support for fitted parameter '{}'",
+                        name);
+    }
+    case ColumnFamily::Marker:
+        break;
     }
     return 0.0;
 }
 
-DesignMatrix build_design_matrix(TimingModel&                 model,
+DesignMatrix build_design_matrix(TimingModel& model,
                                  const std::vector<ToaInput>& toas,
-                                 const std::vector<ToaCache>& caches) {
+                                 const std::vector<ToaCache>& caches)
+{
     DesignMatrix design;
     // Per-TOA jump matching precedes everything (columns depend on it).
     match_jumps(model, toas, const_cast<std::vector<ToaCache>&>(caches));
@@ -327,7 +336,7 @@ DesignMatrix build_design_matrix(TimingModel&                 model,
         (finish_sat_set || finish_bat_set) ? finish_param->value : 0.0L;
 
     const bool weighted = model.config().weighted_fit;
-    long_double effective_start = 1.0e10L;  // t2fit.C's "Y27000000 bug" values
+    long_double effective_start = 1.0e10L; // t2fit.C's "Y27000000 bug" values
     long_double effective_finish = 0.0L;
     for (std::size_t i = 0; i < toas.size(); ++i) {
         if (toas[i].is_deleted) {
@@ -386,9 +395,9 @@ DesignMatrix build_design_matrix(TimingModel&                 model,
     // family is a per-row value function of the cell context.
     const long_double pepoch = model.spin_reference_epoch().days;
     struct PendingColumn {
-        std::string       name;
-        ColumnFamily      family;
-        std::size_t       jump_index = 0;
+        std::string name;
+        ColumnFamily family;
+        std::size_t jump_index = 0;
     };
     std::vector<PendingColumn> pending;
     for (const auto& [name, parameter] : model.parameters()) {
@@ -399,23 +408,31 @@ DesignMatrix build_design_matrix(TimingModel&                 model,
         if (family == ColumnFamily::Marker) {
             continue;
         }
-        PendingColumn entry{name, family,
-                            family == ColumnFamily::Jump
-                                ? static_cast<std::size_t>(std::stoul(name.substr(4))) - 1
-                                : 0};
+        PendingColumn entry{ name,
+                             family,
+                             family == ColumnFamily::Jump
+                                 ? static_cast<std::size_t>(std::stoul(name.substr(4)))
+                                       - 1
+                                 : 0 };
         pending.push_back(std::move(entry));
     }
     auto family_rank = [](ColumnFamily family) {
         switch (family) {
-            case ColumnFamily::Jump:   return 0;
-            case ColumnFamily::Dmx:    return 1;
-            case ColumnFamily::Glitch: return 2;
-            case ColumnFamily::Std:    return 3;
-            case ColumnFamily::Marker: return 4;
+        case ColumnFamily::Jump:
+            return 0;
+        case ColumnFamily::Dmx:
+            return 1;
+        case ColumnFamily::Glitch:
+            return 2;
+        case ColumnFamily::Std:
+            return 3;
+        case ColumnFamily::Marker:
+            return 4;
         }
         return 4;
     };
-    std::sort(pending.begin(), pending.end(),
+    std::sort(pending.begin(),
+              pending.end(),
               [&](const PendingColumn& a, const PendingColumn& b) {
                   const int ra = family_rank(a.family);
                   const int rb = family_rank(b.family);
@@ -423,7 +440,7 @@ DesignMatrix build_design_matrix(TimingModel&                 model,
                       return ra < rb;
                   }
                   if (a.family == ColumnFamily::Jump && b.family == ColumnFamily::Jump) {
-                      return a.jump_index < b.jump_index;  // par-file order
+                      return a.jump_index < b.jump_index; // par-file order
                   }
                   return a.name < b.name;
               });
@@ -432,8 +449,8 @@ DesignMatrix build_design_matrix(TimingModel&                 model,
         const ColumnFamily family = entry.family;
         // SATJUMP entries carry no column (t2fit.C: only goodjump non-sat
         // jumps are fitted).
-        if (family == ColumnFamily::Jump && entry.jump_index < model.jumps().size() &&
-            model.jumps()[entry.jump_index].is_sat_jump) {
+        if (family == ColumnFamily::Jump && entry.jump_index < model.jumps().size()
+            && model.jumps()[entry.jump_index].is_sat_jump) {
             continue;
         }
 
@@ -443,10 +460,14 @@ DesignMatrix build_design_matrix(TimingModel&                 model,
         bool nonzero = false;
         for (std::size_t row = 0; row < nfit; ++row) {
             const std::size_t obs = design.observation_indices[row];
-            const ColumnContext ctx{model, toas[obs], caches[obs], name, obs,
-                                    static_cast<double>(
-                                        caches[obs].barycentric_arrival_time.days -
-                                        pepoch)};
+            const ColumnContext ctx{
+                model,
+                toas[obs],
+                caches[obs],
+                name,
+                obs,
+                static_cast<double>(caches[obs].barycentric_arrival_time.days - pepoch)
+            };
             column.values[row] = fit_column_value(family, ctx);
             nonzero = nonzero || column.values[row] != 0.0;
         }
@@ -460,28 +481,33 @@ DesignMatrix build_design_matrix(TimingModel&                 model,
                     entry.jump_index < model.jumps().size()
                         ? model.jumps()[entry.jump_index].condition_text
                         : name;
-                PHAMETRON_LOG_WARN("fit", "refusing to fit for bad JUMP '{}' — "
-                                   "no data points in range", condition);
+                PHAMETRON_LOG_WARN("fit",
+                                   "refusing to fit for bad JUMP '{}' — "
+                                   "no data points in range",
+                                   condition);
                 continue;
             }
             if (family == ColumnFamily::Glitch) {
                 const int n = parse_glitch_parameter(name).index;
                 const ParameterValue* glep = model.find_parameter(
                     glitch_parameter_name(GlitchParamKind::Epoch, n));
-                PHAMETRON_LOG_WARN("fit", "refusing to fit for glitch {} which is "
+                PHAMETRON_LOG_WARN("fit",
+                                   "refusing to fit for glitch {} which is "
                                    "outside of start/finish range ({:.2f})",
                                    n,
-                                   glep != nullptr ? static_cast<double>(glep->value) : 0.0);
+                                   glep != nullptr ? static_cast<double>(glep->value)
+                                                   : 0.0);
                 continue;
             }
-            continue;  // DMX: empty range skips silently (as before)
+            continue; // DMX: empty range skips silently (as before)
         }
         design.columns.push_back(std::move(column));
     }
     return design;
 }
 
-bool has_fitted_parameters(const TimingModel& model) {
+bool has_fitted_parameters(const TimingModel& model)
+{
     for (const auto& [name, parameter] : model.parameters()) {
         if (parameter.is_fitted) {
             return true;

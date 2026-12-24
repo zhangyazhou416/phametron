@@ -19,9 +19,9 @@
 #include "phametron/model/component.hpp"
 #include "phametron/model/parameter.hpp"
 
+#include <string_view>
 #include <memory>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -33,7 +33,8 @@ class TimingModel;
 /// (TEMPO2 calls each model with param == -1 for the delay-only evaluation.)
 /// The TimingContext carries the per-TOA state that Kopeikin-family models
 /// need (psrPos, earth_ssb) — models that don't use it simply ignore it.
-class BinaryModel {
+class BinaryModel
+{
 public:
     virtual ~BinaryModel() = default;
 
@@ -54,7 +55,8 @@ public:
 };
 
 /// Read-only name -> factory registry for binary models.
-class BinaryModelRegistry {
+class BinaryModelRegistry
+{
 public:
     using Factory = std::unique_ptr<BinaryModel> (*)();
 

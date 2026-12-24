@@ -66,11 +66,11 @@ long_double fractional_part_cycles(long_double phase_cycles);
 ///        ~line 2171: the phas1 scan applies the same range filter as the
 ///        fit — changing it shifts the fold reference by whole pulses)
 /// Throws InvalidState when every TOA is deleted (phas1 undefined).
-void form_residuals_cycles(ReferencePolicy               policy,
-                           long_double                   tzr_phase_cycles,
-                           const TimingModel&            model,
-                           const std::vector<ToaInput>&  toas,
-                           std::vector<ToaCache>&        caches);
+void form_residuals_cycles(ReferencePolicy policy,
+                           long_double tzr_phase_cycles,
+                           const TimingModel& model,
+                           const std::vector<ToaInput>& toas,
+                           std::vector<ToaCache>& caches);
 
 /// Parameter descriptors owned here: TZRMJD, TZRFRQ, TZRSITE, REFPHS.
 /// Registered into the global registry by parameter_registry().

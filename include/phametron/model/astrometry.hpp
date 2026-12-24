@@ -46,9 +46,11 @@ PulsarSkyState compute_sky_state(const TimingModel& model);
 /// Per-TOA astrometric quantities computed by the barycentric stage.
 /// (TEMPO2 spreads these over pulsar.obsn[]; they live together here.)
 struct AstrometricDelays {
-    double roemer_seconds = 0;        ///< TEMPO2 obsn.roemer (incl. PM/PX terms)
-    double shapiro_sun_seconds = 0;   ///< TEMPO2 obsn.shapiroDelaySun
-    double psr_position[3] = {0, 0, 0}; ///< TEMPO2 obsn.psrPos (PM-propagated, normalized)
+    double roemer_seconds = 0;      ///< TEMPO2 obsn.roemer (incl. PM/PX terms)
+    double shapiro_sun_seconds = 0; ///< TEMPO2 obsn.shapiroDelaySun
+    double psr_position[3] = { 0,
+                               0,
+                               0 }; ///< TEMPO2 obsn.psrPos (PM-propagated, normalized)
 };
 
 /// The Roemer + solar-Shapiro iteration — TEMPO2 calculate_bclt.C, ported
@@ -63,11 +65,11 @@ struct AstrometricDelays {
 AstrometricDelays compute_astrometric_delays(const PulsarSkyState& sky_state,
                                              const EphemerisState& earth_ssb,
                                              const EphemerisState& sun_ssb,
-                                             long_double           parallax_mas,
-                                             MJD                   sat_days,
-                                             MJD                   posepoch_days,
-                                             double                tt_correction_seconds,
-                                             const double*         observatory_earth = nullptr);
+                                             long_double parallax_mas,
+                                             MJD sat_days,
+                                             MJD posepoch_days,
+                                             double tt_correction_seconds,
+                                             const double* observatory_earth = nullptr);
 
 /// Parameter descriptors owned here: RAJ, DECJ (angle parsing into radians),
 /// PMRA, PMDEC, PMRA2, PMDEC2, PX, POSEPOCH.

@@ -11,11 +11,11 @@
 namespace {
 
 /// Build a DesignMatrix from raw rows (columns transposed in).
-phametron::DesignMatrix make_design(
-        const std::vector<std::vector<double>>& columns,
-        const std::vector<double>& residuals,
-        const std::vector<double>& errors,
-        const std::vector<std::string>& names) {
+phametron::DesignMatrix make_design(const std::vector<std::vector<double>>& columns,
+                                    const std::vector<double>& residuals,
+                                    const std::vector<double>& errors,
+                                    const std::vector<std::string>& names)
+{
     phametron::DesignMatrix design;
     const std::size_t n = residuals.size();
     design.residuals = residuals;
@@ -35,23 +35,23 @@ phametron::DesignMatrix make_design(
 
 } // namespace
 
-int main() {
+int main()
+{
     using namespace phametron;
 
     testkit::section("exact 2x2 system: u = (3, -2)");
 
     // y = D u exactly with u = (3, -2); the solver must recover it.
     std::vector<std::vector<double>> columns = {
-        {1.0, 2.0, 3.0, 4.0},          // column A
-        {0.5, -1.0, 2.0, 0.25},        // column B
+        { 1.0, 2.0, 3.0, 4.0 },   // column A
+        { 0.5, -1.0, 2.0, 0.25 }, // column B
     };
-    const std::vector<double> u_true = {3.0, -2.0};
+    const std::vector<double> u_true = { 3.0, -2.0 };
     std::vector<double> y;
     for (std::size_t i = 0; i < 4; ++i) {
         y.push_back(columns[0][i] * u_true[0] + columns[1][i] * u_true[1]);
     }
-    const auto design = make_design(columns, y,
-                                    {1.0, 1.0, 1.0, 1.0}, {"A", "B"});
+    const auto design = make_design(columns, y, { 1.0, 1.0, 1.0, 1.0 }, { "A", "B" });
     const auto solution = solve_least_squares_qr(design, false);
     CHECK(std::fabs(solution.updates[0] - 3.0) < 1e-12);
     CHECK(std::fabs(solution.updates[1] + 2.0) < 1e-12);
@@ -67,16 +67,16 @@ int main() {
     // must still recover the exact solution (this is where normal
     // equations would lose).
     columns = {
-        {5480.0, -5300.0, 5200.0, -5100.0, 5000.0},
-        {0.9, 0.7, -0.6, 0.5, -0.3},
+        { 5480.0, -5300.0, 5200.0, -5100.0, 5000.0 },
+        { 0.9, 0.7, -0.6, 0.5, -0.3 },
     };
-    const std::vector<double> u2 = {2.0e-7, -3.0e-3};
+    const std::vector<double> u2 = { 2.0e-7, -3.0e-3 };
     y.clear();
     for (std::size_t i = 0; i < 5; ++i) {
         y.push_back(columns[0][i] * u2[0] + columns[1][i] * u2[1]);
     }
-    const auto design2 = make_design(columns, y,
-                                     {1.0, 1.0, 1.0, 1.0, 1.0}, {"F0", "G"});
+    const auto design2 =
+        make_design(columns, y, { 1.0, 1.0, 1.0, 1.0, 1.0 }, { "F0", "G" });
     const auto solution2 = solve_least_squares_qr(design2, false);
     CHECK(std::fabs(solution2.updates[0] - 2.0e-7) / 2.0e-7 < 1e-9);
     CHECK(std::fabs(solution2.updates[1] + 3.0e-3) / 3.0e-3 < 1e-9);
@@ -87,16 +87,15 @@ int main() {
     // the covariance diagonal against textbook normal equations computed in
     // double (well conditioned, so they agree).
     columns = {
-        {1.0, 2.0, 3.0, 4.0},
-        {1.0, 1.0, 1.0, 1.0},
+        { 1.0, 2.0, 3.0, 4.0 },
+        { 1.0, 1.0, 1.0, 1.0 },
     };
-    y = {1.1, 2.05, 2.9, 4.15};
-    const auto design3 = make_design(columns, y,
-                                     {1.0, 2.0, 3.0, 4.0}, {"A", "B"});
+    y = { 1.1, 2.05, 2.9, 4.15 };
+    const auto design3 = make_design(columns, y, { 1.0, 2.0, 3.0, 4.0 }, { "A", "B" });
     const auto solution3 = solve_least_squares_qr(design3, false);
     // Normal equations in double.
-    double dtd[2][2] = {{0, 0}, {0, 0}};
-    double dty[2] = {0, 0};
+    double dtd[2][2] = { { 0, 0 }, { 0, 0 } };
+    double dty[2] = { 0, 0 };
     for (int i = 0; i < 4; ++i) {
         const double w = 1.0 / design3.errors[i];
         for (int j = 0; j < 2; ++j) {
@@ -114,8 +113,8 @@ int main() {
     // chi-squared from the normal-equation solution.
     double chi = 0;
     for (int i = 0; i < 4; ++i) {
-        const double r = (y[i] - (columns[0][i] * u0 + columns[1][i] * u1)) /
-                         design3.errors[i];
+        const double r =
+            (y[i] - (columns[0][i] * u0 + columns[1][i] * u1)) / design3.errors[i];
         chi += r * r;
     }
     CHECK(std::fabs(solution3.chi_squared - chi) / chi < 1e-12);

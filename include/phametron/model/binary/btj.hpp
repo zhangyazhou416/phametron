@@ -13,7 +13,8 @@
 
 namespace phametron {
 
-class BTJModel final : public BinaryModel {
+class BTJModel final : public BinaryModel
+{
 public:
     std::string_view name() const override { return "BTJ"; }
     long_double delay_seconds(const TimingContext& ctx) const override;

@@ -13,9 +13,9 @@
 // only <string> and <optional>. The macros live in src/internal/log_macros.hpp
 // and are visible only to library/CLI sources, never to downstream users.
 
+#include <string_view>
 #include <optional>
 #include <string>
-#include <string_view>
 
 namespace phametron::log {
 
@@ -30,14 +30,14 @@ enum class Level {
 };
 
 struct Config {
-    Level       default_level = Level::Warn; // Library default stays quiet; CLI sets Info.
-    bool        color         = true;
-    std::string log_file;                    // Optional rotating file sink path.
-    std::string pattern       = "[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] [%n] %v";
+    Level default_level = Level::Warn; // Library default stays quiet; CLI sets Info.
+    bool color = true;
+    std::string log_file; // Optional rotating file sink path.
+    std::string pattern = "[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] [%n] %v";
 };
 
-/// Initialize or reconfigure Phametron's logging sinks (always writes to stderr, never stdout).
-/// Thread-safe and idempotent.
+/// Initialize or reconfigure Phametron's logging sinks (always writes to stderr, never
+/// stdout). Thread-safe and idempotent.
 void init(const Config& cfg = {});
 
 /// Set the default log level across all Phametron module loggers.

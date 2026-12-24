@@ -24,7 +24,8 @@ constexpr double kEll1SolarMassTime = 4.925490947e-6;
 constexpr int kMaxEll1FbIndex = 20;
 } // namespace
 
-long_double ELL1Model::delay_seconds(const TimingContext& ctx) const {
+long_double ELL1Model::delay_seconds(const TimingContext& ctx) const
+{
     const TimingModel& model = ctx.model;
     const MJD bbat = ctx.cache.barycentric_arrival_time;
     // a0/b0 are always zero in ELL1model.C ("WHAT SHOULD THESE BE?").
@@ -39,13 +40,15 @@ long_double ELL1Model::delay_seconds(const TimingContext& ctx) const {
     } else {
         const long_double pb_ld = model.numeric_or("PB", 0.0L);
         if (!(pb_ld > 0.0L)) {
-            PHAMETRON_THROW(ParFileError, "ELL1 model requires PB > 0 or FB0 (got {})", pb_ld);
+            PHAMETRON_THROW(ParFileError,
+                            "ELL1 model requires PB > 0 or FB0 (got {})",
+                            pb_ld);
         }
         pb = static_cast<double>(pb_ld * 86400.0L);
     }
 
     const double pbdot = static_cast<double>(model.numeric_or("PBDOT", 0.0L));
-    const double an    = 2.0 * M_PI / pb;
+    const double an = 2.0 * M_PI / pb;
 
     double si = static_cast<double>(model.numeric_or("SINI", 0.0L));
     if (si > 1.0) {
@@ -54,20 +57,20 @@ long_double ELL1Model::delay_seconds(const TimingContext& ctx) const {
         si = 1.0;
     }
 
-    const double x0    = static_cast<double>(model.numeric_or("A1", 0.0L));
-    const double xdot  = static_cast<double>(model.numeric_or("A1DOT", 0.0L));
+    const double x0 = static_cast<double>(model.numeric_or("A1", 0.0L));
+    const double xdot = static_cast<double>(model.numeric_or("A1DOT", 0.0L));
     const double t0asc = static_cast<double>(model.numeric_or("TASC", 0.0L));
-    const double am2   = static_cast<double>(model.numeric_or("M2", 0.0L));
-    const double m2    = am2 * kEll1SolarMassTime;
+    const double am2 = static_cast<double>(model.numeric_or("M2", 0.0L));
+    const double m2 = am2 * kEll1SolarMassTime;
     const double xpbdot = 0.0; // hardcoded in ELL1model.C
 
-    const double eps1    = static_cast<double>(model.numeric_or("EPS1", 0.0L));
-    const double eps2    = static_cast<double>(model.numeric_or("EPS2", 0.0L));
+    const double eps1 = static_cast<double>(model.numeric_or("EPS1", 0.0L));
+    const double eps2 = static_cast<double>(model.numeric_or("EPS2", 0.0L));
     const double eps1dot = static_cast<double>(model.numeric_or("EPS1DOT", 0.0L));
     const double eps2dot = static_cast<double>(model.numeric_or("EPS2DOT", 0.0L));
 
     // ct/tt0 are double in the original (ct = bbat narrowed to double).
-    const double ct  = static_cast<double>(bbat.days);
+    const double ct = static_cast<double>(bbat.days);
     const double tt0 = (ct - t0asc) * 86400.0;
 
     // --- higher orbital-frequency derivatives (FB1..FB19) -------------------
@@ -89,8 +92,8 @@ long_double ELL1Model::delay_seconds(const TimingContext& ctx) const {
             if (fbj != nullptr && fbj->is_set) {
                 const double fbx = static_cast<double>(fbj->value);
                 orbits += fac * fbx * std::pow(tt0, j + 1);
-            } else if (j == 1 && model.find_parameter("PBDOT") != nullptr &&
-                       model.find_parameter("PBDOT")->is_set) {
+            } else if (j == 1 && model.find_parameter("PBDOT") != nullptr
+                       && model.find_parameter("PBDOT")->is_set) {
                 const double fb1 = -pbdot / (pb * pb);
                 orbits += fac * fb1 * std::pow(tt0, 2);
             }
@@ -104,7 +107,8 @@ long_double ELL1Model::delay_seconds(const TimingContext& ctx) const {
     // TEMPO2 gates the interpolation mode on param_ifunc.val[0] — the same
     // IFUNC-mode selector we store as config().ifunc_mode.
     if (!model.orbifunc_times().empty()) {
-        const double bbat_days = static_cast<double>(ctx.cache.barycentric_arrival_time.days);
+        const double bbat_days =
+            static_cast<double>(ctx.cache.barycentric_arrival_time.days);
         const auto& table_t = model.orbifunc_times();
         const auto& table_v = model.orbifunc_values();
         if (model.config().ifunc_mode == 2) {
@@ -116,12 +120,12 @@ long_double ELL1Model::delay_seconds(const TimingContext& ctx) const {
                 correction = table_v.back();
             } else {
                 const std::size_t upper = static_cast<std::size_t>(
-                    std::upper_bound(table_t.begin(), table_t.end(), bbat_days) -
-                    table_t.begin());
+                    std::upper_bound(table_t.begin(), table_t.end(), bbat_days)
+                    - table_t.begin());
                 const double span = table_t[upper] - table_t[upper - 1];
                 const double frac = (bbat_days - table_t[upper - 1]) / span;
-                correction = table_v[upper - 1] +
-                             frac * (table_v[upper] - table_v[upper - 1]);
+                correction =
+                    table_v[upper - 1] + frac * (table_v[upper] - table_v[upper - 1]);
             }
             orbits += correction;
         } else {
@@ -148,29 +152,34 @@ long_double ELL1Model::delay_seconds(const TimingContext& ctx) const {
     }
     const double phase = 2.0 * M_PI * (orbits - norbits);
 
-    const double x  = x0 + xdot * tt0;
+    const double x = x0 + xdot * tt0;
     const double e1 = eps1 + eps1dot * tt0;
     const double e2 = eps2 + eps2dot * tt0;
 
-    const double dre   = x * (std::sin(phase) -
-                              0.5 * (e1 * std::cos(2.0 * phase) - e2 * std::sin(2.0 * phase)));
-    const double drep  = x * std::cos(phase);
+    const double dre =
+        x
+        * (std::sin(phase)
+           - 0.5 * (e1 * std::cos(2.0 * phase) - e2 * std::sin(2.0 * phase)));
+    const double drep = x * std::cos(phase);
     const double drepp = -x * std::sin(phase);
 
-    const double brace  = 1.0 - si * std::sin(phase);
+    const double brace = 1.0 - si * std::sin(phase);
     const double dlogbr = std::log(brace);
-    const double ds     = -2.0 * m2 * dlogbr;
+    const double ds = -2.0 * m2 * dlogbr;
 
     const double da = a0 * std::sin(phase) + b0 * std::cos(phase);
 
-    const double d2bar = dre * (1.0 - an * drep + std::pow(an * drep, 2) +
-                                0.5 * std::pow(an, 2) * dre * drepp) + ds + da;
+    const double d2bar = dre
+                             * (1.0 - an * drep + std::pow(an * drep, 2)
+                                + 0.5 * std::pow(an, 2) * dre * drepp)
+                         + ds + da;
     const double torb = -d2bar;
     return static_cast<long_double>(torb);
 }
 
 long_double ELL1Model::delay_derivative_seconds(const TimingContext& ctx,
-                                                const std::string& canonical_name) const {
+                                                const std::string& canonical_name) const
+{
     // TEMPO2 ELL1model.C param >= 0 branch, verbatim (re-derives its inputs
     // exactly as the delay path does).
     const TimingModel& model = ctx.model;
@@ -189,7 +198,8 @@ long_double ELL1Model::delay_derivative_seconds(const TimingContext& ctx,
     const double pbdot = static_cast<double>(model.numeric_or("PBDOT", 0.0L));
     const double an = 2.0 * M_PI / pb;
     double si = static_cast<double>(model.numeric_or("SINI", 0.0L));
-    if (si > 1.0) si = 1.0;
+    if (si > 1.0)
+        si = 1.0;
     const double x0 = static_cast<double>(model.numeric_or("A1", 0.0L));
     const double xdot = static_cast<double>(model.numeric_or("A1DOT", 0.0L));
     const double t0asc = static_cast<double>(model.numeric_or("TASC", 0.0L));
@@ -206,7 +216,10 @@ long_double ELL1Model::delay_derivative_seconds(const TimingContext& ctx,
     bool use_higher_fb = false;
     for (int j = 1; j < kMaxEll1FbIndex; ++j) {
         const ParameterValue* fbj = model.find_parameter("FB" + std::to_string(j));
-        if (fbj != nullptr && fbj->is_set) { use_higher_fb = true; break; }
+        if (fbj != nullptr && fbj->is_set) {
+            use_higher_fb = true;
+            break;
+        }
     }
     double orbits = tt0 / pb;
     if (use_higher_fb) {
@@ -216,8 +229,8 @@ long_double ELL1Model::delay_derivative_seconds(const TimingContext& ctx,
             const ParameterValue* fbj = model.find_parameter("FB" + std::to_string(j));
             if (fbj != nullptr && fbj->is_set) {
                 orbits += fac * static_cast<double>(fbj->value) * std::pow(tt0, j + 1);
-            } else if (j == 1 && model.find_parameter("PBDOT") != nullptr &&
-                       model.find_parameter("PBDOT")->is_set) {
+            } else if (j == 1 && model.find_parameter("PBDOT") != nullptr
+                       && model.find_parameter("PBDOT")->is_set) {
                 orbits += fac * (-pbdot / (pb * pb)) * std::pow(tt0, 2);
             }
         }
@@ -230,7 +243,8 @@ long_double ELL1Model::delay_derivative_seconds(const TimingContext& ctx,
     // TEMPO2 gates the interpolation mode on param_ifunc.val[0] — the same
     // IFUNC-mode selector we store as config().ifunc_mode.
     if (!model.orbifunc_times().empty()) {
-        const double bbat_days = static_cast<double>(ctx.cache.barycentric_arrival_time.days);
+        const double bbat_days =
+            static_cast<double>(ctx.cache.barycentric_arrival_time.days);
         const auto& table_t = model.orbifunc_times();
         const auto& table_v = model.orbifunc_values();
         if (model.config().ifunc_mode == 2) {
@@ -242,12 +256,12 @@ long_double ELL1Model::delay_derivative_seconds(const TimingContext& ctx,
                 correction = table_v.back();
             } else {
                 const std::size_t upper = static_cast<std::size_t>(
-                    std::upper_bound(table_t.begin(), table_t.end(), bbat_days) -
-                    table_t.begin());
+                    std::upper_bound(table_t.begin(), table_t.end(), bbat_days)
+                    - table_t.begin());
                 const double span = table_t[upper] - table_t[upper - 1];
                 const double frac = (bbat_days - table_t[upper - 1]) / span;
-                correction = table_v[upper - 1] +
-                             frac * (table_v[upper] - table_v[upper - 1]);
+                correction =
+                    table_v[upper - 1] + frac * (table_v[upper] - table_v[upper - 1]);
             }
             orbits += correction;
         } else {
@@ -268,21 +282,26 @@ long_double ELL1Model::delay_derivative_seconds(const TimingContext& ctx,
         }
     }
     int norbits = static_cast<int>(orbits);
-    if (orbits < 0.0) norbits = norbits - 1;
+    if (orbits < 0.0)
+        norbits = norbits - 1;
     const double phase = 2.0 * M_PI * (orbits - norbits);
     const double x = x0 + xdot * tt0;
     const double e1 = eps1 + eps1dot * tt0;
     const double e2 = eps2 + eps2dot * tt0;
-    const double dre = x * (std::sin(phase) -
-                            0.5 * (e1 * std::cos(2.0 * phase) - e2 * std::sin(2.0 * phase)));
+    const double dre =
+        x
+        * (std::sin(phase)
+           - 0.5 * (e1 * std::cos(2.0 * phase) - e2 * std::sin(2.0 * phase)));
     const double drep = x * std::cos(phase);
     const double drepp = -x * std::sin(phase);
     const double brace = 1.0 - si * std::sin(phase);
     const double dlogbr = std::log(brace);
     const double ds = -2.0 * m2 * dlogbr;
     const double da = a0 * std::sin(phase) + b0 * std::cos(phase);
-    const double d2bar = dre * (1.0 - an * drep + std::pow(an * drep, 2) +
-                                0.5 * std::pow(an, 2) * dre * drepp) + ds + da;
+    const double d2bar = dre
+                             * (1.0 - an * drep + std::pow(an * drep, 2)
+                                + 0.5 * std::pow(an, 2) * dre * drepp)
+                         + ds + da;
     (void)d2bar;
 
     const double csigma = x * std::cos(phase);
@@ -310,7 +329,8 @@ long_double ELL1Model::delay_derivative_seconds(const TimingContext& ctx,
         return ceps2 * tt0;
     if (canonical_name == "PBDOT") {
         const ParameterValue* fb1 = model.find_parameter("FB1");
-        if (fb1 != nullptr && fb1->is_set) return 0.0L;
+        if (fb1 != nullptr && fb1->is_set)
+            return 0.0L;
         return 0.5 * tt0 * (-csigma * an * 86400.0 * tt0 / (pb * 86400.0));
     }
     if (canonical_name == "A1DOT")

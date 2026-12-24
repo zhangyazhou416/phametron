@@ -2,8 +2,8 @@
 // Each converts a solved scaled-variable delta back to physical parameter
 // units and applies it to the model.
 
-#include "phametron/fit/fitter.hpp"
 #include "phametron/fit/fit_columns.hpp"
+#include "phametron/fit/fitter.hpp"
 #include "phametron/model/glitch.hpp"
 
 #include "internal/log_macros.hpp"
@@ -18,7 +18,8 @@ namespace {
 
 /// Fetch a mutable parameter; create an is_set entry when absent (updates
 /// may touch derived parameters that the .par didn't spell out).
-ParameterValue& mutable_parameter(TimingModel& model, const std::string& name) {
+ParameterValue& mutable_parameter(TimingModel& model, const std::string& name)
+{
     ParameterValue* existing = model.find_parameter(name);
     if (existing != nullptr) {
         return *existing;
@@ -30,7 +31,8 @@ ParameterValue& mutable_parameter(TimingModel& model, const std::string& name) {
     return *model.find_parameter(name);
 }
 
-void add_value(TimingModel& model, const std::string& name, double value, double error) {
+void add_value(TimingModel& model, const std::string& name, double value, double error)
+{
     ParameterValue& parameter = mutable_parameter(model, name);
     parameter.value += value;
     parameter.is_set = true;
@@ -43,13 +45,15 @@ void add_value(TimingModel& model, const std::string& name, double value, double
 
 void apply_parameter_updates(TimingModel& model,
                              const DesignMatrix& design,
-                             const FitSolution& solution) {
+                             const FitSolution& solution)
+{
     // Column 0 is the DC offset: TEMPO2 stores it in psr.offset for the
     // summary print and never applies it to any parameter.
     double dc_offset = 0;
     double dc_offset_error = -1;
 
-    for (std::size_t column_index = 0; column_index < design.columns.size(); ++column_index) {
+    for (std::size_t column_index = 0; column_index < design.columns.size();
+         ++column_index) {
         const FitColumn& column = design.columns[column_index];
         const double val = solution.updates[column_index];
         const double err = solution.uncertainties[column_index];
@@ -62,9 +66,10 @@ void apply_parameter_updates(TimingModel& model,
         }
 
         // --- jump parameters (t2UpdateFunc_jump): jumpVal += val ------------
-        if (name.rfind("JUMP", 0) == 0 && name.size() > 4 &&
-            std::all_of(name.begin() + 4, name.end(),
-                        [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) {
+        if (name.rfind("JUMP", 0) == 0 && name.size() > 4
+            && std::all_of(name.begin() + 4, name.end(), [](char c) {
+                   return std::isdigit(static_cast<unsigned char>(c));
+               })) {
             add_value(model, name, val, err);
             continue;
         }
@@ -89,9 +94,10 @@ void apply_parameter_updates(TimingModel& model,
         }
 
         // --- spin frequencies (t2UpdateFunc_stdFreq) -----------------------
-        if (name.rfind("F", 0) == 0 && name.size() > 1 &&
-            std::all_of(name.begin() + 1, name.end(),
-                        [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) {
+        if (name.rfind("F", 0) == 0 && name.size() > 1
+            && std::all_of(name.begin() + 1, name.end(), [](char c) {
+                   return std::isdigit(static_cast<unsigned char>(c));
+               })) {
             const int k = std::stoi(name.substr(1));
             ParameterValue& frequency = mutable_parameter(model, name);
             if (k == 0) {
@@ -105,9 +111,12 @@ void apply_parameter_updates(TimingModel& model,
                 // F0 (val[0] in the original), NOT to the parameter itself.
                 const long_double f0 = model.numeric_or("F0", 0.0L);
                 long_double scale = 1.0L;
-                if (k == 2) scale = 1.0e9L;
-                else if (k > 2 && k < 10) scale = 1.0e18L;
-                else if (k > 9) scale = 1.0e23L;
+                if (k == 2)
+                    scale = 1.0e9L;
+                else if (k > 2 && k < 10)
+                    scale = 1.0e18L;
+                else if (k > 9)
+                    scale = 1.0e23L;
                 const long_double day_seconds = std::pow(86400.0L, k + 1);
                 frequency.value -= f0 * (val / day_seconds) / scale;
                 if (err >= 0) {
@@ -126,9 +135,8 @@ void apply_parameter_updates(TimingModel& model,
             // TEMPO2: val is in rad/day-scaled units; the update converts to
             // mas/yr times cos(dec) — the factor below is verbatim.
             const long_double dec = model.numeric_or("DECJ", 0.0L);
-            const long_double factor = 180.0L / M_PI * 60.0 * 60.0 * 1000.0 *
-                                       86400.0 * 365.25 / 24.0 / 3600.0 *
-                                       std::cos(dec);
+            const long_double factor = 180.0L / M_PI * 60.0 * 60.0 * 1000.0 * 86400.0
+                                       * 365.25 / 24.0 / 3600.0 * std::cos(dec);
             ParameterValue& pm = mutable_parameter(model, name);
             pm.value += val * factor;
             pm.is_set = true;
@@ -138,8 +146,8 @@ void apply_parameter_updates(TimingModel& model,
             continue;
         }
         if (name == "PMDEC") {
-            const long_double factor = 180.0L / M_PI * 60.0 * 60.0 * 1000.0 *
-                                       86400.0 * 365.25 / 24.0 / 3600.0;
+            const long_double factor =
+                180.0L / M_PI * 60.0 * 60.0 * 1000.0 * 86400.0 * 365.25 / 24.0 / 3600.0;
             ParameterValue& pm = mutable_parameter(model, name);
             pm.value += val * factor;
             pm.is_set = true;
@@ -153,11 +161,10 @@ void apply_parameter_updates(TimingModel& model,
             // PMRA2 — TEMPO2's t2UpdateFunc_stdPosition handles them in the
             // same branches as PMRA/PMDEC; port the PMDEC-shaped ones.
             const long_double dec = model.numeric_or("DECJ", 0.0L);
-            const long_double factor_ra = 180.0L / M_PI * 60.0 * 60.0 * 1000.0 *
-                                          86400.0 * 365.25 / 24.0 / 3600.0 *
-                                          std::cos(dec);
-            const long_double factor_dec = 180.0L / M_PI * 60.0 * 60.0 * 1000.0 *
-                                           86400.0 * 365.25 / 24.0 / 3600.0;
+            const long_double factor_ra = 180.0L / M_PI * 60.0 * 60.0 * 1000.0 * 86400.0
+                                          * 365.25 / 24.0 / 3600.0 * std::cos(dec);
+            const long_double factor_dec =
+                180.0L / M_PI * 60.0 * 60.0 * 1000.0 * 86400.0 * 365.25 / 24.0 / 3600.0;
             const long_double factor = (name == "PMRA2") ? factor_ra : factor_dec;
             ParameterValue& pm = mutable_parameter(model, name);
             pm.value += val * factor;
@@ -189,21 +196,24 @@ void apply_parameter_updates(TimingModel& model,
             (void)pb;
             // BT (updateBT) / DD (updateDD) / ELL1 (updateELL1) semantics.
             if (binary_name == "BT") {
-                if (name == "PB" || name == "A1" || name == "ECC" ||
-                    name == "T0" || name == "GAMMA" || name == "EDOT" ||
-                    name == "PBDOT" || name == "A1DOT") {
+                if (name == "PB" || name == "A1" || name == "ECC" || name == "T0"
+                    || name == "GAMMA" || name == "EDOT" || name == "PBDOT"
+                    || name == "A1DOT") {
                     add_value(model, name, val, err);
                 } else if (name == "OM") {
                     ParameterValue& om = mutable_parameter(model, name);
                     om.value += val * 180.0 / M_PI;
-                    if (err >= 0) om.uncertainty = err * 180.0 / M_PI;
+                    if (err >= 0)
+                        om.uncertainty = err * 180.0 / M_PI;
                 } else if (name == "OMDOT") {
                     ParameterValue& om = mutable_parameter(model, name);
                     om.value += val * (86400.0 * 365.25) * 180.0 / M_PI;
-                    if (err >= 0) om.uncertainty = err * (86400.0 * 365.25) * 180.0 / M_PI;
+                    if (err >= 0)
+                        om.uncertainty = err * (86400.0 * 365.25) * 180.0 / M_PI;
                 } else {
                     PHAMETRON_THROW(ParFileError,
-                                    "BT update: unsupported fitted parameter '{}'", name);
+                                    "BT update: unsupported fitted parameter '{}'",
+                                    name);
                 }
                 continue;
             }
@@ -211,25 +221,29 @@ void apply_parameter_updates(TimingModel& model,
                 if (name == "PB") {
                     ParameterValue& parameter = mutable_parameter(model, name);
                     parameter.value += val / 86400.0L;
-                    if (err >= 0) parameter.uncertainty = err / 86400.0L;
+                    if (err >= 0)
+                        parameter.uncertainty = err / 86400.0L;
                 } else if (name == "OM") {
                     ParameterValue& om = mutable_parameter(model, name);
                     om.value += val * 180.0 / M_PI;
-                    if (err >= 0) om.uncertainty = err * 180.0 / M_PI;
+                    if (err >= 0)
+                        om.uncertainty = err * 180.0 / M_PI;
                 } else if (name == "OMDOT") {
                     // DD updateDD adds val directly (the degree-conversion is
                     // commented out in DDmodel.C!).
                     ParameterValue& om = mutable_parameter(model, name);
                     om.value += val;
-                    if (err >= 0) om.uncertainty = err;
-                } else if (name == "A1" || name == "ECC" || name == "T0" ||
-                           name == "SINI" || name == "M2" || name == "GAMMA" ||
-                           name == "EDOT" || name == "PBDOT" || name == "A1DOT") {
+                    if (err >= 0)
+                        om.uncertainty = err;
+                } else if (name == "A1" || name == "ECC" || name == "T0" || name == "SINI"
+                           || name == "M2" || name == "GAMMA" || name == "EDOT"
+                           || name == "PBDOT" || name == "A1DOT") {
                     add_value(model, name, val, err);
                 } else {
                     PHAMETRON_THROW(ParFileError,
                                     "{} update: unsupported fitted parameter '{}'",
-                                    binary_name, name);
+                                    binary_name,
+                                    name);
                 }
                 continue;
             }
@@ -237,19 +251,22 @@ void apply_parameter_updates(TimingModel& model,
                 if (name == "PB") {
                     ParameterValue& parameter = mutable_parameter(model, name);
                     parameter.value += val / 86400.0L;
-                    if (err >= 0) parameter.uncertainty = err / 86400.0L;
+                    if (err >= 0)
+                        parameter.uncertainty = err / 86400.0L;
                 } else if (name == "OMDOT") {
                     ParameterValue& om = mutable_parameter(model, name);
                     om.value += val * (86400.0 * 365.25) * 180.0 / M_PI;
-                    if (err >= 0) om.uncertainty = err * (86400.0 * 365.25) * 180.0 / M_PI;
-                } else if (name == "A1" || name == "EPS1" || name == "EPS2" ||
-                           name == "TASC" || name == "SINI" || name == "M2" ||
-                           name == "EPS1DOT" || name == "EPS2DOT" ||
-                           name == "A1DOT" || name == "PBDOT") {
+                    if (err >= 0)
+                        om.uncertainty = err * (86400.0 * 365.25) * 180.0 / M_PI;
+                } else if (name == "A1" || name == "EPS1" || name == "EPS2"
+                           || name == "TASC" || name == "SINI" || name == "M2"
+                           || name == "EPS1DOT" || name == "EPS2DOT" || name == "A1DOT"
+                           || name == "PBDOT") {
                     add_value(model, name, val, err);
                 } else {
                     PHAMETRON_THROW(ParFileError,
-                                    "ELL1 update: unsupported fitted parameter '{}'", name);
+                                    "ELL1 update: unsupported fitted parameter '{}'",
+                                    name);
                 }
                 continue;
             }
@@ -270,15 +287,20 @@ void apply_parameter_updates(TimingModel& model,
                 continue;
             }
             PHAMETRON_THROW(ParFileError,
-                            "no update support for binary model '{}'", binary_name);
+                            "no update support for binary model '{}'",
+                            binary_name);
         }
 
-        PHAMETRON_LOG_WARN("fit", "update for fitted parameter '{}' ignored "
-                                  "(no update function)", name);
+        PHAMETRON_LOG_WARN("fit",
+                           "update for fitted parameter '{}' ignored "
+                           "(no update function)",
+                           name);
     }
 
     if (dc_offset_error >= 0 || dc_offset != 0) {
-        PHAMETRON_LOG_DEBUG("fit", "DC offset = {} +- {} s", dc_offset,
+        PHAMETRON_LOG_DEBUG("fit",
+                            "DC offset = {} +- {} s",
+                            dc_offset,
                             dc_offset_error >= 0 ? dc_offset_error : 0.0);
     }
 }

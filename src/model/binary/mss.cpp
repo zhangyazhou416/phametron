@@ -25,7 +25,8 @@
 
 namespace phametron {
 
-long_double MSSModel::delay_seconds(const TimingContext& ctx) const {
+long_double MSSModel::delay_seconds(const TimingContext& ctx) const
+{
     const TimingModel& model = ctx.model;
     const MJD bbat = ctx.cache.barycentric_arrival_time;
 
@@ -37,8 +38,7 @@ long_double MSSModel::delay_seconds(const TimingContext& ctx) const {
     const double xdot = static_cast<double>(model.numeric_or("A1DOT", 0.0L));
     const double x2dot = static_cast<double>(model.numeric_or("A2DOT", 0.0L));
     const double e2dot = static_cast<double>(model.numeric_or("E2DOT", 0.0L)) * 1e-20;
-    const double orbpx = static_cast<double>(model.numeric_or("ORBPX", 0.0L)) /
-                         3.086e21;
+    const double orbpx = static_cast<double>(model.numeric_or("ORBPX", 0.0L)) / 3.086e21;
     const double dth = static_cast<double>(model.numeric_or("DTH", 0.0L));
     double si = static_cast<double>(model.numeric_or("SINI", 0.0L));
     const double a0 = static_cast<double>(model.numeric_or("A0", 0.0L));
@@ -67,8 +67,8 @@ long_double MSSModel::delay_seconds(const TimingContext& ctx) const {
     const double xi = xdot / an;
     const double m2 = am2 * sunmass;
 
-    const double tt0 = static_cast<double>((bbat.days -
-                                            model.numeric_or("T0", 0.0L)) * 86400.0L);
+    const double tt0 =
+        static_cast<double>((bbat.days - model.numeric_or("T0", 0.0L)) * 86400.0L);
     const double orbits = tt0 / pb - 0.5 * pbdot * std::pow(tt0 / pb, 2);
     int norbits = static_cast<int>(orbits);
     if (orbits < 0.0) {
@@ -119,30 +119,36 @@ long_double MSSModel::delay_seconds(const TimingContext& ctx) const {
     const double brace = onemecu - si * (sw * cume + sqr1me2 * cw * su);
     const double dlogbr = std::log(brace);
     const double ds = -2.0 * m2 * dlogbr;
-    const double da = a0 * (std::sin(omega + ae) + ecc * sw) +
-                      b0 * (std::cos(omega + ae) + ecc * cw);
+    const double da =
+        a0 * (std::sin(omega + ae) + ecc * sw) + b0 * (std::cos(omega + ae) + ecc * cw);
 
-    const double d2bar = dre * (1 - anhat * drep + (std::pow(anhat, 2)) *
-                                (std::pow(drep, 2) + 0.5 * dre * drepp -
-                                 0.5 * ecc * su * dre * drep / onemecu)) + ds + da;
+    const double d2bar = dre
+                             * (1 - anhat * drep
+                                + (std::pow(anhat, 2))
+                                      * (std::pow(drep, 2) + 0.5 * dre * drepp
+                                         - 0.5 * ecc * su * dre * drep / onemecu))
+                         + ds + da;
     double torb = -d2bar;
 
     // SHAPMAX parametrisation (MSSmodel.C): shapparam = -log(brace'), added
     // as -SHAPMAX*shapparam on top of the standard d2bar.
-    const double shapparam =
-        -std::log(1 - ecc * cu - (std::sin(omega) * (cu - ecc) +
-                                  std::sqrt(1 - ecc * ecc) * std::cos(omega) * su) * si);
+    const double shapparam = -std::log(
+        1 - ecc * cu
+        - (std::sin(omega) * (cu - ecc) + std::sqrt(1 - ecc * ecc) * std::cos(omega) * su)
+              * si);
     torb -= shapmax * shapparam;
 
     // Orbital parallax term (MSSmodel.C): subtracted when ORBPX is set.
     const double so = std::sin(omega);
     const double co = std::cos(omega);
-    const double cpx = 1e2 * 299792458.0 * x * x / 2.0 *
-        (1.0 / si / si - 0.5 + 0.5 * ecc * ecc * (1 + so * so - 3 / si / si)
-         - 2 * ecc * (1.0 / si / si - so * so) * (cu - ecc)
-         + std::sqrt(1 - ecc * ecc) * std::sin(2 * omega) * (ecc * su - 0.5 * std::sin(2 * u))
-         + 0.5 * (std::cos(2 * omega) + ecc * ecc * (1.0 / si / si + co * co)) *
-           std::cos(2 * u));
+    const double cpx =
+        1e2 * 299792458.0 * x * x / 2.0
+        * (1.0 / si / si - 0.5 + 0.5 * ecc * ecc * (1 + so * so - 3 / si / si)
+           - 2 * ecc * (1.0 / si / si - so * so) * (cu - ecc)
+           + std::sqrt(1 - ecc * ecc) * std::sin(2 * omega)
+                 * (ecc * su - 0.5 * std::sin(2 * u))
+           + 0.5 * (std::cos(2 * omega) + ecc * ecc * (1.0 / si / si + co * co))
+                 * std::cos(2 * u));
     if (orbpx != 0) {
         torb -= cpx * orbpx;
     }

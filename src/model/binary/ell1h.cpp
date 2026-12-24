@@ -18,7 +18,8 @@ namespace {
 
 // TEMPO2 ELL1Hmodel.C calcDH (sel = 0: the Shapiro delay sum). double
 // precision and expression order verbatim.
-double calc_dh_shapiro(double ae, double h3, double h4, int nharm) {
+double calc_dh_shapiro(double ae, double h3, double h4, int nharm)
+{
     const double s = h4 / h3;
     const double sd3 = -4.0 / 3.0 * h3 * std::sin(3.0 * ae);
     const double sd4 = h4 * std::cos(4.0 * ae);
@@ -31,20 +32,20 @@ double calc_dh_shapiro(double ae, double h3, double h4, int nharm) {
     if (nharm > 5) {
         for (int even_ct = 6; even_ct <= nharm; even_ct += 2) {
             count = static_cast<double>(even_ct);
-            fs += std::pow(-1.0, count / 2.0) / count *
-                  std::pow(s, count - 4.0) * std::cos(count * ae);
-            dfsds += std::pow(-1.0, count / 2.0) / count *
-                     std::pow(s, count - 5.0) * std::cos(count * ae) * (count - 4.0);
+            fs += std::pow(-1.0, count / 2.0) / count * std::pow(s, count - 4.0)
+                  * std::cos(count * ae);
+            dfsds += std::pow(-1.0, count / 2.0) / count * std::pow(s, count - 5.0)
+                     * std::cos(count * ae) * (count - 4.0);
         }
     }
 
     if (nharm > 6) {
         for (int odd_ct = 7; odd_ct <= nharm; odd_ct += 2) {
             count = static_cast<double>(odd_ct);
-            fs += std::pow(-1.0, (count - 1.0) / 2.0) / count *
-                  std::pow(s, count - 4.0) * std::sin(count * ae);
-            dfsds += std::pow(-1.0, (count - 1.0) / 2.0) / count *
-                     std::pow(s, count - 5.0) * std::sin(count * ae) * (count - 4.0);
+            fs += std::pow(-1.0, (count - 1.0) / 2.0) / count * std::pow(s, count - 4.0)
+                  * std::sin(count * ae);
+            dfsds += std::pow(-1.0, (count - 1.0) / 2.0) / count
+                     * std::pow(s, count - 5.0) * std::sin(count * ae) * (count - 4.0);
         }
     }
 
@@ -56,7 +57,8 @@ double calc_dh_shapiro(double ae, double h3, double h4, int nharm) {
 
 } // namespace
 
-long_double ELL1HModel::delay_seconds(const TimingContext& ctx) const {
+long_double ELL1HModel::delay_seconds(const TimingContext& ctx) const
+{
     const TimingModel& model = ctx.model;
     const MJD bbat = ctx.cache.barycentric_arrival_time;
     const double a0 = 0.0;
@@ -69,7 +71,8 @@ long_double ELL1HModel::delay_seconds(const TimingContext& ctx) const {
     const double h3 = static_cast<double>(h3_param->value);
     const ParameterValue* h4_param = model.find_parameter("H4");
     const double h4 = (h4_param != nullptr && h4_param->is_set)
-                          ? static_cast<double>(h4_param->value) : 0.0;
+                          ? static_cast<double>(h4_param->value)
+                          : 0.0;
 
     // FW10 mode selection, ELL1Hmodel.C verbatim (H4/NHARM/STIG precedence).
     double stig = 0.0;
@@ -131,18 +134,18 @@ long_double ELL1HModel::delay_seconds(const TimingContext& ctx) const {
         PHAMETRON_THROW(ParFileError, "ELL1H model requires PB > 0");
     }
     const double pbdot = static_cast<double>(model.numeric_or("PBDOT", 0.0L));
-    const double an    = 2.0 * M_PI / pb;
+    const double an = 2.0 * M_PI / pb;
 
-    const double x0    = static_cast<double>(model.numeric_or("A1", 0.0L));
-    const double xdot  = static_cast<double>(model.numeric_or("A1DOT", 0.0L));
+    const double x0 = static_cast<double>(model.numeric_or("A1", 0.0L));
+    const double xdot = static_cast<double>(model.numeric_or("A1DOT", 0.0L));
     const double t0asc = static_cast<double>(model.numeric_or("TASC", 0.0L));
     const double xpbdot = 0.0;
-    const double eps1    = static_cast<double>(model.numeric_or("EPS1", 0.0L));
-    const double eps2    = static_cast<double>(model.numeric_or("EPS2", 0.0L));
+    const double eps1 = static_cast<double>(model.numeric_or("EPS1", 0.0L));
+    const double eps2 = static_cast<double>(model.numeric_or("EPS2", 0.0L));
     const double eps1dot = static_cast<double>(model.numeric_or("EPS1DOT", 0.0L));
     const double eps2dot = static_cast<double>(model.numeric_or("EPS2DOT", 0.0L));
 
-    const double ct  = static_cast<double>(bbat.days);
+    const double ct = static_cast<double>(bbat.days);
     const double tt0 = (ct - t0asc) * 86400.0;
     const double orbits = tt0 / pb - 0.5 * (pbdot + xpbdot) * std::pow(tt0 / pb, 2);
     int norbits = static_cast<int>(orbits);
@@ -151,15 +154,17 @@ long_double ELL1HModel::delay_seconds(const TimingContext& ctx) const {
     }
     const double phase = 2.0 * M_PI * (orbits - norbits);
 
-    const double x  = x0 + xdot * tt0;
+    const double x = x0 + xdot * tt0;
     const double e1 = eps1 + eps1dot * tt0;
     const double e2 = eps2 + eps2dot * tt0;
-    const double dre   = x * (std::sin(phase) -
-                              0.5 * (e1 * std::cos(2.0 * phase) - e2 * std::sin(2.0 * phase)));
-    const double drep  = x * std::cos(phase);
+    const double dre =
+        x
+        * (std::sin(phase)
+           - 0.5 * (e1 * std::cos(2.0 * phase) - e2 * std::sin(2.0 * phase)));
+    const double drep = x * std::cos(phase);
     const double drepp = -x * std::sin(phase);
 
-    const double brace  = 1.0 - si * std::sin(phase);
+    const double brace = 1.0 - si * std::sin(phase);
     const double dlogbr = std::log(brace);
 
     // TrueAnom = phase (the general Kepler expressions are commented out in
@@ -167,8 +172,8 @@ long_double ELL1HModel::delay_seconds(const TimingContext& ctx) const {
     const double true_anom = phase;
     const double fs = 1.0 + stig * stig - 2.0 * stig * std::sin(true_anom);
     const double lgf = std::log(fs);
-    const double lsc = lgf + 2.0 * stig * std::sin(true_anom) -
-                       stig * stig * std::cos(2.0 * true_anom);
+    const double lsc =
+        lgf + 2.0 * stig * std::sin(true_anom) - stig * stig * std::cos(2.0 * true_anom);
 
     double ds;
     if (mode == 0) {
@@ -181,8 +186,10 @@ long_double ELL1HModel::delay_seconds(const TimingContext& ctx) const {
 
     const double da = a0 * std::sin(phase) + b0 * std::cos(phase);
 
-    const double d2bar = dre * (1.0 - an * drep + std::pow(an * drep, 2) +
-                                0.5 * std::pow(an, 2) * dre * drepp) + ds + da;
+    const double d2bar = dre
+                             * (1.0 - an * drep + std::pow(an * drep, 2)
+                                + 0.5 * std::pow(an, 2) * dre * drepp)
+                         + ds + da;
     const double torb = -d2bar;
     return static_cast<long_double>(torb);
 }

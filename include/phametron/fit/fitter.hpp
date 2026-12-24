@@ -31,25 +31,25 @@ namespace phametron {
 /// One column of the design matrix: which parameter (canonical name) and,
 /// for array parameters, which element.
 struct FitColumn {
-    std::string parameter_name;   ///< canonical name ("F0", "PB", "RAJ", ...)
-    int         element = 0;      ///< element index for array parameters
-    std::vector<double> values;   ///< one entry per fitted TOA
+    std::string parameter_name; ///< canonical name ("F0", "PB", "RAJ", ...)
+    int element = 0;            ///< element index for array parameters
+    std::vector<double> values; ///< one entry per fitted TOA
 };
 
 /// The assembled linearised problem (unwhitened; the fitter whitens).
 struct DesignMatrix {
-    std::vector<FitColumn> columns;      ///< includes the DC-offset column 0
-    std::vector<double>    residuals;    ///< prefit residuals (seconds)
-    std::vector<double>    errors;       ///< toaErr * 1e-6 (seconds)
+    std::vector<FitColumn> columns;               ///< includes the DC-offset column 0
+    std::vector<double> residuals;                ///< prefit residuals (seconds)
+    std::vector<double> errors;                   ///< toaErr * 1e-6 (seconds)
     std::vector<std::size_t> observation_indices; ///< into the TOA sequence
 };
 
 /// Solved updates in the *scaled fit-variable* space plus per-column
 /// uncertainties. Callers apply them through the update functions.
 struct FitSolution {
-    std::vector<double> updates;         ///< one per column
-    std::vector<double> uncertainties;   ///< one per column (rescaled)
-    double chi_squared = 0;              ///< post-fit chi-squared
+    std::vector<double> updates;       ///< one per column
+    std::vector<double> uncertainties; ///< one per column (rescaled)
+    double chi_squared = 0;            ///< post-fit chi-squared
     unsigned int ndata = 0;
     unsigned int nparams = 0;
 };
@@ -57,8 +57,7 @@ struct FitSolution {
 /// Linear least squares by Householder QR on the whitened system.
 /// (TEMPO2 uses SVD; for the well-conditioned column scalings both share
 /// the same solution to double rounding — see docs/DEVIATIONS.md notes.)
-FitSolution solve_least_squares_qr(const DesignMatrix& design,
-                                   bool rescale_by_chisq);
+FitSolution solve_least_squares_qr(const DesignMatrix& design, bool rescale_by_chisq);
 
 /// Assemble the design matrix + residual vector for the model's fitted
 /// parameters (TEMPO2 t2Fit_getFitData + t2Fit_buildDesignMatrix port).
@@ -66,7 +65,7 @@ FitSolution solve_least_squares_qr(const DesignMatrix& design,
 /// Throws ParFileError when a fitted parameter has no derivative support.
 /// Mutates the model: unset START/FINISH bounds are auto-filled with the
 /// data span and written back (t2fit.C getFitData semantics).
-DesignMatrix build_design_matrix(TimingModel&                 model,
+DesignMatrix build_design_matrix(TimingModel& model,
                                  const std::vector<ToaInput>& toas,
                                  const std::vector<ToaCache>& caches);
 
@@ -74,9 +73,9 @@ DesignMatrix build_design_matrix(TimingModel&                 model,
 /// each JUMP condition is evaluated against the TOA; matches append
 /// (jump_index 0-based, jumpScale) pairs to cache.jump_matches. SAT jumps
 /// go to cache.sat_jump_matches.
-void match_jumps(const TimingModel&            model,
-                 const std::vector<ToaInput>&  toas,
-                 std::vector<ToaCache>&        caches);
+void match_jumps(const TimingModel& model,
+                 const std::vector<ToaInput>& toas,
+                 std::vector<ToaCache>& caches);
 
 /// Apply solved updates to the model (TEMPO2 update-function semantics:
 /// per-parameter unit conversions and the F0 multiplicative form).

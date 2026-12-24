@@ -11,7 +11,8 @@
 
 namespace phametron {
 
-PlotKind parse_plot_kind(const std::string& text) {
+PlotKind parse_plot_kind(const std::string& text)
+{
     if (text == "time" || text.empty()) {
         return PlotKind::ResidualTime;
     }
@@ -19,14 +20,16 @@ PlotKind parse_plot_kind(const std::string& text) {
         return PlotKind::ResidualFreq;
     }
     PHAMETRON_THROW(InvalidArgument,
-                    "unknown plot kind '{}' (expected 'time' or 'freq')", text);
+                    "unknown plot kind '{}' (expected 'time' or 'freq')",
+                    text);
 }
 
-bool plot_residuals(PlotKind                     kind,
+bool plot_residuals(PlotKind kind,
                     const std::vector<ToaInput>& toas,
                     const std::vector<ToaCache>& caches,
-                    const std::string&           device,
-                    const std::string&           pulsar_name) {
+                    const std::string& device,
+                    const std::string& pulsar_name)
+{
     // Collect the plotted sample first so the axis ranges are known before
     // the viewport is opened.
     std::vector<float> x, y; // cpg* takes float arrays
@@ -67,9 +70,9 @@ bool plot_residuals(PlotKind                     kind,
     cpgslw(2);
     cpgsci(1);
 
-    const std::string title =
-        pulsar_name.empty() ? std::string("Phametron residuals")
-                            : "Phametron residuals — " + pulsar_name;
+    const std::string title = pulsar_name.empty()
+                                  ? std::string("Phametron residuals")
+                                  : "Phametron residuals — " + pulsar_name;
     if (kind == PlotKind::ResidualTime) {
         cpgenv(x_min - x_pad, x_max + x_pad, y_min - y_pad, y_max + y_pad, 0, 0);
         cpglab("SAT (MJD)", "residual (microseconds)", title.c_str());
@@ -79,7 +82,7 @@ bool plot_residuals(PlotKind                     kind,
     }
 
     // Symbols first, then a guide line through the points in time order.
-    cpgsci(2); // red
+    cpgsci(2);                                                 // red
     cpgpt(static_cast<int>(x.size()), x.data(), y.data(), 17); // filled circles
     if (kind == PlotKind::ResidualTime) {
         cpgsci(4); // blue
@@ -88,10 +91,12 @@ bool plot_residuals(PlotKind                     kind,
     cpgsci(1);
 
     cpgend();
-    PHAMETRON_LOG_INFO("plot", "wrote {} ({} points) to {}",
+    PHAMETRON_LOG_INFO("plot",
+                       "wrote {} ({} points) to {}",
                        kind == PlotKind::ResidualTime ? "residual vs time"
                                                       : "residual vs frequency",
-                       x.size(), device);
+                       x.size(),
+                       device);
     return true;
 }
 

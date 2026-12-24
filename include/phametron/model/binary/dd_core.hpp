@@ -26,22 +26,22 @@ class TimingModel;
 /// originals: cu/su = cos/sin of eccentric anomaly, ae = eccentric term of
 /// the angle of periastron, brace = Shapiro horizon factor, ...
 struct DDFamilyQuantities {
-    long_double phase;        // orbital phase (cycles fraction, rad)
-    long_double u;            // eccentric anomaly
-    long_double su, cu;       // sin/cos of u
-    long_double onemecu;      // 1 - ecc*cos(u)
-    long_double ae;           // 2*pi*orbits + atan2-term - phase
-    long_double omega;        // longitude of periastron at this TOA (rad)
-    long_double sw, cw;       // sin/cos of omega
+    long_double phase;            // orbital phase (cycles fraction, rad)
+    long_double u;                // eccentric anomaly
+    long_double su, cu;           // sin/cos of u
+    long_double onemecu;          // 1 - ecc*cos(u)
+    long_double ae;               // 2*pi*orbits + atan2-term - phase
+    long_double omega;            // longitude of periastron at this TOA (rad)
+    long_double sw, cw;           // sin/cos of omega
     long_double dre, drep, drepp; // Roemer terms (DD Eq. 46-48)
-    long_double anhat;        // an / onemecu
-    long_double sqr1me2;      // sqrt(1-ecc^2)
-    long_double cume;         // cu - ecc
-    long_double brace;        // Shapiro horizon factor (DD Eq. 27)
-    long_double dlogbr;       // log(brace)
-    long_double si;           // sin(i) actually used (possibly clamped/derived)
-    long_double m2_tsun;      // companion mass in TSUN units actually used
-    long_double x, ecc;       // apparent A1 and eccentricity at this TOA
+    long_double anhat;            // an / onemecu
+    long_double sqr1me2;          // sqrt(1-ecc^2)
+    long_double cume;             // cu - ecc
+    long_double brace;            // Shapiro horizon factor (DD Eq. 27)
+    long_double dlogbr;           // log(brace)
+    long_double si;               // sin(i) actually used (possibly clamped/derived)
+    long_double m2_tsun;          // companion mass in TSUN units actually used
+    long_double x, ecc;           // apparent A1 and eccentricity at this TOA
 };
 
 /// Orbit delay (torb, seconds) at `bbat` for the DD-family equations.
@@ -53,9 +53,12 @@ struct DDFamilyQuantities {
 /// @param dr          DD delta_r (0 for DDH)
 /// @param dth         DD delta_theta (0 for DDH)
 /// @param quantities  optional output of the per-TOA intermediates
-long_double dd_delay_core(const TimingModel& model, MJD bbat,
-                          long_double si, long_double m2_tsun,
-                          long_double dr, long_double dth,
+long_double dd_delay_core(const TimingModel& model,
+                          MJD bbat,
+                          long_double si,
+                          long_double m2_tsun,
+                          long_double dr,
+                          long_double dth,
                           DDFamilyQuantities* quantities = nullptr);
 
 } // namespace phametron

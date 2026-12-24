@@ -13,7 +13,8 @@
 namespace {
 
 /// Write a throwaway .par with the given content; returns the path.
-std::string write_temp_par(const std::string& content, const char* tag) {
+std::string write_temp_par(const std::string& content, const char* tag)
+{
     std::string path = std::string(PHAMETRON_TEST_DATA) + "/tmp_" + tag + ".par";
     std::ofstream out(path);
     out << content;
@@ -23,12 +24,14 @@ std::string write_temp_par(const std::string& content, const char* tag) {
 
 } // namespace
 
-int main() {
+int main()
+{
     using namespace phametron;
 
     testkit::section("registry-driven parse: fixture file");
 
-    const TimingModel model = read_par_file(std::string(PHAMETRON_TEST_DATA) + "/simple.par");
+    const TimingModel model =
+        read_par_file(std::string(PHAMETRON_TEST_DATA) + "/simple.par");
 
     // F0 parsed with fit flag on, F1 likewise.
     const ParameterValue* f0 = model.find_parameter("F0");
@@ -52,8 +55,8 @@ int main() {
 
     testkit::section("unknown parameter retention");
 
-    const std::string path = write_temp_par(
-        "F0 100.0 1\nTOTALLY_UNKNOWN 42 0\n", "unknown");
+    const std::string path =
+        write_temp_par("F0 100.0 1\nTOTALLY_UNKNOWN 42 0\n", "unknown");
     const TimingModel unknown_model = read_par_file(path);
     CHECK(unknown_model.find_parameter("F0") != nullptr);
     CHECK(unknown_model.unknown_lines().size() == 1);
@@ -66,8 +69,8 @@ int main() {
     try {
         read_par_file(bad_path);
     } catch (const Error& error) {
-        threw = error.code() == ErrorCode::ParFileError &&
-                std::string(error.what()).find("tmp_bad.par:1") != std::string::npos;
+        threw = error.code() == ErrorCode::ParFileError
+                && std::string(error.what()).find("tmp_bad.par:1") != std::string::npos;
     }
     CHECK(threw);
 

@@ -18,14 +18,14 @@
 namespace phametron {
 
 struct TroposphereInput {
-    std::string site_name;        ///< observatory long name (COE check)
-    std::string site_code;        ///< observatory code (met-table lookup)
-    double      latitude_rad = 0; ///< GRS80 geodetic latitude
-    double      height_m     = 0; ///< GRS80 geodetic height (m)
-    double      sat_mjd      = 0; ///< SAT (MJD) — met-table epoch
-    double      utc_mjd      = 0; ///< sat + correction(site -> UTC) (MJD)
-    const double* zenith_crs = nullptr;        ///< CRS zenith vector
-    const double* source_direction = nullptr;  ///< unit vector of the pulsar
+    std::string site_name;                    ///< observatory long name (COE check)
+    std::string site_code;                    ///< observatory code (met-table lookup)
+    double latitude_rad = 0;                  ///< GRS80 geodetic latitude
+    double height_m = 0;                      ///< GRS80 geodetic height (m)
+    double sat_mjd = 0;                       ///< SAT (MJD) — met-table epoch
+    double utc_mjd = 0;                       ///< sat + correction(site -> UTC) (MJD)
+    const double* zenith_crs = nullptr;       ///< CRS zenith vector
+    const double* source_direction = nullptr; ///< unit vector of the pulsar
 };
 
 /// Tropospheric delay in seconds (0 for the geocentre / missing data as

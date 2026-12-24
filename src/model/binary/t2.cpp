@@ -36,9 +36,11 @@ constexpr double kT2Aultsc = 499.00478364;
 
 /// TEMPO2 T2model.C computeU: Newton iteration with the sqrt-form initial
 /// guess and 1e-14 tolerance (tighter than DD's 1e-12).
-double t2_compute_u(double phase, double ecc) {
-    double u = phase + ecc * std::sin(phase) /
-               std::sqrt(1.0 - 2.0 * ecc * std::cos(phase) + ecc * ecc);
+double t2_compute_u(double phase, double ecc)
+{
+    double u = phase
+               + ecc * std::sin(phase)
+                     / std::sqrt(1.0 - 2.0 * ecc * std::cos(phase) + ecc * ecc);
     double du;
     do {
         du = (phase - (u - ecc * std::sin(u))) / (1.0 - ecc * std::cos(u));
@@ -48,7 +50,8 @@ double t2_compute_u(double phase, double ecc) {
 }
 
 /// TEMPO2 T2model.C calcDH: the FW10 harmonic Shapiro sum (modes 2/3).
-double t2_calc_dh(double ae, double h3, double h4, int nharm) {
+double t2_calc_dh(double ae, double h3, double h4, int nharm)
+{
     const double s = h4 / h3;
     const double sd3 = -4.0 / 3.0 * h3 * std::sin(3.0 * ae);
     const double sd4 = h4 * std::cos(4.0 * ae);
@@ -59,19 +62,19 @@ double t2_calc_dh(double ae, double h3, double h4, int nharm) {
     if (nharm > 5) {
         for (int even_ct = 6; even_ct <= nharm; even_ct += 2) {
             count = static_cast<double>(even_ct);
-            fs += std::pow(-1.0, count / 2.0) / count *
-                  std::pow(s, count - 4.0) * std::cos(count * ae);
-            dfsds += std::pow(-1.0, count / 2.0) / count *
-                     std::pow(s, count - 5.0) * std::cos(count * ae) * (count - 4.0);
+            fs += std::pow(-1.0, count / 2.0) / count * std::pow(s, count - 4.0)
+                  * std::cos(count * ae);
+            dfsds += std::pow(-1.0, count / 2.0) / count * std::pow(s, count - 5.0)
+                     * std::cos(count * ae) * (count - 4.0);
         }
     }
     if (nharm > 6) {
         for (int odd_ct = 7; odd_ct <= nharm; odd_ct += 2) {
             count = static_cast<double>(odd_ct);
-            fs += std::pow(-1.0, (count - 1.0) / 2.0) / count *
-                  std::pow(s, count - 4.0) * std::sin(count * ae);
-            dfsds += std::pow(-1.0, (count - 1.0) / 2.0) / count *
-                     std::pow(s, count - 5.0) * std::sin(count * ae) * (count - 4.0);
+            fs += std::pow(-1.0, (count - 1.0) / 2.0) / count * std::pow(s, count - 4.0)
+                  * std::sin(count * ae);
+            dfsds += std::pow(-1.0, (count - 1.0) / 2.0) / count
+                     * std::pow(s, count - 5.0) * std::sin(count * ae) * (count - 4.0);
         }
     }
     if (nharm > 4) {
@@ -82,7 +85,8 @@ double t2_calc_dh(double ae, double h3, double h4, int nharm) {
 
 } // namespace
 
-long_double T2Model::delay_seconds(const TimingContext& ctx) const {
+long_double T2Model::delay_seconds(const TimingContext& ctx) const
+{
     const TimingModel& model = ctx.model;
     const MJD bbat = ctx.cache.barycentric_arrival_time;
 
@@ -110,13 +114,12 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
     const double eps1dot = static_cast<double>(model.numeric_or("EPS1DOT", 0.0L));
     const double eps2dot = static_cast<double>(model.numeric_or("EPS2DOT", 0.0L));
 
-    const bool have_ecc = model.find_parameter("ECC") != nullptr &&
-                          model.find_parameter("ECC")->is_set;
-    const bool have_eps1 = model.find_parameter("EPS1") != nullptr &&
-                           model.find_parameter("EPS1")->is_set;
+    const bool have_ecc =
+        model.find_parameter("ECC") != nullptr && model.find_parameter("ECC")->is_set;
+    const bool have_eps1 =
+        model.find_parameter("EPS1") != nullptr && model.find_parameter("EPS1")->is_set;
     if (!have_ecc && !have_eps1) {
-        PHAMETRON_THROW(ParFileError,
-                        "T2 model requires ECC or EPS1 in the .par file");
+        PHAMETRON_THROW(ParFileError, "T2 model requires ECC or EPS1 in the .par file");
     }
 
     const long_double pb_ld = model.numeric_or("PB", 0.0L);
@@ -127,8 +130,10 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
     const double an = 2.0 * M_PI / pb;
 
     double si = static_cast<double>(model.numeric_or("SINI", 0.0L));
-    if (si > 1.0) si = 1.0;
-    if (si < -1.0) si = -1.0;
+    if (si > 1.0)
+        si = 1.0;
+    if (si < -1.0)
+        si = -1.0;
     double m2 = m2_sun * kT2SolarMassTime; // mutable: FW10 modes 1-3 redefine it
     const double omdot = omdot_deg / (kT2Rad2Deg * 365.25 * 86400.0 * an);
     const double dpara = px_mas * kT2PxConv;
@@ -137,8 +142,8 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
     (void)m1;
 
     // Epoch selection: T0 preferred when both set (T2model.C).
-    const bool have_t0 = model.find_parameter("T0") != nullptr &&
-                         model.find_parameter("T0")->is_set;
+    const bool have_t0 =
+        model.find_parameter("T0") != nullptr && model.find_parameter("T0")->is_set;
     if (!have_t0 && !have_eps1) {
         // TEMPO2 requires T0 or TASC when ECC is set; EPS1 implies TASC.
         const ParameterValue* tasc = model.find_parameter("TASC");
@@ -148,8 +153,8 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
         }
     }
     const double t0_or_tasc = have_t0
-        ? static_cast<double>(model.numeric_or("T0", 0.0L))
-        : static_cast<double>(model.numeric_or("TASC", 0.0L));
+                                  ? static_cast<double>(model.numeric_or("T0", 0.0L))
+                                  : static_cast<double>(model.numeric_or("TASC", 0.0L));
 
     const double ct = static_cast<double>(bbat.days);
     double tt0 = (ct - t0_or_tasc) * 86400.0;
@@ -157,8 +162,8 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
     // updateParameters: shape-parameter time derivatives.
     const ParameterValue* ecc_param = model.find_parameter("ECC");
     double ecc = (have_ecc ? ecc_param->value : 0.0L) + edot * tt0;
-    double x = static_cast<double>(model.numeric_or("A1", 0.0L)) +
-               xdot * tt0 + 0.5 * x2dot * tt0 * tt0;
+    double x = static_cast<double>(model.numeric_or("A1", 0.0L)) + xdot * tt0
+               + 0.5 * x2dot * tt0 * tt0;
     double eps1 = static_cast<double>(model.numeric_or("EPS1", 0.0L)) + eps1dot * tt0;
     double eps2 = static_cast<double>(model.numeric_or("EPS2", 0.0L)) + eps2dot * tt0;
 
@@ -167,8 +172,8 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
         ecc = 0.0;
     }
 
-    const double orbits = tt0 / pb - 0.5 * (pbdot + xpbdot) * std::pow(tt0 / pb, 2) -
-                          1.0 / 6.0 * pb2dot * std::pow(tt0 / pb, 3);
+    const double orbits = tt0 / pb - 0.5 * (pbdot + xpbdot) * std::pow(tt0 / pb, 2)
+                          - 1.0 / 6.0 * pb2dot * std::pow(tt0 / pb, 3);
     int norbits = static_cast<int>(orbits);
     if (orbits < 0.0) {
         norbits--;
@@ -176,10 +181,12 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
     const double phase = 2.0 * M_PI * (orbits - norbits);
 
     const bool kopeikin_active =
-        model.find_parameter("KIN") != nullptr && model.find_parameter("KIN")->is_set &&
-        model.find_parameter("KOM") != nullptr && model.find_parameter("KOM")->is_set &&
-        ((model.find_parameter("PMRA") != nullptr && model.find_parameter("PMRA")->is_set) ||
-         (model.find_parameter("PMDEC") != nullptr && model.find_parameter("PMDEC")->is_set));
+        model.find_parameter("KIN") != nullptr && model.find_parameter("KIN")->is_set
+        && model.find_parameter("KOM") != nullptr && model.find_parameter("KOM")->is_set
+        && ((model.find_parameter("PMRA") != nullptr
+             && model.find_parameter("PMRA")->is_set)
+            || (model.find_parameter("PMDEC") != nullptr
+                && model.find_parameter("PMDEC")->is_set));
 
     // KOM-based (epoch-constant) omega basis vectors for the Kopeikin block
     // (T2model.C: sin_omega/cos_omega derive from param_kom, never evolve).
@@ -219,7 +226,8 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
         const double cae = (cu - ecc) / onemecu;
         const double sae = std::sqrt(1.0 - std::pow(ecc, 2)) * su / onemecu;
         ae = std::atan2(sae, cae);
-        if (ae < 0.0) ae = ae + 2.0 * M_PI;
+        if (ae < 0.0)
+            ae = ae + 2.0 * M_PI;
         ae = 2.0 * M_PI * orbits + ae - phase;
         omega = omz / kT2Rad2Deg + omdot * ae;
         sw = std::sin(omega);
@@ -235,11 +243,12 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
             const double cos_delta = std::cos(std::asin(sin_delta));
             const double sin_alpha = ctx.cache.psr_position[1] / cos_delta;
             const double cos_alpha = ctx.cache.psr_position[0] / cos_delta;
-            const double delta_i0 = -ctx.cache.earth_ssb[0] / kT2Aultsc * sin_alpha +
-                                    ctx.cache.earth_ssb[1] / kT2Aultsc * cos_alpha;
-            const double delta_j0 = -ctx.cache.earth_ssb[0] / kT2Aultsc * sin_delta * cos_alpha -
-                                    ctx.cache.earth_ssb[1] / kT2Aultsc * sin_delta * sin_alpha +
-                                    ctx.cache.earth_ssb[2] / kT2Aultsc * cos_delta;
+            const double delta_i0 = -ctx.cache.earth_ssb[0] / kT2Aultsc * sin_alpha
+                                    + ctx.cache.earth_ssb[1] / kT2Aultsc * cos_alpha;
+            const double delta_j0 =
+                -ctx.cache.earth_ssb[0] / kT2Aultsc * sin_delta * cos_alpha
+                - ctx.cache.earth_ssb[1] / kT2Aultsc * sin_delta * sin_alpha
+                + ctx.cache.earth_ssb[2] / kT2Aultsc * cos_delta;
             const double sini_k = std::sin(ki);
             const double cosi_k = std::cos(ki);
             const double tani_k = sini_k / cosi_k;
@@ -253,41 +262,43 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
             const long_double dk042 = -x * tt0 / tani_k * pmdec * sin_omega_kom;
             // T2model.C: C = cw*(cu-er) - sqrt(1-eth^2)*sw*su;
             //            S = sw*(cu-er) + cw*sqrt(1-eth^2)*su.
-            const double c_km1 = cw * (cu - er) -
-                                 std::sqrt(1.0 - std::pow(eth, 2)) * sw * su;
-            const double s_km1 = sw * (cu - er) +
-                                 cw * std::sqrt(1.0 - std::pow(eth, 2)) * su;
+            const double c_km1 =
+                cw * (cu - er) - std::sqrt(1.0 - std::pow(eth, 2)) * sw * su;
+            const double s_km1 =
+                sw * (cu - er) + cw * std::sqrt(1.0 - std::pow(eth, 2)) * su;
             DAOP = static_cast<double>((dk011 + dk012) * c_km1 - (dk021 + dk022) * s_km1);
             DSR = static_cast<double>((dk031 + dk032) * c_km1 + (dk041 + dk042) * s_km1);
             const double sin_ki = sini_k;
             DOP = static_cast<double>(
-                dpara / kT2Aultsc / 2.0 * std::pow(x, 2.0) *
-                (std::pow(sin_ki, -2.0) - 0.5 +
-                 0.5 * std::pow(ecc, 2.0) *
-                     (1 + std::pow(sw, 2.0) - 3.0 / std::pow(sin_ki, 2.0)) -
-                 2.0 * ecc * (std::pow(sin_ki, -2.0) - std::pow(sw, 2.0)) * cume -
-                 sqr1me2 * 2 * sw * cw * su * cume +
-                 0.5 * (std::cos(2.0 * omega) +
-                        std::pow(ecc, 2.0) *
-                            (std::pow(sin_ki, -2.0) + std::pow(cu, 2.0))) *
-                     std::cos(2.0 * u)));
+                dpara / kT2Aultsc / 2.0 * std::pow(x, 2.0)
+                * (std::pow(sin_ki, -2.0) - 0.5
+                   + 0.5 * std::pow(ecc, 2.0)
+                         * (1 + std::pow(sw, 2.0) - 3.0 / std::pow(sin_ki, 2.0))
+                   - 2.0 * ecc * (std::pow(sin_ki, -2.0) - std::pow(sw, 2.0)) * cume
+                   - sqr1me2 * 2 * sw * cw * su * cume
+                   + 0.5
+                         * (std::cos(2.0 * omega)
+                            + std::pow(ecc, 2.0)
+                                  * (std::pow(sin_ki, -2.0) + std::pow(cu, 2.0)))
+                         * std::cos(2.0 * u)));
         }
     } else {
         // --- ELL1 shape (no u computation — phase-driven Roemer) -------------
-        dre = x * (std::sin(phase) -
-                   0.5 * (eps1 * std::cos(2.0 * phase) - eps2 * std::sin(2.0 * phase)));
+        dre = x
+              * (std::sin(phase)
+                 - 0.5 * (eps1 * std::cos(2.0 * phase) - eps2 * std::sin(2.0 * phase)));
         drep = x * std::cos(phase);
         drepp = -x * std::sin(phase);
     }
 
     // Kopeikin ELL1-shape contributions (T2model.C EPS1 branch, after dre).
     if (!have_ecc && kopeikin_active) {
-        const double s_km1 = std::sin(phase) -
-                             0.5 * (eps1 * std::cos(2.0 * phase) -
-                                    eps2 * std::sin(2.0 * phase));
-        const double c_km1 = std::cos(phase) +
-                             0.5 * (eps2 * std::cos(2.0 * phase) +
-                                    eps1 * std::sin(2.0 * phase));
+        const double s_km1 =
+            std::sin(phase)
+            - 0.5 * (eps1 * std::cos(2.0 * phase) - eps2 * std::sin(2.0 * phase));
+        const double c_km1 =
+            std::cos(phase)
+            + 0.5 * (eps2 * std::cos(2.0 * phase) + eps1 * std::sin(2.0 * phase));
         const double sini_k = std::sin(ki);
         const double cosi_k = std::cos(ki);
         const double tani_k = sini_k / cosi_k;
@@ -295,11 +306,12 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
         const double cos_delta = std::cos(std::asin(sin_delta));
         const double sin_alpha = ctx.cache.psr_position[1] / cos_delta;
         const double cos_alpha = ctx.cache.psr_position[0] / cos_delta;
-        const double delta_i0 = -ctx.cache.earth_ssb[0] / kT2Aultsc * sin_alpha +
-                                ctx.cache.earth_ssb[1] / kT2Aultsc * cos_alpha;
-        const double delta_j0 = -ctx.cache.earth_ssb[0] / kT2Aultsc * sin_delta * cos_alpha -
-                                ctx.cache.earth_ssb[1] / kT2Aultsc * sin_delta * sin_alpha +
-                                ctx.cache.earth_ssb[2] / kT2Aultsc * cos_delta;
+        const double delta_i0 = -ctx.cache.earth_ssb[0] / kT2Aultsc * sin_alpha
+                                + ctx.cache.earth_ssb[1] / kT2Aultsc * cos_alpha;
+        const double delta_j0 =
+            -ctx.cache.earth_ssb[0] / kT2Aultsc * sin_delta * cos_alpha
+            - ctx.cache.earth_ssb[1] / kT2Aultsc * sin_delta * sin_alpha
+            + ctx.cache.earth_ssb[2] / kT2Aultsc * cos_delta;
         const long_double dk011 = -x * dpara / si * delta_i0 * sin_omega_kom;
         const long_double dk012 = -x * dpara / si * delta_j0 * cos_omega_kom;
         const long_double dk021 = x * dpara / tani_k * delta_i0 * cos_omega_kom;
@@ -312,8 +324,8 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
 
     // --- shape dispatch: brace / Shapiro -------------------------------------
     if (have_ecc) {
-        if (model.find_parameter("SHAPMAX") != nullptr &&
-            model.find_parameter("SHAPMAX")->is_set) {
+        if (model.find_parameter("SHAPMAX") != nullptr
+            && model.find_parameter("SHAPMAX")->is_set) {
             // DDS branch inline (T2model.C).
             const double sdds = 1.0 - std::exp(-1.0 * shapmax);
             brace = onemecu - sdds * (sw * cume + sqr1me2 * cw * su);
@@ -332,8 +344,8 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
         anhat = an / onemecu;
         const double dlogbr = std::log(brace);
         ds = -2.0 * m2 * dlogbr;
-        da = a0 * (std::sin(omega + ae) + ecc * sw) +
-             b0 * (std::cos(omega + ae) + ecc * cw);
+        da = a0 * (std::sin(omega + ae) + ecc * sw)
+             + b0 * (std::cos(omega + ae) + ecc * cw);
     } else {
         // ELL1 shape.
         brace = 1.0 - si * std::sin(phase);
@@ -366,8 +378,7 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
             mode = 2;
         } else {
             if (nharm_param != nullptr && nharm_param->is_set) {
-                PHAMETRON_LOG_WARN("model.binary",
-                                   "ELL1H — cannot use NHARM without H4");
+                PHAMETRON_LOG_WARN("model.binary", "ELL1H — cannot use NHARM without H4");
             }
             if (stig_set) {
                 mode = 1;
@@ -379,11 +390,13 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
         if (mode == 1) {
             si = 2.0 * stig / (1.0 + std::pow(stig, 2.0));
             m2 = h3 / std::pow(stig, 3.0);
-            if (si > 1.0) si = 1.0;
+            if (si > 1.0)
+                si = 1.0;
         } else if (mode == 2 || mode == 3) {
             si = 2.0 * h3 * h4 / (h3 * h3 + h4 * h4);
             m2 = std::pow(h3, 4.0) / std::pow(h4, 3.0);
-            if (si > 1.0) si = 1.0;
+            if (si > 1.0)
+                si = 1.0;
         }
         brace = 1.0 - si * std::sin(phase);
         const double dlogbr_ell1h = std::log(brace);
@@ -395,8 +408,8 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
         (void)omega_fw;
         const double fs = 1.0 + stig * stig - 2.0 * stig * std::sin(true_anom);
         const double lgf = std::log(fs);
-        const double lsc = lgf + 2.0 * stig * std::sin(true_anom) -
-                           stig * stig * std::cos(2.0 * true_anom);
+        const double lsc = lgf + 2.0 * stig * std::sin(true_anom)
+                           - stig * stig * std::cos(2.0 * true_anom);
         if (mode == 0) {
             ds = -4.0 / 3.0 * h3 * std::sin(3.0 * true_anom);
         } else if (mode == 1) {
@@ -409,16 +422,18 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const {
     // --- d2bar (Eq. 52) with the onemecu==0 guard branch ----------------------
     double d2bar;
     if (onemecu != 0.0) {
-        d2bar = dre * (1 - anhat * drep +
-                       1.0 * std::pow(anhat, 2) *
-                           (std::pow(drep, 2) + 0.5 * dre * drepp -
-                            0.5 * ecc * su * dre * drep / onemecu)) +
-                1.0 * (ds + da + DAOP + DSR + DOP);
+        d2bar = dre
+                    * (1 - anhat * drep
+                       + 1.0 * std::pow(anhat, 2)
+                             * (std::pow(drep, 2) + 0.5 * dre * drepp
+                                - 0.5 * ecc * su * dre * drep / onemecu))
+                + 1.0 * (ds + da + DAOP + DSR + DOP);
     } else {
-        d2bar = dre * (1 - anhat * drep +
-                       1.0 * std::pow(anhat, 2) *
-                           (std::pow(drep, 2) + 0.5 * dre * drepp)) +
-                1.0 * (ds + da + DAOP + DSR + DOP);
+        d2bar =
+            dre
+                * (1 - anhat * drep
+                   + 1.0 * std::pow(anhat, 2) * (std::pow(drep, 2) + 0.5 * dre * drepp))
+            + 1.0 * (ds + da + DAOP + DSR + DOP);
     }
     const double torb = -d2bar;
     return static_cast<long_double>(torb);

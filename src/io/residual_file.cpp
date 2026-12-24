@@ -10,10 +10,11 @@
 
 namespace phametron {
 
-void write_residuals_file(const std::vector<ToaInput>&    toas,
-                          const std::vector<ToaCache>&    caches,
-                          long_double                     pepoch_days,
-                          const std::string&              path) {
+void write_residuals_file(const std::vector<ToaInput>& toas,
+                          const std::vector<ToaCache>& caches,
+                          long_double pepoch_days,
+                          const std::string& path)
+{
     std::FILE* out = std::fopen(path.c_str(), "w");
     if (out == nullptr) {
         PHAMETRON_THROW(IoError, "cannot open residual output '{}'", path);
@@ -26,7 +27,8 @@ void write_residuals_file(const std::vector<ToaInput>&    toas,
             caches[i].barycentric_arrival_time.days - pepoch_days;
         const double toa_error_seconds =
             static_cast<double>(toas[i].toa_uncertainty_us) * 1.0e-6;
-        std::fprintf(out, "%.10g %.10g %.10g\n",
+        std::fprintf(out,
+                     "%.10g %.10g %.10g\n",
                      static_cast<double>(bat_minus_pepoch),
                      static_cast<double>(caches[i].residual.value),
                      toa_error_seconds);

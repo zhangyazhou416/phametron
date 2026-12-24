@@ -20,7 +20,7 @@ namespace phametron {
 /// @param pepoch_days PEPOCH MJD (the subtraction the format implies)
 void write_residuals_file(const std::vector<ToaInput>& toas,
                           const std::vector<ToaCache>& caches,
-                          long_double                  pepoch_days,
-                          const std::string&           path);
+                          long_double pepoch_days,
+                          const std::string& path);
 
 } // namespace phametron
