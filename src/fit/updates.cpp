@@ -171,6 +171,11 @@ void apply_parameter_updates(TimingModel& model,
             add_value(model, name, val, err);
             continue;
         }
+        if (name == "DSHK") {
+            // t2UpdateFunc_stdPosition default: simple addition (kpc).
+            add_value(model, name, val, err);
+            continue;
+        }
         if (name == "DM") {
             // t2UpdateFunc_simpleAdd.
             add_value(model, name, val, err);

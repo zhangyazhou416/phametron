@@ -28,6 +28,7 @@
 #include "phametron/core/long_double.hpp"
 #include "phametron/core/time.hpp"
 #include "phametron/model/component.hpp"
+#include "phametron/model/toa.hpp"
 #include "phametron/model/parameter.hpp"
 #include "phametron/model/timing_model.hpp"
 
@@ -69,6 +70,14 @@ std::string glitch_parameter_name(GlitchParamKind kind, int index, int family = 
 long_double glitch_phase_cycles(const TimingModel& model,
                                 MJD                bbat,
                                 long_double        torb_seconds);
+
+/// One design-matrix cell of the glitch column family (t2FitFunc_stdGlitch
+/// port): 0 before GLEP_n, otherwise the per-parameter derivative in the
+/// scaled fit units (GLF2 keeps the 1e9 column scaling). `name` is the
+/// canonical GLxxx_n parameter.
+double glitch_column_value(const TimingModel& model,
+                           const ToaCache&    cache,
+                           const std::string& name);
 
 /// The glitch phase component. Registers no parameters itself — the
 /// descriptors live in register_glitch_descriptors (parameter registry).

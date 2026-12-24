@@ -105,7 +105,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | 组 | 参数（TEMPO2 名） | Phametron 组件 |
 |----|-------------------|----------------|
 | 自转 | F0–F12、PEPOCH、部分 BRK | `SpindownComponent` |
-| 天测 | RAJ DECJ PMRA PMDEC PMRA2 PMDEC2 PX；黄道系 ELONG ELAT PMELONG PMELAT；ECLIPED | `AstrometryComponent`（含赤道↔黄道转换） |
+| 天测 | RAJ DECJ PMRA PMDEC PMRA2 PMDEC2 PX；黄道系 ELONG ELAT PMELONG PMELAT（**已落地 M5f**：读入时真转换到赤道——几何等价于 tempo2 的直通+equ2ecl 向量旋转，残差一致到底座；混用两系报错；ELONG/ELAT 须成对）| `AstrometryComponent`（含赤道↔黄道转换） |
 | 色散 | DM DM1–DM9 DMEPOCH、DMX DMXR1 DMXR2、CHROMX | `DispersionComponent` |
 | 轨道 | PB/T0/A1/ECC/OM 及导数 PBDOT XPBDOT A1DOT A2DOT OMDOT；ELL1 系 EPS1 EPS2 TASC；FB0–FBn | 各 `BinaryModel` 注册 |
 | 跳变 | JUMP FDJUMP TOFFSET BPJ 系、PHASEJUMP | `JumpModel`（值/段/旗标） |
@@ -114,7 +114,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | 波形/插值 | WAVE 系、IFUNC、DMMODEL、TEL_DX/DY/DZ、TELX/Y/Z、QUAD_IFUNC | `TabulatedFunctionComponent` 族 |
 | 引力波 | GWSINGLE CGW H3 H4 NHARM STIG GWM 系 | `GravitationalWaveComponent` 族 |
 | 太阳风 | NE_SW NE_SW_SIN NE_SW_IFUNC SWGP | `SolarWindModel` |
-| 视线效应 | SHKLOVSKII(派生) DSHK A0 B0 KOM KIN 等 | 归属各组件 |
+| 视线效应 | SHKLOVSKII(派生) DSHK A0 B0 KOM KIN 等 | 归属各组件；**DSHK 已落地 M5e**（`stage_shklovskii` 逐位移植 + stdPosition 列；PX 从 DSHK 链接的扩展随参数链接工作） |
 | 派生量 | SINI M2 MTOT GAMMA（由其他参数导出或拟合） | `ParameterDescriptor::update_after_fit` 链 |
 
 每个参数的 `apply_to_model / derivative / update_after_fit` 三件套写在组件实现文件里，

@@ -64,7 +64,9 @@ FitSolution solve_least_squares_qr(const DesignMatrix& design,
 /// parameters (TEMPO2 t2Fit_getFitData + t2Fit_buildDesignMatrix port).
 /// `caches` must come from a fresh prefit pipeline run (residuals ready).
 /// Throws ParFileError when a fitted parameter has no derivative support.
-DesignMatrix build_design_matrix(const TimingModel&          model,
+/// Mutates the model: unset START/FINISH bounds are auto-filled with the
+/// data span and written back (t2fit.C getFitData semantics).
+DesignMatrix build_design_matrix(TimingModel&                 model,
                                  const std::vector<ToaInput>& toas,
                                  const std::vector<ToaCache>& caches);
 

@@ -31,10 +31,12 @@ namespace phametron {
 ///   "left"            -> truncated earliest SAT
 ///   "right"           -> truncated latest SAT
 ///   anything else     -> parsed as an explicit MJD (no truncation)
-/// START/FINISH range filtering is not applied (Phametron has no START/
-/// FINISH parameters yet; when they land, the selection must exclude
-/// TOAs outside the range, TEMPO2 updateEpoch.C).
-MJD resolve_epoch_specification(const std::vector<ToaInput>& toas,
+/// START/FINISH filtering (TEMPO2 updateEpoch.C): when the bounds are set
+/// (raw fit flag 1 = SAT-based), TOAs outside [start−1e-11, finish+1e-11]
+/// days are excluded from the earliest/latest scan. The flag-2 (BAT)
+/// variant falls back to the SAT comparison pre-residuals.
+MJD resolve_epoch_specification(const TimingModel&           model,
+                                const std::vector<ToaInput>& toas,
                                 const std::string&           specification);
 
 /// Apply the epoch shift to the model (TEMPO2 updateEpoch()).

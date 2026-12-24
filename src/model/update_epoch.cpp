@@ -16,8 +16,18 @@
 
 namespace phametron {
 
-MJD resolve_epoch_specification(const std::vector<ToaInput>& toas,
+MJD resolve_epoch_specification(const TimingModel&           model,
+                                const std::vector<ToaInput>& toas,
                                 const std::string&           specification) {
+    // START/FINISH range filter (updateEpoch.C START_FINISH_DELTA = 1e-11 d).
+    const ParameterValue* start_param = model.find_parameter("START");
+    const ParameterValue* finish_param = model.find_parameter("FINISH");
+    const bool start_set = start_param != nullptr && start_param->is_set &&
+                           start_param->fit_flag > 0;
+    const bool finish_set = finish_param != nullptr && finish_param->is_set &&
+                            finish_param->fit_flag > 0;
+    constexpr long_double kStartFinishDelta = 1.0e-11L;
+
     // Case-insensitive keyword test (TEMPO2 strcasecmp).
     auto equals_keyword = [&specification](const char* keyword) {
         if (specification.size() != std::strlen(keyword)) {
@@ -57,6 +67,14 @@ MJD resolve_epoch_specification(const std::vector<ToaInput>& toas,
     long_double latest     = 0;
     for (const ToaInput& toa : toas) {
         if (toa.is_deleted) {
+            continue;
+        }
+        if (start_set &&
+            toa.site_arrival_time.days < start_param->value - kStartFinishDelta) {
+            continue;
+        }
+        if (finish_set &&
+            toa.site_arrival_time.days > finish_param->value + kStartFinishDelta) {
             continue;
         }
         if (!earliest_set || toa.site_arrival_time.days < earliest) {

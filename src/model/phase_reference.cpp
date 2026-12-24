@@ -46,14 +46,51 @@ long_double fractional_part_cycles(long_double phase_cycles) {
 
 void form_residuals_cycles(ReferencePolicy              policy,
                            long_double                  tzr_phase_cycles,
+                           const TimingModel&           model,
                            const std::vector<ToaInput>& toas,
                            std::vector<ToaCache>&       caches) {
     // Step 1 — phas1: fractional part of the first non-deleted TOA's phase.
     // TEMPO2 computes this in BOTH policies (formResiduals.C, two-pass loop).
+    // The scan applies the START/FINISH range filter (fit flag 1 = SAT,
+    // 2 = BAT; START_FINISH_DELTA = 1e-11 d) — with START/FINISH set, phas1
+    // comes from the first IN-RANGE TOA, shifting the fold reference by
+    // whole pulses relative to the global-first choice.
+    const ParameterValue* start_param = model.find_parameter("START");
+    const ParameterValue* finish_param = model.find_parameter("FINISH");
+    const bool start_sat_set = start_param != nullptr && start_param->is_set &&
+                               start_param->fit_flag == 1;
+    const bool start_bat_set = start_param != nullptr && start_param->is_set &&
+                               start_param->fit_flag == 2;
+    const bool finish_sat_set = finish_param != nullptr && finish_param->is_set &&
+                                finish_param->fit_flag == 1;
+    const bool finish_bat_set = finish_param != nullptr && finish_param->is_set &&
+                                finish_param->fit_flag == 2;
+    const long_double start_given =
+        (start_sat_set || start_bat_set) ? start_param->value : 0.0L;
+    const long_double finish_given =
+        (finish_sat_set || finish_bat_set) ? finish_param->value : 0.0L;
+    constexpr long_double kStartFinishDelta = 1.0e-11L;
+
     bool have_first = false;
     long_double first_phase = 0;
     for (std::size_t i = 0; i < toas.size(); ++i) {
         if (!toas[i].is_deleted) {
+            if (start_sat_set &&
+                toas[i].site_arrival_time.days < start_given - kStartFinishDelta) {
+                continue;
+            }
+            if (finish_sat_set &&
+                toas[i].site_arrival_time.days > finish_given + kStartFinishDelta) {
+                continue;
+            }
+            if (start_bat_set &&
+                caches[i].barycentric_arrival_time.days < start_given - kStartFinishDelta) {
+                continue;
+            }
+            if (finish_bat_set &&
+                caches[i].barycentric_arrival_time.days > finish_given + kStartFinishDelta) {
+                continue;
+            }
             first_phase = caches[i].model_phase_cycles;
             have_first  = true;
             break;

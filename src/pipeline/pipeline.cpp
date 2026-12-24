@@ -9,6 +9,7 @@
 #include "phametron/clock/time_ephemeris.hpp"
 #include "phametron/clock/tt_tdb.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/core/units.hpp"
 #include "phametron/model/astrometry.hpp"
 #include "phametron/observatory/observatory.hpp"
 #include "phametron/model/phase_reference.hpp"
@@ -301,6 +302,67 @@ void stage_solar_system(const TimingModel&    model,
                         elapsed_ms_since(start));
 }
 
+// --- stage: Shklovskii secular motion (secularMotion.C) -----------------------
+//
+// TEMPO2 applies this to EVERY observation (including '@' TOAs): when DSHK
+// is set and any proper motion component is set,
+//
+//   shklovskii = t0^2 / 2 / c * (DSHK * kpc2m) *
+//                (PMRA^2 + PMDEC^2) * mas_yr2rad_s^2      [seconds]
+//   t0         = (bat - POSEPOCH)*86400    (POSEPOCH defaults to PEPOCH)
+//   bbat       = bat - shklovskii/86400
+//
+// with kpc2m = 3.08568025e19, mas_yr2rad_s = 1.536281850e-16 (the constants
+// live verbatim in secularMotion.C). Otherwise bbat = bat unchanged.
+
+void stage_shklovskii(const TimingModel&            model,
+                      std::vector<ToaCache>&        caches,
+                      long long                     traced_index) {
+    const Clock::time_point start = Clock::now();
+
+    const ParameterValue* dshk = model.find_parameter("DSHK");
+    const bool has_dshk = dshk != nullptr && dshk->is_set;
+    const bool has_pm = [&model]() {
+        for (const char* name : {"PMRA", "PMDEC"}) {
+            const ParameterValue* p = model.find_parameter(name);
+            if (p != nullptr && p->is_set) {
+                return true;
+            }
+        }
+        return false;
+    }();
+    if (!has_dshk || !has_pm) {
+        return;  // obsn.shklovskii = 0 -> bbat = bat
+    }
+
+    constexpr long_double kKpcToMetres           = 3.08568025e19L;
+    constexpr long_double kMasPerYearToRadPerSec = 1.536281850e-16L;
+    const long_double posepoch = model.position_reference_epoch().days;
+    const long_double pmra  = model.numeric_or("PMRA", 0.0L);
+    const long_double pmdec = model.numeric_or("PMDEC", 0.0L);
+
+    for (std::size_t i = 0; i < caches.size(); ++i) {
+        const long_double t0 =
+            (caches[i].barycentric_arrival_time.days - posepoch) * 86400.0L;
+        const long_double shk =
+            t0 * t0 / 2.0L / kSpeedOfLight * (dshk->value * kKpcToMetres) *
+            (pmra * pmra * kMasPerYearToRadPerSec * kMasPerYearToRadPerSec +
+             pmdec * pmdec * kMasPerYearToRadPerSec * kMasPerYearToRadPerSec);
+        caches[i].shklovskii_seconds = static_cast<double>(shk);
+        caches[i].barycentric_arrival_time =
+            MJD(caches[i].barycentric_arrival_time.days - shk / 86400.0L);
+        if (static_cast<long long>(i) == traced_index) {
+            char shk_buf[64];
+            std::snprintf(shk_buf, sizeof(shk_buf), "%.15Lg s", shk);
+            trace_add(caches[i], "shklovskii",
+                      std::string("bbat = bat - shklovskii/86400; shklovskii = ") +
+                          shk_buf);
+        }
+    }
+    PHAMETRON_LOG_DEBUG("pipeline", "shklovskii completed ({:.2f} ms)",
+                        elapsed_ms_since(start));
+}
+
 // --- stage: binary orbit delay -----------------------------------------------
 
 void stage_binary_delay(const TimingModel&            model,
@@ -339,8 +401,8 @@ void stage_spin_phase(const TimingModel&     model,
     const Clock::time_point start = Clock::now();
 
     for (std::size_t i = 0; i < caches.size(); ++i) {
-        // TEMPO2 formResiduals.C uses bbat = bat - shklovskii/86400; the
-        // Shklovskii term is zero until DSHK+PM arrive (secularMotion port).
+        // TEMPO2 formResiduals.C uses bbat = bat - shklovskii/86400
+        // (stage_shklovskii has applied the secularMotion term).
         caches[i].model_phase_cycles = model.phase_at_bat(
             caches[i].barycentric_arrival_time, caches[i].jump_matches);
         if (static_cast<long long>(i) == traced_index) {
@@ -436,7 +498,7 @@ void stage_residual_formation(const TimingModel&            model,
     }
 
     // Exact TEMPO2 algorithm (phas1 -> fold -> TZR shift without refold).
-    form_residuals_cycles(policy, tzr_phase, toas, caches);
+    form_residuals_cycles(policy, tzr_phase, model, toas, caches);
 
     for (std::size_t i = 0; i < toas.size(); ++i) {
         caches[i].residual = Seconds(caches[i].residual_cycles / f0);
@@ -515,6 +577,7 @@ std::vector<ToaCache> compute_residuals(const TimingModel&            model,
             }
         }
     }
+    stage_shklovskii(model, caches, traced_index);
     stage_binary_delay(model, toas, caches, traced_index);
     // Per-TOA jump matching must run for BOTH the fit and no-fit paths: the
     // spin phase (phaseJ) and the design matrix both depend on it. TEMPO2

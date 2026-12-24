@@ -165,6 +165,23 @@ TimingModel read_par_file(const std::string& path) {
                        "loaded {}: {} parameters, {} unknown lines, name='{}'",
                        path, model.parameters().size(), model.unknown_lines().size(),
                        model.config().pulsar_name);
+    if (model.config().ecl_coord) {
+        // TEMPO2 checkAllSet: ELONG/ELAT must appear as a complete pair (the
+        // pseudo-frame single-coordinate mode is not ported).
+        const ParameterValue* raj = model.find_parameter("RAJ");
+        const ParameterValue* decj = model.find_parameter("DECJ");
+        const ParameterValue* melong = model.find_parameter("PMELONG");
+        const ParameterValue* melat = model.find_parameter("PMELAT");
+        const bool position_ok = raj != nullptr && raj->is_set &&
+                                 decj != nullptr && decj->is_set;
+        const bool pm_ok = (melong != nullptr && melong->is_set) ==
+                           (melat != nullptr && melat->is_set);
+        if (!position_ok || !pm_ok) {
+            PHAMETRON_THROW(ParFileError,
+                            "ecliptic coordinates require ELONG+ELAT (and "
+                            "PMELONG+PMELAT when proper motion is given)");
+        }
+    }
     return model;
 }
 
@@ -193,7 +210,11 @@ void write_par_file(const TimingModel&                   model,
     // Registration order gives a stable, documented output ordering.
     for (const ParameterDescriptor& descriptor : parameter_registry().all()) {
         const ParameterValue* value = model.find_parameter(descriptor.name);
-        if (value == nullptr || !value->is_set || descriptor.kind == ParamKind::Config) {
+        if (value == nullptr || !value->is_set || descriptor.kind == ParamKind::Config ||
+            value->hide_from_output) {
+            // hide_from_output: raw helper values (e.g. ELONG before its
+            // conversion to RAJ/DECJ) — the converted parameter is echoed
+            // instead, matching the reference engine's outpar.
             continue;
         }
         file << descriptor.name << " ";

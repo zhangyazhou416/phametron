@@ -175,6 +175,57 @@ long_double glitch_phase_cycles(const TimingModel& model,
     return phase;
 }
 
+double glitch_column_value(const TimingModel& model,
+                           const ToaCache&    cache,
+                           const std::string& name) {
+    const GlitchParamRef ref = parse_glitch_parameter(name);
+    if (ref.kind == GlitchParamKind::None || ref.kind == GlitchParamKind::Epoch) {
+        return 0.0;
+    }
+    const ParameterValue* glep =
+        model.find_parameter(glitch_parameter_name(GlitchParamKind::Epoch, ref.index));
+    if (glep == nullptr || !glep->is_set) {
+        return 0.0;
+    }
+    const long_double bbat = cache.barycentric_arrival_time.days;
+    if (bbat < glep->value) {
+        return 0.0;  // t2FitFunc_stdGlitch: bbat >= GLEP gate (no torb here —
+    }                // the fit columns use the plain bbat difference)
+    const long_double f0 = model.numeric_or("F0", 0.0L);
+    const long_double dt1 = (bbat - glep->value) * 86400.0L;
+
+    switch (ref.kind) {
+        case GlitchParamKind::Phase:
+            return static_cast<double>(1.0L / f0);
+        case GlitchParamKind::Freq:
+            return static_cast<double>(dt1 / f0);
+        case GlitchParamKind::FreqDot:
+            return static_cast<double>(0.5L * dt1 * dt1 / f0);
+        case GlitchParamKind::FreqDot2:
+            // 1.0L/6.0 here (long double) — the column side of TEMPO2's
+            // scaled GLF2 variable (the update factor is 1e27).
+            return static_cast<double>((1.0L / 6.0L) * std::pow(dt1 / 1.0e9L, 3) / f0);
+        case GlitchParamKind::Decay:
+        case GlitchParamKind::Tau: {
+            const long_double tau = value_or_zero(
+                model, glitch_parameter_name(GlitchParamKind::Tau, ref.index, ref.family));
+            const long_double decay = value_or_zero(
+                model, glitch_parameter_name(GlitchParamKind::Decay, ref.index, ref.family));
+            const long_double expf =
+                tau != 0.0L ? std::exp(-dt1 / 86400.0L / tau) : 1.0L;
+            if (ref.kind == GlitchParamKind::Decay) {
+                return static_cast<double>(tau * 86400.0L * (1.0L - expf) / f0);
+            }
+            return static_cast<double>(
+                decay * 86400.0L * (1.0L - (1.0L + dt1 / 86400.0L / tau) * expf) / f0);
+        }
+        case GlitchParamKind::Epoch:
+        case GlitchParamKind::None:
+            break;
+    }
+    return 0.0;
+}
+
 long_double GlitchComponent::phase(const TimingContext& ctx) const {
     return glitch_phase_cycles(ctx.model, ctx.cache.barycentric_arrival_time,
                                ctx.cache.binary_delay_seconds);

@@ -24,6 +24,7 @@
 #include "phametron/fit/fit_columns.hpp"
 #include "phametron/model/glitch.hpp"
 #include "phametron/model/timing_model.hpp"
+#include "phametron/core/units.hpp"
 #include "phametron/model/spindown.hpp"
 
 #include "internal/log_macros.hpp"
@@ -79,8 +80,7 @@ double fit_column_std_freq(const TimingModel& model, double x_days, int k) {
 
 double fit_column_std_position(const TimingModel& model,
                                const ToaCache& cache,
-                               const std::string& canonical_name,
-                               double x_days) {
+                               const std::string& canonical_name) {
     // t2FitFunc_stdPosition verbatim: Earth-direction geometry from
     // earth_ssb, pulsar direction from RAJ/DECJ, per-TOA from the cache.
     double rce[3] = {cache.earth_ssb[0], cache.earth_ssb[1], cache.earth_ssb[2]};
@@ -123,8 +123,9 @@ double fit_column_std_position(const TimingModel& model,
     if (canonical_name == "PMDEC2")
         return decj_term * t0 * t0 / 2.0;
     if (canonical_name == "PX") {
-        // t2FitFunc_stdPosition's PX branch (the DSHK-link extension is not
-        // ported — DSHK arrives with its own parameter work).
+        // t2FitFunc_stdPosition's PX branch (the DSHK-link extension —
+        // PX linked from DSHK — is not ported; parameter links arrive with
+        // the constraints work).
         constexpr double pxconv = 1.74532925199432958E-2 / 3600.0e3;
         // rca = earth_ssb + observatory_earth; observatory_earth is zero for
         // '@'/'coe' (real-site values join in M2b).
@@ -135,6 +136,20 @@ double fit_column_std_position(const TimingModel& model,
                              cache.psr_position[1] * rca[1] +
                              cache.psr_position[2] * rca[2];
         return 0.5 * pxconv * (rr - rcos1 * rcos1) / 499.00478364;
+    }
+    if (canonical_name == "DSHK") {
+        // t2fit_position.C param_dshk: t0 = (bbat - POSEPOCH)*86400 s;
+        // dResidual/dDSHK = t0^2/2/c * (PMRA^2+PMDEC^2)*mas_yr2rad_s^2 * kpc2m.
+        constexpr long_double kKpcToMetres           = 3.08568025e19L;
+        constexpr long_double kMasPerYearToRadPerSec = 1.536281850e-16L;
+        const long_double t0_seconds = t0_ld * 86400.0L;
+        const long_double pmra  = model.numeric_or("PMRA", 0.0L);
+        const long_double pmdec = model.numeric_or("PMDEC", 0.0L);
+        return static_cast<double>(
+            t0_seconds * t0_seconds / 2.0L / kSpeedOfLight *
+            (pmra * pmra * kMasPerYearToRadPerSec * kMasPerYearToRadPerSec +
+             pmdec * pmdec * kMasPerYearToRadPerSec * kMasPerYearToRadPerSec) *
+            kKpcToMetres);
     }
     return 0.0;
 }
@@ -154,28 +169,189 @@ double fit_column_std_dm(const ToaCache& cache) {
     return 1.0 / (kDmConstLegacy * freq_mhz * freq_mhz);
 }
 
-DesignMatrix build_design_matrix(const TimingModel&          model,
+/// t2fit.C 899-902: an unset START/FINISH bound becomes the data-span
+/// value, stored as a set parameter (fit flag cleared) so -outpar and the
+/// glitch gate see the effective range.
+ParameterValue* write_back_bound(TimingModel& model, const char* name,
+                                 long_double effective) {
+    ParameterValue* slot = model.find_parameter(name);
+    if (slot != nullptr) {
+        slot->value = effective;
+        slot->is_set = true;
+        return slot;
+    }
+    ParameterValue fresh;
+    fresh.name    = name;
+    fresh.value   = effective;
+    fresh.is_set  = true;      // paramSet = 1
+    fresh.fit_flag = 0;
+    model.set_parameter(std::move(fresh));
+    return model.find_parameter(name);
+}
+
+// ---------------------------------------------------------------------------
+// Column dispatch — t2fit.C fillFitInfo's param->derivative switch, shaped
+// as a name -> family -> per-row value function table.
+// ---------------------------------------------------------------------------
+
+bool all_digits(const std::string& text) {
+    return !text.empty() &&
+           std::all_of(text.begin(), text.end(), [](char c) {
+               return std::isdigit(static_cast<unsigned char>(c));
+           });
+}
+
+ColumnFamily fit_column_family(const std::string& name) {
+    if (name == "START" || name == "FINISH" || name == "ELONG" || name == "ELAT" ||
+        name == "PMELONG" || name == "PMELAT") {
+        // Range markers / read-time-converted values: no columns (START/
+        // FINISH are "not actually fitted for", t2fit.C; ELONG family is
+        // converted to RAJ/DECJ at read time).
+        return ColumnFamily::Marker;
+    }
+    if (name.rfind("JUMP", 0) == 0 && all_digits(name.substr(4))) {
+        return ColumnFamily::Jump;
+    }
+    if (name.rfind("DMX_", 0) == 0 && name.size() == 8 && all_digits(name.substr(4))) {
+        return ColumnFamily::Dmx;
+    }
+    if (parse_glitch_parameter(name).kind != GlitchParamKind::None) {
+        return ColumnFamily::Glitch;
+    }
+    return ColumnFamily::Std;  // F*/positions/DM + binary params (value-side
+                               // throws when neither applies)
+}
+
+double fit_column_value(ColumnFamily family, const ColumnContext& ctx) {
+    switch (family) {
+        case ColumnFamily::Jump: {
+            // t2FitFunc_jump: -jumpScale when the TOA matches this jump.
+            const int index = std::stoi(ctx.param_name.substr(4));  // 1-based
+            for (const auto& [jump_index, scale] : ctx.cache.jump_matches) {
+                if (jump_index + 1 == index) {
+                    return -scale;
+                }
+            }
+            return 0.0;
+        }
+        case ColumnFamily::Dmx: {
+            // t2FitFunc_dmx: 1/(DM_CONST*(freqSSB/1e6)^2) inside
+            // [DMXR1_k, DMXR2_k); LEGACY DM_CONST = 2.41e-4.
+            const std::string suffix = ctx.param_name.substr(4);
+            const ParameterValue* r1 = ctx.model.find_parameter("DMXR1_" + suffix);
+            const ParameterValue* r2 = ctx.model.find_parameter("DMXR2_" + suffix);
+            if (r1 == nullptr || !r1->is_set || r2 == nullptr || !r2->is_set) {
+                return 0.0;
+            }
+            const double sat = static_cast<double>(ctx.toa.site_arrival_time.days);
+            if (sat > r1->value && sat < r2->value) {
+                const double freq_mhz = ctx.cache.freq_ssb_hz / 1.0e6;
+                return 1.0 / (2.41e-4 * freq_mhz * freq_mhz);
+            }
+            return 0.0;
+        }
+        case ColumnFamily::Glitch:
+            return glitch_column_value(ctx.model, ctx.cache, ctx.param_name);
+        case ColumnFamily::Std: {
+            const std::string& name = ctx.param_name;
+            if (name == "ZERO") {
+                return 1.0;
+            }
+            if (name.rfind("F", 0) == 0 && name.size() > 1 && all_digits(name.substr(1))) {
+                return fit_column_std_freq(ctx.model, ctx.x_days,
+                                           std::stoi(name.substr(1)));
+            }
+            if (name == "RAJ" || name == "DECJ" || name == "PMRA" ||
+                name == "PMDEC" || name == "PMRA2" || name == "PMDEC2" ||
+                name == "PX" || name == "DSHK") {
+                return fit_column_std_position(ctx.model, ctx.cache, name);
+            }
+            if (name == "DM") {
+                return fit_column_std_dm(ctx.cache);
+            }
+            // Binary parameters dispatch to the model's derivative branch
+            // (t2FitFunc_binaryModels).
+            if (ctx.model.binary_model() != nullptr) {
+                TimingContext probe_ctx{ctx.model, ctx.toa,
+                                        const_cast<ToaCache&>(ctx.cache),
+                                        ctx.observation_index};
+                return static_cast<double>(
+                    ctx.model.binary_model()->delay_derivative_seconds(probe_ctx, name));
+            }
+            PHAMETRON_THROW(ParFileError,
+                            "no derivative support for fitted parameter '{}'", name);
+        }
+        case ColumnFamily::Marker:
+            break;
+    }
+    return 0.0;
+}
+
+DesignMatrix build_design_matrix(TimingModel&                 model,
                                  const std::vector<ToaInput>& toas,
                                  const std::vector<ToaCache>& caches) {
     DesignMatrix design;
-    const std::size_t ndata = toas.size();
     // Per-TOA jump matching precedes everything (columns depend on it).
     match_jumps(model, toas, const_cast<std::vector<ToaCache>&>(caches));
+    const std::size_t ndata = toas.size();
     design.residuals.reserve(ndata);
     design.errors.reserve(ndata);
     design.observation_indices.reserve(ndata);
 
-    // t2Fit_getFitData: fit the non-deleted TOAs; y = prefit residual (s).
+    // t2Fit_getFitData, pass 1 — the only TOA loop: select rows (deleted,
+    // START/FINISH bounds), collect y/e and remember the effective range.
     // TEMPO2's default fitMode == 0 is an UNWEIGHTED fit: t2fit.C sets
     // psr_e[i] = 1.0 ("if we are doing an unweighted fit then we should set
     // the errors to 1.0 to give uniform weighting") — the error bars do NOT
     // weight the solve (verified against tempo2: changing every toaErr leaves
     // the post-fit parameters bit-identical). fitMode == 1 weights by the
     // TOA uncertainty in seconds (psr_e[i] = obsn.toaErr*1e-6, us -> s).
+    //
+    // START/FINISH (raw fit flag 1 = SAT bound, 2 = BAT bound) restrict the
+    // fit to [bound - 1e-11, bound + 1e-11] days per side; unset bounds
+    // default to the data span (t2fit.C lines 867-902 verbatim).
+    const ParameterValue* start_param = model.find_parameter("START");
+    const ParameterValue* finish_param = model.find_parameter("FINISH");
+    constexpr long_double kStartFinishDelta = 1.0e-11L;
+    const bool start_sat_set =
+        start_param != nullptr && start_param->is_set && start_param->fit_flag == 1;
+    const bool start_bat_set =
+        start_param != nullptr && start_param->is_set && start_param->fit_flag == 2;
+    const bool finish_sat_set =
+        finish_param != nullptr && finish_param->is_set && finish_param->fit_flag == 1;
+    const bool finish_bat_set =
+        finish_param != nullptr && finish_param->is_set && finish_param->fit_flag == 2;
+    const long_double start_given =
+        (start_sat_set || start_bat_set) ? start_param->value : 0.0L;
+    const long_double finish_given =
+        (finish_sat_set || finish_bat_set) ? finish_param->value : 0.0L;
+
     const bool weighted = model.config().weighted_fit;
+    long_double effective_start = 1.0e10L;  // t2fit.C's "Y27000000 bug" values
+    long_double effective_finish = 0.0L;
     for (std::size_t i = 0; i < toas.size(); ++i) {
         if (toas[i].is_deleted) {
             continue;
+        }
+        const long_double sat = toas[i].site_arrival_time.days;
+        const long_double bat = caches[i].barycentric_arrival_time.days;
+        if (start_sat_set && sat < start_given - kStartFinishDelta) {
+            continue;
+        }
+        if (finish_sat_set && sat > finish_given + kStartFinishDelta) {
+            continue;
+        }
+        if (start_bat_set && bat < start_given - kStartFinishDelta) {
+            continue;
+        }
+        if (finish_bat_set && bat > finish_given + kStartFinishDelta) {
+            continue;
+        }
+        if (!start_sat_set && !start_bat_set && sat < effective_start) {
+            effective_start = sat;
+        }
+        if (!finish_sat_set && !finish_bat_set && sat > effective_finish) {
+            effective_finish = sat;
         }
         design.residuals.push_back(static_cast<double>(caches[i].residual.value));
         design.errors.push_back(weighted ? toas[i].toa_uncertainty_us * 1.0e-6 : 1.0);
@@ -186,254 +362,119 @@ DesignMatrix build_design_matrix(const TimingModel&          model,
         PHAMETRON_THROW(InvalidState, "no fit data (every TOA is deleted)");
     }
 
+    // Write the effective range back (t2fit.C 899-902, unconditional):
+    // -outpar shows START/FINISH, and the all-zero glitch-column refusal
+    // below is the gate that reads it.
+    if (!(start_sat_set || start_bat_set)) {
+        write_back_bound(model, "START", effective_start);
+    }
+    if (!(finish_sat_set || finish_bat_set)) {
+        write_back_bound(model, "FINISH", effective_finish);
+    }
+
     // Column 0: the DC offset (t2FitFunc_zero).
     FitColumn zero_column;
     zero_column.parameter_name = "ZERO";
     zero_column.values.assign(nfit, 1.0);
     design.columns.push_back(std::move(zero_column));
 
-    // JUMP columns (t2FitFunc_jump): -jumpScale when the TOA belongs to the
-    // jump; the SATJUMP variant scales by freq*1e6/freqSSB. Only fitted
-    // jumps that match at least one fitted TOA get a column (TEMPO2's
-    // goodjump check).
-    for (std::size_t j = 0; j < model.jumps().size(); ++j) {
-        const JumpSpec& jump = model.jumps()[j];
-        if (!jump.fitted || jump.is_sat_jump) {
-            continue;
-        }
-        bool goodjump = false;
-        std::vector<double> values(nfit, 0.0);
-        for (std::size_t row = 0; row < nfit; ++row) {
-            const std::size_t obs = design.observation_indices[row];
-            for (const auto& [jump_index, scale] : caches[obs].jump_matches) {
-                if (static_cast<std::size_t>(jump_index) == j) {
-                    values[row] = -scale;
-                    goodjump = true;
-                    break;
-                }
-            }
-        }
-        if (!goodjump) {
-            PHAMETRON_LOG_WARN("fit", "refusing to fit for bad JUMP '{}' — "
-                               "no data points in range", jump.condition_text);
-            continue;
-        }
-        FitColumn column;
-        column.parameter_name = "JUMP" + std::to_string(j + 1);
-        column.values = std::move(values);
-        design.columns.push_back(std::move(column));
-    }
-
-    // DMX columns (t2FitFunc_dmx): 1/(DM_CONST*(freqSSB/1e6)^2) when the SAT
-    // lies inside [DMXR1_k, DMXR2_k); 0 otherwise.
-    for (int k = 1; k <= 400; ++k) {
-        char suffix[8];
-        std::snprintf(suffix, sizeof(suffix), "%04d", k);
-        const ParameterValue* dmx = model.find_parameter(std::string("DMX_") + suffix);
-        const ParameterValue* r1 = model.find_parameter(std::string("DMXR1_") + suffix);
-        const ParameterValue* r2 = model.find_parameter(std::string("DMXR2_") + suffix);
-        if (dmx == nullptr || !dmx->is_set || !dmx->is_fitted ||
-            r1 == nullptr || !r1->is_set || r2 == nullptr || !r2->is_set) {
-            continue;
-        }
-        bool goodcolumn = false;
-        FitColumn column;
-        column.parameter_name = "DMX_" + std::string(suffix);
-        column.values.resize(nfit);
-        for (std::size_t row = 0; row < nfit; ++row) {
-            const std::size_t obs = design.observation_indices[row];
-            const double sat = static_cast<double>(toas[obs].site_arrival_time.days);
-            const double freq_mhz = caches[obs].freq_ssb_hz / 1.0e6;
-            if (sat > r1->value && sat < r2->value) {
-                // t2FitFunc_dmx: DM_CONST (2.41e-4, the legacy constant) with
-                // freqSSB in MHz — NOT DM_CONST_SI (that one lives in the
-                // dm_delays solar-wind path).
-                constexpr double kDmConstLegacy = 2.41e-4;
-                column.values[row] = 1.0 / (kDmConstLegacy * freq_mhz * freq_mhz);
-                goodcolumn = true;
-            } else {
-                column.values[row] = 0.0;
-            }
-        }
-        if (!goodcolumn) {
-            continue;
-        }
-        design.columns.push_back(std::move(column));
-    }
-
-    // Glitch columns (t2FitFunc_stdGlitch): phase/frequency jumps anchored at
-    // GLEP_n plus exponential-decay terms. A fitted glitch parameter gets a
-    // column only when its GLEP_n lies strictly inside the fit range — the
-    // first/last TOA SAT while START/FINISH parameters are not yet ported
-    // (TEMPO2 auto-fills them from the data span) — or when all_glitch_fit
-    // is set (-allglitch / forceAlwaysFitForGlitches). Outside glitches are
-    // warned about and refused (t2fit.C logwarn).
-    {
-        long_double span_first = 0;
-        long_double span_last = 0;
-        bool span_ready = false;
-        for (const std::size_t obs : design.observation_indices) {
-            const long_double sat = toas[obs].site_arrival_time.days;
-            if (!span_ready || sat < span_first) {
-                span_first = sat;
-            }
-            if (!span_ready || sat > span_last) {
-                span_last = sat;
-            }
-            span_ready = true;
-        }
-        const bool bypass_range_check = model.config().all_glitch_fit;
-        for (int n = 1; n <= kMaxGlitches; ++n) {
-            const ParameterValue* glep =
-                model.find_parameter(glitch_parameter_name(GlitchParamKind::Epoch, n));
-            if (glep == nullptr || !glep->is_set) {
-                continue;
-            }
-            if (!bypass_range_check &&
-                (glep->value <= span_first || glep->value >= span_last)) {
-                PHAMETRON_LOG_WARN("fit", "refusing to fit for glitch {} which is "
-                                   "outside of start/finish range ({:.2f})",
-                                   n, static_cast<double>(glep->value));
-                continue;
-            }
-            for (int slot = 0; slot < 11; ++slot) {
-                // 0 GLPH, 1 GLF0, 2 GLF1, 3 GLF2, then GLTD/GLTD2/GLTD3,
-                // GLF0D/GLF0D2/GLF0D3 — any of these fitted gets a column.
-                static constexpr GlitchParamKind kSlotKinds[11] = {
-                    GlitchParamKind::Phase, GlitchParamKind::Freq,
-                    GlitchParamKind::FreqDot, GlitchParamKind::FreqDot2,
-                    GlitchParamKind::Tau, GlitchParamKind::Tau, GlitchParamKind::Tau,
-                    GlitchParamKind::Decay, GlitchParamKind::Decay, GlitchParamKind::Decay,
-                    GlitchParamKind::Epoch,
-                };
-                static constexpr int kSlotFamilies[11] = {0, 0, 0, 0, 0, 1, 2, 0, 1, 2, 0};
-                const GlitchParamKind kind = kSlotKinds[slot];
-                const int family = kSlotFamilies[slot];
-                if (kind == GlitchParamKind::Epoch) {
-                    continue;  // GLEP itself is never fitted
-                }
-                const std::string name = glitch_parameter_name(kind, n, family);
-                const ParameterValue* parameter = model.find_parameter(name);
-                if (parameter == nullptr || !parameter->is_set || !parameter->is_fitted) {
-                    continue;
-                }
-
-                const long_double f0 = model.numeric_or("F0", 0.0L);
-                FitColumn column;
-                column.parameter_name = name;
-                column.values.resize(nfit);
-                bool goodcolumn = false;
-                for (std::size_t row = 0; row < nfit; ++row) {
-                    const std::size_t obs = design.observation_indices[row];
-                    const long_double bbat = caches[obs].barycentric_arrival_time.days;
-                    double value = 0.0;
-                    if (bbat >= glep->value) {
-                        // dt1 = (bbat-GLEP)*86400 (the fit columns use the
-                        // plain bbat difference — no torb — exactly as
-                        // TEMPO2's t2FitFunc_stdGlitch does).
-                        const long_double dt1 = (bbat - glep->value) * 86400.0L;
-                        switch (kind) {
-                            case GlitchParamKind::Phase:
-                                value = static_cast<double>(1.0L / f0);
-                                break;
-                            case GlitchParamKind::Freq:
-                                value = static_cast<double>(dt1 / f0);
-                                break;
-                            case GlitchParamKind::FreqDot:
-                                value = static_cast<double>(0.5L * dt1 * dt1 / f0);
-                                break;
-                            case GlitchParamKind::FreqDot2:
-                                // 1.0L/6.0 here (long double) — the column
-                                // side of TEMPO2's scaled GLF2 variable.
-                                value = static_cast<double>(
-                                    (1.0L / 6.0L) * std::pow(dt1 / 1.0e9L, 3) / f0);
-                                break;
-                            case GlitchParamKind::Tau:
-                            case GlitchParamKind::Decay: {
-                                const long_double tau = model.numeric_or(
-                                    glitch_parameter_name(GlitchParamKind::Tau, n, family),
-                                    0.0L);
-                                const long_double decay = model.numeric_or(
-                                    glitch_parameter_name(GlitchParamKind::Decay, n, family),
-                                    0.0L);
-                                const long_double expf =
-                                    tau != 0.0L
-                                        ? std::exp(-dt1 / 86400.0L / tau)
-                                        : 1.0L;
-                                if (kind == GlitchParamKind::Decay) {
-                                    value = static_cast<double>(
-                                        tau * 86400.0L * (1.0L - expf) / f0);
-                                } else {
-                                    value = static_cast<double>(
-                                        decay * 86400.0L *
-                                            (1.0L - (1.0L + dt1 / 86400.0L / tau) * expf) /
-                                        f0);
-                                }
-                                break;
-                            }
-                            default:
-                                break;
-                        }
-                        goodcolumn = true;
-                    }
-                    column.values[row] = value;
-                }
-                if (!goodcolumn) {
-                    continue;
-                }
-                design.columns.push_back(std::move(column));
-            }
-        }
-    }
-
-    // Fitted parameters in registration order (TEMPO2's fillFitInfo walks
-    // the parameter enum; the registry order is our equivalent).
+    // Column families, pass 2 + 3 — collect the fitted parameters (map
+    // order), sort into the historical family order (JUMP, DMX, glitch,
+    // then the std/binary parameters; JUMPs keep their par-file order via
+    // the jump index), and fill one column per parameter row-wise. Every
+    // parameter maps to a family (t2fit.C fillFitInfo's dispatch) and every
+    // family is a per-row value function of the cell context.
     const long_double pepoch = model.spin_reference_epoch().days;
+    struct PendingColumn {
+        std::string       name;
+        ColumnFamily      family;
+        std::size_t       jump_index = 0;
+    };
+    std::vector<PendingColumn> pending;
     for (const auto& [name, parameter] : model.parameters()) {
         if (!parameter.is_fitted) {
             continue;
         }
-        // JUMP<k>/DMX_XXXX/GLxxx_n columns were appended explicitly above
-        // (they carry per-TOA match/range/anchor logic the generic dispatch
-        // can't express).
-        if (name.rfind("JUMP", 0) == 0 || name.rfind("DMX_", 0) == 0 ||
-            parse_glitch_parameter(name).kind != GlitchParamKind::None) {
+        const ColumnFamily family = fit_column_family(name);
+        if (family == ColumnFamily::Marker) {
             continue;
         }
+        PendingColumn entry{name, family,
+                            family == ColumnFamily::Jump
+                                ? static_cast<std::size_t>(std::stoul(name.substr(4))) - 1
+                                : 0};
+        pending.push_back(std::move(entry));
+    }
+    auto family_rank = [](ColumnFamily family) {
+        switch (family) {
+            case ColumnFamily::Jump:   return 0;
+            case ColumnFamily::Dmx:    return 1;
+            case ColumnFamily::Glitch: return 2;
+            case ColumnFamily::Std:    return 3;
+            case ColumnFamily::Marker: return 4;
+        }
+        return 4;
+    };
+    std::sort(pending.begin(), pending.end(),
+              [&](const PendingColumn& a, const PendingColumn& b) {
+                  const int ra = family_rank(a.family);
+                  const int rb = family_rank(b.family);
+                  if (ra != rb) {
+                      return ra < rb;
+                  }
+                  if (a.family == ColumnFamily::Jump && b.family == ColumnFamily::Jump) {
+                      return a.jump_index < b.jump_index;  // par-file order
+                  }
+                  return a.name < b.name;
+              });
+    for (const PendingColumn& entry : pending) {
+        const std::string& name = entry.name;
+        const ColumnFamily family = entry.family;
+        // SATJUMP entries carry no column (t2fit.C: only goodjump non-sat
+        // jumps are fitted).
+        if (family == ColumnFamily::Jump && entry.jump_index < model.jumps().size() &&
+            model.jumps()[entry.jump_index].is_sat_jump) {
+            continue;
+        }
+
         FitColumn column;
         column.parameter_name = name;
         column.values.resize(nfit);
-
+        bool nonzero = false;
         for (std::size_t row = 0; row < nfit; ++row) {
             const std::size_t obs = design.observation_indices[row];
-            const ToaCache& cache = caches[obs];
-            const double x_days = static_cast<double>(
-                cache.barycentric_arrival_time.days - pepoch);
+            const ColumnContext ctx{model, toas[obs], caches[obs], name, obs,
+                                    static_cast<double>(
+                                        caches[obs].barycentric_arrival_time.days -
+                                        pepoch)};
+            column.values[row] = fit_column_value(family, ctx);
+            nonzero = nonzero || column.values[row] != 0.0;
+        }
 
-            if (name.rfind("F", 0) == 0 && name.size() > 1 &&
-                std::all_of(name.begin() + 1, name.end(),
-                            [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) {
-                const int k = std::stoi(name.substr(1));
-                column.values[row] = fit_column_std_freq(model, x_days, k);
-            } else if (name == "RAJ" || name == "DECJ" || name == "PMRA" ||
-                       name == "PMDEC" || name == "PMRA2" || name == "PMDEC2" ||
-                       name == "PX") {
-                column.values[row] = fit_column_std_position(model, cache, name, x_days);
-            } else if (name == "DM") {
-                column.values[row] = fit_column_std_dm(cache);
-            } else if (name == "ZERO") {
-                column.values[row] = 1.0;
-            } else if (model.binary_model() != nullptr) {
-                // Binary parameters dispatch to the model's derivative
-                // branch (t2FitFunc_binaryModels).
-                const TimingContext probe_ctx{model, toas[obs],
-                                              const_cast<ToaCache&>(cache), obs};
-                column.values[row] = static_cast<double>(
-                    model.binary_model()->delay_derivative_seconds(probe_ctx, name));
-            } else {
-                PHAMETRON_THROW(ParFileError,
-                                "no derivative support for fitted parameter '{}'", name);
+        // Range-gated families refuse all-zero columns: bad JUMP (warn),
+        // empty DMX (silent), glitch outside START/FINISH (warn) — the same
+        // refusals t2fit.C makes when the anchor/range excludes every point.
+        if (!nonzero && family != ColumnFamily::Std) {
+            if (family == ColumnFamily::Jump) {
+                const std::string condition =
+                    entry.jump_index < model.jumps().size()
+                        ? model.jumps()[entry.jump_index].condition_text
+                        : name;
+                PHAMETRON_LOG_WARN("fit", "refusing to fit for bad JUMP '{}' — "
+                                   "no data points in range", condition);
+                continue;
             }
+            if (family == ColumnFamily::Glitch) {
+                const int n = parse_glitch_parameter(name).index;
+                const ParameterValue* glep = model.find_parameter(
+                    glitch_parameter_name(GlitchParamKind::Epoch, n));
+                PHAMETRON_LOG_WARN("fit", "refusing to fit for glitch {} which is "
+                                   "outside of start/finish range ({:.2f})",
+                                   n,
+                                   glep != nullptr ? static_cast<double>(glep->value) : 0.0);
+                continue;
+            }
+            continue;  // DMX: empty range skips silently (as before)
         }
         design.columns.push_back(std::move(column));
     }

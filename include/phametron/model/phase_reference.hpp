@@ -60,9 +60,15 @@ long_double fractional_part_cycles(long_double phase_cycles);
 /// @param tzr_phase_cycles model phase at the synthetic TZR observation —
 ///        computed by the pipeline (which owns the ephemeris/clock context);
 ///        only consulted when `policy` is Tzr
+/// @param model for the phas1 selection range: when START/FINISH are set
+///        (raw fit flag 1 = SAT, 2 = BAT), phas1 is taken from the FIRST
+///        in-range TOA rather than the global first (TEMPO2 formResiduals.C
+///        ~line 2171: the phas1 scan applies the same range filter as the
+///        fit — changing it shifts the fold reference by whole pulses)
 /// Throws InvalidState when every TOA is deleted (phas1 undefined).
 void form_residuals_cycles(ReferencePolicy               policy,
                            long_double                   tzr_phase_cycles,
+                           const TimingModel&            model,
                            const std::vector<ToaInput>&  toas,
                            std::vector<ToaCache>&        caches);
 

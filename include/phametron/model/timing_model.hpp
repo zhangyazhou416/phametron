@@ -38,7 +38,12 @@ struct ParameterValue {
     long_double uncertainty = 0;      ///< error bar from .par or fit
     long_double prefit_value = 0;     ///< snapshot before fitting
     bool        is_fitted = false;    ///< fit flag from .par (1 = fit)
+    int         fit_flag = 0;         ///< raw par fit flag. START/FINISH reuse it:
+                                      ///< 1 = bound in SAT, 2 = bound in BAT
+                                      ///< (TEMPO2 t2Fit.C fitFlag 1/2 semantics)
     bool        is_set = false;       ///< appeared in the .par file
+    bool        hide_from_output = false; ///< raw helper value (e.g. ELONG as
+                                          ///  parsed) — never echoed to .par
     std::string text;                 ///< raw text for Text/Config kinds
 };
 
@@ -62,6 +67,7 @@ struct PulsarParConfig {
     bool        weighted_fit = false; ///< TEMPO2 fitMode: 0 = unweighted (default)
     bool        all_glitch_fit = false; ///< TEMPO2 -allglitch (forceAlwaysFitForGlitches):
                                           ///< fit glitch params even outside the data span
+    bool        ecl_coord = false;    ///< ecliptic coordinate par (ELONG/ELAT family seen)
     int         ifunc_mode = 1;       ///< table interpolation mode: 1 = sinc,
                                       ///< 2 = linear (TEMPO2 param_ifunc.val[0])
 };

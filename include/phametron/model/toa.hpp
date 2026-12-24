@@ -56,6 +56,8 @@ struct ToaCache {
     // --- barycentric_time stage ----------------------------------------------
     MJD  barycentric_arrival_time{};   ///< BAT (TEMPO2's `bat`; TDB-ish scale)
     bool barycentric_time_ready = false;
+    double shklovskii_seconds = 0;     ///< TEMPO2 obsn.shklovskii (secularMotion;
+                                       ///  bbat = bat - shklovskii/86400)
     double roemer_seconds = 0;         ///< TEMPO2 obsn.roemer
     double shapiro_sun_seconds = 0;    ///< TEMPO2 obsn.shapiroDelaySun
     double shapiro_planets_seconds = 0;///< TEMPO2 planetShapiro * sum(planet terms)

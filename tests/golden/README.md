@@ -77,6 +77,40 @@ T2-DD ≤ 6.5e-9、T2-ELL1H ≤ 6.4e-9（内嵌 Kopeikin/FW10 一致）、ELL1k 
 G4b 数据：g4_binary/{btj,btx,ell1k,mss,t2_dd,t2_ell1h}.par（tempo2 侧运行需
 -nofit；注意 ELL1k 大小写不敏感匹配）。
 
+## G2b — 黄道坐标（M5f，g2_ecliptic/）
+
+ELONG/ELAT/PMELONG/PMELAT（别名 LAMBDA/BETA/PMLAMBDA/PMBETA）。TEMPO2 的
+方案是读入直通（ELONG 度值直接当 RAJ 弧度存）+ 所有太阳系向量 equ2ecl
+旋转——一个刚体旋转，几何上等价于把脉冲星方向真转换到赤道系；Phametron
+走后者（读入时转换，倾角 84381.4059″），下游保持纯赤道系。混用两系报错；
+ELONG/ELAT 须成对（tempo2 的伪系单坐标模式不做）。
+
+数据：`g2_ecliptic/ecl_coe.par`（J0000+0000 位置的反变换 + coe tim）；
+参考 `t2_eclc_ref.dat`。
+
+结果（2026-12-24）：nofit 残差 const 0.618 μs + spread 6.45 ns（底座级，
+与 G2 赤道坐标完全同级）；'coe' 数据拟合 ELONG/ELAT（→RAJ/DECJ 列）：
+F0 rel 1.4e-13，RAJ/DECJ 解与误差逐位一致。注意 '@'（质心）TOA 拟合位置
+参数时两边列都退化为 NaN（earth 向量为零）——非真实用法，tempo2 自身
+同样如此。
+
+## G6c — Shklovskii/DSHK（M5e，g6_dshk/）
+
+`stage_shklovskii`（secularMotion.C 逐位移植）：DSHK 设置且任一自行分量设置时，
+`shklovskii = t0²/2/c × DSHK×kpc2m × (PMRA²+PMDEC²)×mas_yr2rad_s²`，
+`t0 = (bat − POSEPOCH)×86400`（POSEPOCH 默认 PEPOCH），对所有 TOA 无差别生效
+（含 '@'——tempo2 的 obsn 循环不区分）；`bbat = bat − shklovskii/86400`。
+拟合走 stdPosition 列（t2fit_position.C param_dshk 分支）+ simpleAdd 更新。
+
+数据：`g6_dshk/dshk.par`（G1 minimal + PMRA 10/PMDEC −5/DSHK 0.5）+
+`minimal.tim`；参考 `t2_shk_ref.dat`（tempo2 nofit）。
+
+结果（2026-12-24）：nofit 残差 **8/8 逐位一致（0.000e+00）**；设计矩阵
+DSHK 列与 tempo2 逐值一致（列序不同：pham 按注册表序）。**拟合 DSHK 时
+系统病态**：DSHK 列量级 ~1e-8 与 F1 列 ~1e11 条件数悬殊，QR 与 SVD 取不同
+最小范数解（DEVIATIONS #20）——列一致、解发散是数学性质；且 POSEPOCH
+默认 = PEPOCH 时 DSHK 列与 F1 列完全共线（系统奇异）。
+
 ## G6b — glitch（M5d，g6_glitch/）
 
 `GlitchComponent`（TEMPO2 formResiduals.C phase4 逐位移植）：GLEP_n 门控

@@ -205,6 +205,131 @@ AstrometricDelays compute_astrometric_delays(const PulsarSkyState& sky_state,
     return out;
 }
 
+// Ecliptic -> equatorial conversion (see the descriptor block below for the
+// rationale). Obliquity 84381.4059 arcsec; arcsec2rad = pi/648000 exactly as
+// in tempo2Util.C's equ2ecl/ecl2equ.
+void convert_and_store_position(TimingModel& model, long_double elong_deg,
+                                long_double elat_deg, bool fitted) {
+    constexpr long_double kArcsecToRad = M_PI / 648000.0L;
+    constexpr long_double kObliquityArcsec = 84381.4059L;
+    const long_double ce = std::cos(kObliquityArcsec * kArcsecToRad);
+    const long_double se = std::sin(kObliquityArcsec * kArcsecToRad);
+    const long_double lam  = elong_deg * M_PI / 180.0L;
+    const long_double beta = elat_deg * M_PI / 180.0L;
+
+    // Direction in the ecliptic frame, rotated into equatorial (ecl2equ:
+    // y_eq = ce*y - se*z, z_eq = se*y + ce*z, x unchanged).
+    const long_double x = std::cos(beta) * std::cos(lam);
+    const long_double y = std::cos(beta) * std::sin(lam);
+    const long_double z = std::sin(beta);
+    const long_double x_eq = x;
+    const long_double y_eq = ce * y - se * z;
+    const long_double z_eq = se * y + ce * z;
+
+    ParameterValue raj;
+    raj.name = "RAJ";
+    raj.value = std::atan2(y_eq, x_eq);
+    raj.is_set = true;
+    raj.is_fitted = fitted;
+    model.set_parameter(std::move(raj));
+    ParameterValue decj;
+    decj.name = "DECJ";
+    decj.value = std::asin(z_eq);
+    decj.is_set = true;
+    decj.is_fitted = fitted;
+    model.set_parameter(std::move(decj));
+}
+
+void convert_and_store_pm(TimingModel& model, long_double pmelong,
+                          long_double pmelat, bool fitted) {
+    constexpr long_double kArcsecToRad = M_PI / 648000.0L;
+    constexpr long_double kObliquityArcsec = 84381.4059L;
+    const long_double ce = std::cos(kObliquityArcsec * kArcsecToRad);
+    const long_double se = std::sin(kObliquityArcsec * kArcsecToRad);
+    const ParameterValue* raj = model.find_parameter("RAJ");
+    const ParameterValue* decj = model.find_parameter("DECJ");
+    const ParameterValue* elong = model.find_parameter("ELONG");
+    const ParameterValue* elat = model.find_parameter("ELAT");
+    if (raj == nullptr || !raj->is_set || decj == nullptr || !decj->is_set ||
+        elong == nullptr || !elong->is_set || elat == nullptr || !elat->is_set) {
+        PHAMETRON_THROW(ParFileError,
+                        "PMELONG/PMELAT require ELONG/ELAT (position first)");
+    }
+    const long_double lam  = elong->value * M_PI / 180.0L;
+    const long_double beta = elat->value * M_PI / 180.0L;
+
+    // Angular-velocity vector in the ecliptic frame (mas/yr carried through):
+    // v = mu_lambda * lambda_hat + mu_beta * beta_hat.
+    const long_double vx = -pmelong * std::sin(lam) - pmelat * std::cos(lam) * std::sin(beta);
+    const long_double vy = pmelong * std::cos(lam) - pmelat * std::sin(lam) * std::sin(beta);
+    const long_double vz = pmelat * std::cos(beta);
+    // ecl2equ rotation.
+    const long_double vx_eq = vx;
+    const long_double vy_eq = ce * vy - se * vz;
+    const long_double vz_eq = se * vy + ce * vz;
+
+    // Project onto the equatorial RA/DEC directions.
+    const long_double ra_rad = raj->value;
+    const long_double dec_rad = decj->value;
+    const long_double ra_dot =
+        vx_eq * -std::sin(ra_rad) + vy_eq * std::cos(ra_rad);
+    const long_double dec_dot =
+        vx_eq * -std::sin(dec_rad) * std::cos(ra_rad) +
+        vy_eq * -std::sin(dec_rad) * std::sin(ra_rad) +
+        vz_eq * std::cos(dec_rad);
+
+    ParameterValue pmra;
+    pmra.name = "PMRA";
+    pmra.value = ra_dot / std::cos(dec_rad);
+    pmra.is_set = true;
+    pmra.is_fitted = fitted;
+    model.set_parameter(std::move(pmra));
+    ParameterValue pmdec;
+    pmdec.name = "PMDEC";
+    pmdec.value = dec_dot;
+    pmdec.is_set = true;
+    pmdec.is_fitted = fitted;
+    model.set_parameter(std::move(pmdec));
+}
+
+void apply_ecliptic_pair(TimingModel& model, const ParsedParLine& line) {
+    const std::string name = normalize_param_name(line.name);
+    if (!model.config().ecl_coord) {
+        // First ecliptic line: reject pre-existing equatorial values
+        // (TEMPO2 readParfile "Cannot mix ecliptic and equatorial coordinates").
+        for (const char* rival : {"RAJ", "DECJ", "PMRA", "PMDEC"}) {
+            const ParameterValue* rival_value = model.find_parameter(rival);
+            if (rival_value != nullptr && rival_value->is_set) {
+                PHAMETRON_THROW(ParFileError,
+                                "cannot mix ecliptic and equatorial coordinates");
+            }
+        }
+        model.config().ecl_coord = true;
+    }
+    ParameterValue raw;
+    raw.name   = name;
+    raw.value  = parse_number_strict(line.value_text, name + " value");
+    raw.is_set = true;
+    raw.is_fitted = line.fit_flag > 0;
+    raw.fit_flag  = line.fit_flag;
+    raw.hide_from_output = true;
+    model.set_parameter(std::move(raw));
+
+    // Convert as soon as both members of a pair are present (any line order).
+    const ParameterValue* elong = model.find_parameter("ELONG");
+    const ParameterValue* elat = model.find_parameter("ELAT");
+    if (elong != nullptr && elong->is_set && elat != nullptr && elat->is_set) {
+        convert_and_store_position(model, elong->value, elat->value,
+                                   elong->is_fitted || elat->is_fitted);
+    }
+    const ParameterValue* melong = model.find_parameter("PMELONG");
+    const ParameterValue* melat = model.find_parameter("PMELAT");
+    if (melong != nullptr && melong->is_set && melat != nullptr && melat->is_set) {
+        convert_and_store_pm(model, melong->value, melat->value,
+                             melong->is_fitted || melat->is_fitted);
+    }
+}
+
 void register_astrometry_descriptors(ParameterRegistry& registry) {
     // RAJ/DECJ: parse h:m:s / d:m:s into radians at read time (TEMPO2
     // readValue: turn_deg(hms_turn(...))*pi/180). Replaces the M1 verbatim
@@ -217,6 +342,10 @@ void register_astrometry_descriptors(ParameterRegistry& registry) {
         d.description = "Pulsar right ascension, J2000, parsed from h:m:s";
         d.reference   = "Edwards et al. 2006, Section 2.2";
         d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+            if (model.config().ecl_coord) {
+                PHAMETRON_THROW(ParFileError,
+                                "cannot mix ecliptic and equatorial coordinates");
+            }
             ParameterValue value;
             value.name    = "RAJ";
             value.value   = parse_hms_turn(line.value_text) * M_PI / 180.0;
@@ -250,6 +379,18 @@ void register_astrometry_descriptors(ParameterRegistry& registry) {
     for (const char* pm_name : {"PMRA", "PMDEC", "PMRA2", "PMDEC2", "PX"}) {
         ParameterDescriptor d;
         d.name        = pm_name;
+        d.apply       = [pm_name](TimingModel& model, const ParsedParLine& line) {
+            if (model.config().ecl_coord) {
+                PHAMETRON_THROW(ParFileError,
+                                "cannot mix ecliptic and equatorial coordinates");
+            }
+            ParameterValue value;
+            value.name        = normalize_param_name(line.name);
+            value.value       = parse_number_strict(line.value_text, value.name + " value");
+            value.is_set      = true;
+            value.is_fitted   = line.fit_flag > 0;
+            model.set_parameter(std::move(value));
+        };
         d.units       = std::string(pm_name).rfind("PM", 0) == 0
                             ? (std::string(pm_name).back() == '2' ? "mas/yr^2" : "mas/yr")
                             : "mas";
@@ -261,6 +402,72 @@ void register_astrometry_descriptors(ParameterRegistry& registry) {
             ParameterValue value;
             value.name        = normalize_param_name(line.name);
             value.value       = parse_number_strict(line.value_text, value.name + " value");
+            value.is_set      = true;
+            value.is_fitted   = line.fit_flag > 0;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(d));
+    }
+    // Ecliptic coordinates (readParfile.C ELONG/ELAT/PMELONG/PMELAT, aliases
+    // LAMBDA/BETA/PMLAMBDA/PMBETA). TEMPO2 stores them verbatim into
+    // RAJ/DECJ/PMRA/PMDEC and rotates every solar-system vector by equ2ecl —
+    // a rigid rotation, geometrically identical to converting the pulsar
+    // direction into true equatorial values, which is what we do here so the
+    // downstream chain stays equatorial. Obliquity ECLIPTIC_OBLIQUITY_VAL =
+    // 84381.4059 arcsec (tempo2Util.C arcsec2rad = pi/648000).
+    {
+        ParameterDescriptor d;
+        d.name        = "ELONG";
+        d.aliases     = {"LAMBDA"};
+        d.units       = "deg";
+        d.description = "Ecliptic longitude (converted to RAJ at read time)";
+        d.reference   = "Edwards et al. 2006, Section 2.2";
+        d.apply       = &apply_ecliptic_pair;
+        registry.add(std::move(d));
+    }
+    {
+        ParameterDescriptor d;
+        d.name        = "ELAT";
+        d.aliases     = {"BETA"};
+        d.units       = "deg";
+        d.description = "Ecliptic latitude (converted to DECJ at read time)";
+        d.reference   = "Edwards et al. 2006, Section 2.2";
+        d.apply       = &apply_ecliptic_pair;
+        registry.add(std::move(d));
+    }
+    {
+        ParameterDescriptor d;
+        d.name        = "PMELONG";
+        d.aliases     = {"PMLAMBDA"};
+        d.units       = "mas/yr";
+        d.description = "Ecliptic proper motion in longitude (converted to PMRA)";
+        d.reference   = "Edwards et al. 2006, Section 2.2";
+        d.apply       = &apply_ecliptic_pair;
+        registry.add(std::move(d));
+    }
+    {
+        ParameterDescriptor d;
+        d.name        = "PMELAT";
+        d.aliases     = {"PMBETA"};
+        d.units       = "mas/yr";
+        d.description = "Ecliptic proper motion in latitude (converted to PMDEC)";
+        d.reference   = "Edwards et al. 2006, Section 2.2";
+        d.apply       = &apply_ecliptic_pair;
+        registry.add(std::move(d));
+    }
+    {
+        // readParfile.C:865 — Shklovskii distance (kpc), consumed by the
+        // secularMotion port (stage_shklovskii) and fit like a position
+        // parameter (t2FitFunc_stdPosition's param_dshk case).
+        ParameterDescriptor d;
+        d.name        = "DSHK";
+        d.units       = "kpc";
+        d.description = "Shklovskii correction distance";
+        d.reference   = "Edwards et al. 2006, Section 2.2";
+        d.apply       = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name        = "DSHK";
+            value.value       = parse_number_strict(line.value_text, "DSHK value");
             value.is_set      = true;
             value.is_fitted   = line.fit_flag > 0;
             model.set_parameter(std::move(value));

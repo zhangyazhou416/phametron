@@ -282,7 +282,7 @@ int main(int argc, char** argv) {
             // -epoch: re-reference the expansions (updateEpoch port).
             if (!epoch_spec.empty()) {
                 const phametron::MJD new_epoch =
-                    phametron::resolve_epoch_specification(tim.toas, epoch_spec);
+                    phametron::resolve_epoch_specification(model, tim.toas, epoch_spec);
                 phametron::update_epoch(model, new_epoch);
                 PHAMETRON_LOG_INFO("cli", "-epoch {}: PEPOCH re-set to {:.8f}",
                                    epoch_spec, static_cast<double>(new_epoch.days));

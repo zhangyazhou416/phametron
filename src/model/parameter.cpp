@@ -155,6 +155,27 @@ void apply_t2c(TimingModel& model, const ParsedParLine& line) {
 }
 
 void register_core_descriptors(ParameterRegistry& registry) {
+    // START/FINISH (t2Fit.C getFitData): fit-range markers, never fitted
+    // themselves (no design-matrix columns). Raw fit flag semantics:
+    // 1 = bound applies in SAT, 2 = bound applies in BAT.
+    for (const char* name : {"START", "FINISH"}) {
+        ParameterDescriptor d;
+        d.name        = name;
+        d.units       = "MJD";
+        d.description = std::string(name) == "START"
+                            ? "Fit range start (raw fit flag: 1 = SAT, 2 = BAT)"
+                            : "Fit range end (raw fit flag: 1 = SAT, 2 = BAT)";
+        d.apply       = [name](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name      = name;
+            value.value     = parse_number_strict(line.value_text, std::string(name) + " value");
+            value.is_set    = true;
+            value.is_fitted = line.fit_flag > 0;
+            value.fit_flag  = line.fit_flag;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(d));
+    }
     {
         ParameterDescriptor d;
         d.name        = "PSRJ";

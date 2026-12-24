@@ -28,18 +28,39 @@ double fit_column_std_freq(const TimingModel& model, double x_days, int k);
 /// Astrometric derivative columns (t2FitFunc_stdPosition) for one TOA.
 /// `psr_position` is the PM-propagated unit vector; `earth_ssb` the
 /// second-pass Earth state (light seconds). Returns the column value for
-/// the requested canonical name (RAJ/DECJ/PMRA/PMDEC/PX).
+/// the requested canonical name (RAJ/DECJ/PMRA/PMDEC/PMRA2/PMDEC2/PX/DSHK).
 double fit_column_std_position(const TimingModel& model,
                                const ToaCache& cache,
-                               const std::string& canonical_name,
-                               double x_days);
+                               const std::string& canonical_name);
 
-/// Binary-model derivative column: dispatches to the active model's
-/// param>=0 branch (TEMPO2 t2FitFunc_binaryModels). Returns 0 when the
-/// model has no derivative for that parameter.
-long_double fit_column_binary(const TimingModel& model,
-                              const ToaCache& cache,
-                              const std::string& canonical_name,
-                              double x_days);
+// ---------------------------------------------------------------------------
+// Table-driven column dispatch (t2fit.C fillFitInfo's param->derivative
+// switch, table-shaped): every fitted parameter maps to one family, and
+// every family is a per-row value function of the cell context.
+// ---------------------------------------------------------------------------
+
+/// Everything one design-matrix cell needs (the t2FitFunc_* signature).
+struct ColumnContext {
+    const TimingModel& model;             ///< full model (ranges, F0, binary)
+    const ToaInput&    toa;               ///< observer data (SAT for ranges)
+    const ToaCache&    cache;             ///< derived data (BAT, matches, vectors)
+    const std::string& param_name;        ///< canonical name of the column
+    std::size_t        observation_index; ///< position in the TOA sequence
+    double             x_days;            ///< bbat - PEPOCH (days)
+};
+
+enum class ColumnFamily {
+    Std,     ///< F*/RAJ/DECJ/PM*/PX/DSHK/DM/binary (t2FitFunc_std*)
+    Jump,    ///< JUMP<k> (t2FitFunc_jump)
+    Dmx,     ///< DMX_<nnnn> (t2FitFunc_dmx)
+    Glitch,  ///< GLxxx_n (t2FitFunc_stdGlitch)
+    Marker,  ///< START/FINISH/ELONG family: range markers, never columns
+};
+
+/// Map a canonical parameter name to its column family.
+ColumnFamily fit_column_family(const std::string& canonical_name);
+
+/// One cell's column value.
+double fit_column_value(ColumnFamily family, const ColumnContext& ctx);
 
 } // namespace phametron
