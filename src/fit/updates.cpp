@@ -4,10 +4,12 @@
 
 #include "phametron/fit/fitter.hpp"
 #include "phametron/fit/fit_columns.hpp"
+#include "phametron/model/glitch.hpp"
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace phametron {
@@ -69,6 +71,20 @@ void apply_parameter_updates(TimingModel& model,
         // --- DMX steps (t2UpdateFunc_simpleAdd via param_dmx) ---------------
         if (name.rfind("DMX_", 0) == 0 && name.size() == 8) {
             add_value(model, name, val, err);
+            continue;
+        }
+
+        // --- glitch parameters (t2UpdateFunc_simpleMinus; GLF2 via
+        // t2UpdateFunc_stdGlitch with F = 1e27) ------------------------------
+        if (parse_glitch_parameter(name).kind != GlitchParamKind::None) {
+            const GlitchParamRef ref = parse_glitch_parameter(name);
+            const double factor = ref.kind == GlitchParamKind::FreqDot2 ? 1.0e27 : 1.0;
+            ParameterValue& parameter = mutable_parameter(model, name);
+            parameter.value -= val * factor;
+            parameter.is_set = true;
+            if (err >= 0) {
+                parameter.uncertainty = err * factor;
+            }
             continue;
         }
 

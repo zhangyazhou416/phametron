@@ -110,7 +110,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | 轨道 | PB/T0/A1/ECC/OM 及导数 PBDOT XPBDOT A1DOT A2DOT OMDOT；ELL1 系 EPS1 EPS2 TASC；FB0–FBn | 各 `BinaryModel` 注册 |
 | 跳变 | JUMP FDJUMP TOFFSET BPJ 系、PHASEJUMP | `JumpModel`（值/段/旗标） |
 | 相位参考 | TZRMJD TZRFRQ TZRSITE、REFPHS mean/TZR、START FINISH TRACK | `PhaseReference`（显式策略枚举） |
-| 脉冲星演化 | GLITCH 系 GLEP GLPH GLF0 GLF1 GLF2 GLTD GLF0D（含 2/3 重） | `GlitchComponent` |
+| 脉冲星演化 | GLITCH 系 GLEP GLPH GLF0 GLF1 GLF2 GLTD GLF0D（含 2/3 重，**已落地 M5d**：`GlitchComponent`，残差/拟合列逐位对拍，`-allglitch` 绕过数据跨度门控；NUDOT 过渡族未做） | `GlitchComponent` |
 | 波形/插值 | WAVE 系、IFUNC、DMMODEL、TEL_DX/DY/DZ、TELX/Y/Z、QUAD_IFUNC | `TabulatedFunctionComponent` 族 |
 | 引力波 | GWSINGLE CGW H3 H4 NHARM STIG GWM 系 | `GravitationalWaveComponent` 族 |
 | 太阳风 | NE_SW NE_SW_SIN NE_SW_IFUNC SWGP | `SolarWindModel` |

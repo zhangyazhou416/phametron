@@ -22,6 +22,7 @@
 
 #include "phametron/fit/fitter.hpp"
 #include "phametron/fit/fit_columns.hpp"
+#include "phametron/model/glitch.hpp"
 #include "phametron/model/timing_model.hpp"
 #include "phametron/model/spindown.hpp"
 
@@ -30,6 +31,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace phametron {
 
@@ -259,6 +261,131 @@ DesignMatrix build_design_matrix(const TimingModel&          model,
         design.columns.push_back(std::move(column));
     }
 
+    // Glitch columns (t2FitFunc_stdGlitch): phase/frequency jumps anchored at
+    // GLEP_n plus exponential-decay terms. A fitted glitch parameter gets a
+    // column only when its GLEP_n lies strictly inside the fit range — the
+    // first/last TOA SAT while START/FINISH parameters are not yet ported
+    // (TEMPO2 auto-fills them from the data span) — or when all_glitch_fit
+    // is set (-allglitch / forceAlwaysFitForGlitches). Outside glitches are
+    // warned about and refused (t2fit.C logwarn).
+    {
+        long_double span_first = 0;
+        long_double span_last = 0;
+        bool span_ready = false;
+        for (const std::size_t obs : design.observation_indices) {
+            const long_double sat = toas[obs].site_arrival_time.days;
+            if (!span_ready || sat < span_first) {
+                span_first = sat;
+            }
+            if (!span_ready || sat > span_last) {
+                span_last = sat;
+            }
+            span_ready = true;
+        }
+        const bool bypass_range_check = model.config().all_glitch_fit;
+        for (int n = 1; n <= kMaxGlitches; ++n) {
+            const ParameterValue* glep =
+                model.find_parameter(glitch_parameter_name(GlitchParamKind::Epoch, n));
+            if (glep == nullptr || !glep->is_set) {
+                continue;
+            }
+            if (!bypass_range_check &&
+                (glep->value <= span_first || glep->value >= span_last)) {
+                PHAMETRON_LOG_WARN("fit", "refusing to fit for glitch {} which is "
+                                   "outside of start/finish range ({:.2f})",
+                                   n, static_cast<double>(glep->value));
+                continue;
+            }
+            for (int slot = 0; slot < 11; ++slot) {
+                // 0 GLPH, 1 GLF0, 2 GLF1, 3 GLF2, then GLTD/GLTD2/GLTD3,
+                // GLF0D/GLF0D2/GLF0D3 — any of these fitted gets a column.
+                static constexpr GlitchParamKind kSlotKinds[11] = {
+                    GlitchParamKind::Phase, GlitchParamKind::Freq,
+                    GlitchParamKind::FreqDot, GlitchParamKind::FreqDot2,
+                    GlitchParamKind::Tau, GlitchParamKind::Tau, GlitchParamKind::Tau,
+                    GlitchParamKind::Decay, GlitchParamKind::Decay, GlitchParamKind::Decay,
+                    GlitchParamKind::Epoch,
+                };
+                static constexpr int kSlotFamilies[11] = {0, 0, 0, 0, 0, 1, 2, 0, 1, 2, 0};
+                const GlitchParamKind kind = kSlotKinds[slot];
+                const int family = kSlotFamilies[slot];
+                if (kind == GlitchParamKind::Epoch) {
+                    continue;  // GLEP itself is never fitted
+                }
+                const std::string name = glitch_parameter_name(kind, n, family);
+                const ParameterValue* parameter = model.find_parameter(name);
+                if (parameter == nullptr || !parameter->is_set || !parameter->is_fitted) {
+                    continue;
+                }
+
+                const long_double f0 = model.numeric_or("F0", 0.0L);
+                FitColumn column;
+                column.parameter_name = name;
+                column.values.resize(nfit);
+                bool goodcolumn = false;
+                for (std::size_t row = 0; row < nfit; ++row) {
+                    const std::size_t obs = design.observation_indices[row];
+                    const long_double bbat = caches[obs].barycentric_arrival_time.days;
+                    double value = 0.0;
+                    if (bbat >= glep->value) {
+                        // dt1 = (bbat-GLEP)*86400 (the fit columns use the
+                        // plain bbat difference — no torb — exactly as
+                        // TEMPO2's t2FitFunc_stdGlitch does).
+                        const long_double dt1 = (bbat - glep->value) * 86400.0L;
+                        switch (kind) {
+                            case GlitchParamKind::Phase:
+                                value = static_cast<double>(1.0L / f0);
+                                break;
+                            case GlitchParamKind::Freq:
+                                value = static_cast<double>(dt1 / f0);
+                                break;
+                            case GlitchParamKind::FreqDot:
+                                value = static_cast<double>(0.5L * dt1 * dt1 / f0);
+                                break;
+                            case GlitchParamKind::FreqDot2:
+                                // 1.0L/6.0 here (long double) — the column
+                                // side of TEMPO2's scaled GLF2 variable.
+                                value = static_cast<double>(
+                                    (1.0L / 6.0L) * std::pow(dt1 / 1.0e9L, 3) / f0);
+                                break;
+                            case GlitchParamKind::Tau:
+                            case GlitchParamKind::Decay: {
+                                const long_double tau = model.numeric_or(
+                                    glitch_parameter_name(GlitchParamKind::Tau, n, family),
+                                    0.0L);
+                                const long_double decay = model.numeric_or(
+                                    glitch_parameter_name(GlitchParamKind::Decay, n, family),
+                                    0.0L);
+                                const long_double expf =
+                                    tau != 0.0L
+                                        ? std::exp(-dt1 / 86400.0L / tau)
+                                        : 1.0L;
+                                if (kind == GlitchParamKind::Decay) {
+                                    value = static_cast<double>(
+                                        tau * 86400.0L * (1.0L - expf) / f0);
+                                } else {
+                                    value = static_cast<double>(
+                                        decay * 86400.0L *
+                                            (1.0L - (1.0L + dt1 / 86400.0L / tau) * expf) /
+                                        f0);
+                                }
+                                break;
+                            }
+                            default:
+                                break;
+                        }
+                        goodcolumn = true;
+                    }
+                    column.values[row] = value;
+                }
+                if (!goodcolumn) {
+                    continue;
+                }
+                design.columns.push_back(std::move(column));
+            }
+        }
+    }
+
     // Fitted parameters in registration order (TEMPO2's fillFitInfo walks
     // the parameter enum; the registry order is our equivalent).
     const long_double pepoch = model.spin_reference_epoch().days;
@@ -266,9 +393,11 @@ DesignMatrix build_design_matrix(const TimingModel&          model,
         if (!parameter.is_fitted) {
             continue;
         }
-        // JUMP<k> and DMX_XXXX columns were appended explicitly above (they
-        // carry per-TOA match/range logic the generic dispatch can't express).
-        if (name.rfind("JUMP", 0) == 0 || name.rfind("DMX_", 0) == 0) {
+        // JUMP<k>/DMX_XXXX/GLxxx_n columns were appended explicitly above
+        // (they carry per-TOA match/range/anchor logic the generic dispatch
+        // can't express).
+        if (name.rfind("JUMP", 0) == 0 || name.rfind("DMX_", 0) == 0 ||
+            parse_glitch_parameter(name).kind != GlitchParamKind::None) {
             continue;
         }
         FitColumn column;

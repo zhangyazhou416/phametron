@@ -17,6 +17,7 @@ set(PHAMETRON_MODEL_SOURCES
     binary/ell1k.cpp
     binary/mss.cpp
     binary/t2.cpp
+    glitch.cpp
     jump.cpp
     parameter.cpp
     phase_reference.cpp

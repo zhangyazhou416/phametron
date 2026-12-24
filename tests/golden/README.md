@@ -77,6 +77,29 @@ T2-DD ≤ 6.5e-9、T2-ELL1H ≤ 6.4e-9（内嵌 Kopeikin/FW10 一致）、ELL1k 
 G4b 数据：g4_binary/{btj,btx,ell1k,mss,t2_dd,t2_ell1h}.par（tempo2 侧运行需
 -nofit；注意 ELL1k 大小写不敏感匹配）。
 
+## G6b — glitch（M5d，g6_glitch/）
+
+`GlitchComponent`（TEMPO2 formResiduals.C phase4 逐位移植）：GLEP_n 门控
+（`tp >= tgl`，tp 含 torb）、GLPH/GLF0/GLF1/GLF2 多项式项、GLTD_n×GLF0D_n
+指数衰减族（2/3 重指数按 TEMPO2 的 double 截断精度复刻）、GLTD=0 时 GLF0D
+项消失的怪癖照搬。拟合列 = t2FitFunc_stdGlitch 逐式移植（GLF2 的
+1e9 缩放列 + 1e27 更新因子）；GLEP 在数据跨度外拒绝拟合列（警告文本同
+tempo2），`-allglitch` 绕过门控。
+
+数据：`g6_glitch/glitch.par`（G1 minimal + GLEP_1=55270、GLPH_1/GLF0_1 拟合、
+GLF1_1/GLTD_1/GLF0D_1 固定）+ `minimal.tim`；参考文件 `t2_glitch_ref.dat`/
+`t2_postfit.par` 由 tempo2 生成。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_glitch/* "$tmp"/ && cd "$tmp"
+tempo2 -f glitch.par minimal.tim -residuals -outpar t2.par   # 参考已入库
+phametron/build/debug/apps/pham -f glitch.par minimal.tim -o pham.par -residuals
+```
+
+M5d 结果（2026-12-24）：nofit 残差 **8/8 逐位一致（0.000e+00）**；fit
+postfit 残差 **逐位一致**，GLPH_1/GLF1_1/GLTD_1/GLF0D_1/F0 逐位一致，
+GLF0_1 相对差 1.4e-13（QR/SVD 舍入级）。单元测试 test_glitch（10 个分组）。
+
 ## G6 — jump/dmx/色散（M4b，rich.tim 24 TOA）
 
 M4b 引入 TEMPO2 的 JUMP（条件跳变）、DMX（色散区间步）与 **ISM 色散延迟

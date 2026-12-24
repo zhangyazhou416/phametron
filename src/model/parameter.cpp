@@ -75,6 +75,7 @@ const ParameterDescriptor* ParameterRegistry::lookup(const std::string& name) co
 // other translation units (namespace phametron, not anonymous).
 void register_astrometry_descriptors(ParameterRegistry& registry);
 void register_binary_descriptors(ParameterRegistry& registry);
+void register_glitch_descriptors(ParameterRegistry& registry);   // glitch.cpp
 
 namespace {
 // Forward declarations of the per-component registration hooks.
@@ -87,6 +88,7 @@ const ParameterRegistry& global_registry() {
         ParameterRegistry registry;
         register_core_descriptors(registry);
         register_spindown_descriptors(registry);
+        register_glitch_descriptors(registry);
         register_phase_reference_descriptors(registry);
         register_astrometry_descriptors(registry);
         register_binary_descriptors(registry);

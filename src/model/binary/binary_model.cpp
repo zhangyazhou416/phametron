@@ -25,6 +25,7 @@
 #include "phametron/core/error.hpp"
 
 #include <cmath>
+#include <cstdio>
 
 namespace phametron {
 

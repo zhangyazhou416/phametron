@@ -28,6 +28,13 @@ target_link_libraries(test_spindown PRIVATE
 )
 add_test(NAME spindown_phase COMMAND test_spindown)
 
+add_executable(test_glitch unit/test_glitch.cpp)
+target_link_libraries(test_glitch PRIVATE
+    phametron::model
+    phametron_warnings
+)
+add_test(NAME glitch_phase COMMAND test_glitch)
+
 add_executable(test_parfile unit/test_parfile.cpp)
 target_compile_definitions(test_parfile PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
 target_link_libraries(test_parfile PRIVATE

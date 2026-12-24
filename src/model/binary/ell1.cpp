@@ -12,6 +12,7 @@
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace phametron {

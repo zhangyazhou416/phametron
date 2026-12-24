@@ -2,6 +2,7 @@
 
 #include "phametron/model/timing_model.hpp"
 #include "phametron/model/binary/binary_model.hpp"
+#include "phametron/model/glitch.hpp"
 #include "phametron/model/spindown.hpp"
 
 #include "internal/log_macros.hpp"
@@ -14,6 +15,7 @@ TimingModel::TimingModel() {
     // (astrometry, solar system) and M3 the binary components — this
     // constructor is where the composition grows, nowhere else changes.
     phase_components_.push_back(std::make_unique<SpindownComponent>());
+    phase_components_.push_back(std::make_unique<GlitchComponent>());
 }
 
 void TimingModel::set_parameter(ParameterValue value) {

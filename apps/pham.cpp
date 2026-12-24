@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
     bool        qrfit = false;                 // -qrfit (accepted; QR is default)
     bool        svdfit = false;                // -svdfit (warn: QR used)
     std::string covariance_file;               // -dcf/-chol (error: M5+)
-    bool        allglitch = false;             // -allglitch (warn)
+    bool        allglitch = false;             // -allglitch (fit glitches anywhere)
     bool        debug_flag = false;            // -debug/-tcheck
     bool        want_version = false;          // -v
 
@@ -131,7 +131,7 @@ int main(int argc, char** argv) {
     app.add_option("--dcf,--chol", covariance_file,
                    "covariance function file for cholesky fitting (M5+ — errors out)");
     app.add_flag("--allglitch", allglitch,
-                 "fit all glitch parameters (accepted; glitch model not implemented yet)");
+                 "fit glitch parameters even outside the data span (TEMPO2 -allglitch)");
     app.add_flag("--debug", debug_flag,
                  "full debug logging + residuals.dat (TEMPO2 -debug)");
     app.add_flag("--tcheck", debug_flag, "stage timing (accepted; not implemented yet)");
@@ -176,10 +176,6 @@ int main(int argc, char** argv) {
     if (svdfit) {
         PHAMETRON_LOG_WARN("cli", "-svdfit: SVD solver not implemented; the QR solver is used "
                           "(singular systems may pick a different minimum-norm solution)");
-    }
-    if (allglitch) {
-        PHAMETRON_LOG_WARN("cli", "-allglitch: glitch parameters are not implemented yet; "
-                          "nothing to force-fit");
     }
     if (!covariance_file.empty()) {
         PHAMETRON_THROW(NotImplemented,
@@ -318,6 +314,7 @@ int main(int argc, char** argv) {
             // --- fit loop (TEMPO2 t2Fit: nits linearised iterations, each
             // re-forms residuals + design matrix from the updated parameters) --
             model.config().weighted_fit = weighted;
+            model.config().all_glitch_fit = allglitch;
             const bool do_fit = !nofit && phametron::has_fitted_parameters(model);
             std::vector<phametron::ToaCache> caches =
                 phametron::compute_residuals(model, tim.toas, ephemeris.get(), trace_index);

@@ -60,6 +60,8 @@ struct PulsarParConfig {
     bool        planet_shapiro = true; ///< TEMPO2 PLANET_SHAPIRO default
     bool        troposphere = true;   ///< TEMPO2 correctTroposphere default (delay wired M2b)
     bool        weighted_fit = false; ///< TEMPO2 fitMode: 0 = unweighted (default)
+    bool        all_glitch_fit = false; ///< TEMPO2 -allglitch (forceAlwaysFitForGlitches):
+                                          ///< fit glitch params even outside the data span
     int         ifunc_mode = 1;       ///< table interpolation mode: 1 = sinc,
                                       ///< 2 = linear (TEMPO2 param_ifunc.val[0])
 };
