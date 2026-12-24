@@ -58,7 +58,7 @@ cmake --install build/release --prefix ~/.local --component dev       # 只要�
 | 组件 | 文件 |
 |------|------|
 | `runtime` | `<prefix>/bin/pham` —— 命令行程序 · `<prefix>/config/` —— 运行时数据目录 |
-| `dev` | `<prefix>/include/PHAMETRON/` —— 库头文件 |
+| `dev` | `<prefix>/include/phametron/` —— 库头文件 |
 
 安装时同时把数据目录位置写入你的 shell 启动文件，按 `$SHELL` 自动选择：
 

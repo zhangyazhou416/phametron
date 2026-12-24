@@ -60,7 +60,7 @@ What lands where (GNUInstallDirs layout):
 | Component | Files |
 |-----------|-------|
 | `runtime` | `<prefix>/bin/pham` — the CLI · `<prefix>/config/` — the runtime data tree |
-| `dev` | `<prefix>/include/PHAMETRON/` — library headers |
+| `dev` | `<prefix>/include/phametron/` — library headers |
 
 The install also records the data-tree location in your shell startup file,
 detected from `$SHELL`:
