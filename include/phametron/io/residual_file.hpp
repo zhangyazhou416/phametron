@@ -23,4 +23,10 @@ void write_residuals_file(const std::vector<ToaInput>& toas,
                           long_double pepoch_days,
                           const std::string& path);
 
+/// The `--resid` layout: `freq sat residual err site` (MHz, MJD, s, us,
+/// site code), one line per non-deleted TOA.
+void write_resid_file(const std::vector<ToaInput>& toas,
+                      const std::vector<ToaCache>& caches,
+                      const std::string& path);
+
 } // namespace phametron

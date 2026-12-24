@@ -1,0 +1,309 @@
+// pham operations — see operations.hpp. All numerical work lives in the
+// library; each function here maps Options onto library calls.
+
+#include "operations.hpp"
+
+#include "phametron/clock/clock_chain.hpp"
+#include "phametron/core/error.hpp"
+#include "phametron/core/log.hpp"
+#include "phametron/ephemeris/ephemeris.hpp"
+#include "phametron/io/parfile.hpp"
+#include "phametron/io/residual_file.hpp"
+#include "phametron/io/timfile_writer.hpp"
+#include "phametron/model/update_epoch.hpp"
+#include "phametron/pipeline/pipeline.hpp"
+#include "phametron/plot/plot.hpp"
+
+#include "internal/log_macros.hpp"
+
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace phametron::cli {
+
+namespace {
+
+std::string upper_case(std::string text)
+{
+    for (char& c : text) {
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+    return text;
+}
+
+phametron::long_double parse_set_value(const std::string& name, const std::string& text)
+{
+    try {
+        std::size_t consumed = 0;
+        const phametron::long_double value = std::stold(text, &consumed);
+        if (consumed == text.size()) {
+            return value;
+        }
+    } catch (const std::exception&) {
+    }
+    PHAMETRON_THROW(ParFileError, "-set {}: '{}' is not a number", name, text);
+}
+
+std::map<std::string, double> fitted_uncertainties(const TimingModel& model)
+{
+    std::map<std::string, double> uncertainties;
+    for (const auto& [name, parameter] : model.parameters()) {
+        if (parameter.is_fitted && parameter.uncertainty > 0) {
+            uncertainties[name] = parameter.uncertainty;
+        }
+    }
+    return uncertainties;
+}
+
+} // namespace
+
+int prepare_run(Options& options)
+{
+    try {
+        phametron::log::configure_levels(options.log_level.empty() ? "info"
+                                                                   : options.log_level);
+    } catch (const phametron::Error& error) {
+        std::fprintf(stderr, "pham: %s\n", error.what());
+        return 2;
+    }
+
+    // -debug implies full debug logging and the residuals output.
+    if (options.debug) {
+        if (options.log_level.empty()) {
+            phametron::log::configure_levels("debug");
+        }
+        options.residuals_flag = true;
+    }
+
+    if (options.par_tim.size() % 2 != 0) {
+        std::fprintf(stderr,
+                     "pham: -f expects par+tim pairs; got an odd count (%zu)\n",
+                     options.par_tim.size());
+        return 1;
+    }
+
+    // Compatibility warnings / errors for requested-but-absent machinery.
+    try {
+        if (options.svdfit) {
+            PHAMETRON_LOG_WARN(
+                "cli",
+                "-svdfit: SVD solver not implemented; the QR solver is used "
+                "(singular systems may pick a different minimum-norm solution)");
+        }
+        if (!options.covariance_file.empty()) {
+            PHAMETRON_THROW(NotImplemented,
+                            "-dcf/-chol covariance fitting arrives with the noise "
+                            "milestone; file '{}' not applied",
+                            options.covariance_file);
+        }
+    } catch (const phametron::Error&) {
+        phametron::log::flush();
+        return 1;
+    }
+    return 0;
+}
+
+long long apply_set_tokens(phametron::TimingModel& model,
+                           const std::vector<std::string>& tokens)
+{
+    long long nits = 1;
+    for (std::size_t i = 0; i + 1 < tokens.size(); i += 2) {
+        const std::string name = upper_case(tokens[i]);
+        const std::string& raw_value = tokens[i + 1];
+        if (name == "NITS") {
+            nits = std::stoll(raw_value);
+            PHAMETRON_LOG_INFO("cli", "-set NITS {} fit iterations", nits);
+            continue;
+        }
+        phametron::ParameterValue value;
+        value.name = name;
+        value.value = parse_set_value(name, raw_value);
+        value.is_set = true;
+        value.is_fitted = false;
+        model.set_parameter(std::move(value));
+        PHAMETRON_LOG_INFO("cli", "-set {} = {}", name, raw_value);
+    }
+    return nits;
+}
+
+void apply_fit_selection(phametron::TimingModel& model, const Options& options)
+{
+    for (const std::string& raw_name : options.fit_params) {
+        const std::string name = upper_case(raw_name);
+        if (phametron::ParameterValue* parameter = model.find_parameter(name)) {
+            parameter->is_fitted = true;
+        } else {
+            phametron::ParameterValue created;
+            created.name = name;
+            created.value = 0;
+            created.is_set = true;
+            created.is_fitted = true;
+            model.set_parameter(std::move(created));
+        }
+        PHAMETRON_LOG_INFO("cli", "-fit {}", name);
+    }
+    if (options.nofit) {
+        model.clear_fit_flags();
+    }
+}
+
+void apply_model_overrides(phametron::TimingModel& model,
+                           const phametron::TimFile& tim,
+                           const Options& options)
+{
+    if (options.nojump) {
+        const std::size_t removed = model.jump_count();
+        model.clear_jumps();
+        PHAMETRON_LOG_INFO("cli", "-nojump: {} jump(s) removed", removed);
+    }
+    if (!options.clock_realization.empty()) {
+        model.config().clk = options.clock_realization;
+    }
+    for (const std::string& dir : options.clock_dirs) {
+        phametron::add_clock_search_path(dir);
+    }
+    if (!options.epoch_spec.empty()) {
+        const phametron::MJD new_epoch =
+            phametron::resolve_epoch_specification(model, tim.toas, options.epoch_spec);
+        phametron::update_epoch(model, new_epoch);
+        PHAMETRON_LOG_INFO("cli",
+                           "-epoch {}: PEPOCH re-set to {:.8f}",
+                           options.epoch_spec,
+                           static_cast<double>(new_epoch.days));
+    }
+
+    // EPHVER < 5: legacy emulation mode — TDB units, FB90 time ephemeris,
+    // TEMPO T2C, no dilation, no planet Shapiro, no troposphere, NE_SW 9.961.
+    const phametron::ParameterValue* ephver = model.find_parameter("EPHVER");
+    const bool emulate =
+        options.tempo1 || (ephver != nullptr && ephver->is_set && ephver->value < 5.0);
+    if (!emulate) {
+        return;
+    }
+    model.config().units = "TDB";
+    model.config().timeeph = "FB90";
+    model.config().dilate_freq = false;
+    model.config().planet_shapiro = false;
+    model.config().t2c = "TEMPO";
+    model.config().troposphere = false;
+    model.config().ne_sw = 9.961;
+}
+
+std::unique_ptr<phametron::Ephemeris> open_ephemeris(phametron::TimingModel& model,
+                                                     const std::string& override_name)
+{
+    try {
+        std::string ephem_name =
+            model.config().ephem.empty() ? std::string("DE405") : model.config().ephem;
+        if (!override_name.empty()) {
+            ephem_name = override_name;
+            model.config().ephem = ephem_name;
+        }
+        const std::string path = ephem_name.find('/') == std::string::npos
+                                     ? phametron::resolve_ephemeris_path(ephem_name)
+                                     : ephem_name;
+        // readEphemeris.C: one_au *= IFTE_K only in SI units.
+        return phametron::Ephemeris::open(path, model.config().units != "TDB");
+    } catch (const phametron::Error& error) {
+        PHAMETRON_LOG_WARN(
+            "cli",
+            "ephemeris unavailable ({}); '@'-only datasets still work without it",
+            error.what());
+        return nullptr;
+    }
+}
+
+void dump_design_matrix(const DesignMatrix& design, const std::string& path)
+{
+    phametron::write_design_matrix(design, path);
+    PHAMETRON_LOG_INFO("cli", "wrote design matrix to {}", path);
+}
+
+void log_fit_result(const std::vector<ToaInput>& toas,
+                    const std::vector<ToaCache>& caches,
+                    long long nits)
+{
+    const phametron::ResidualSummary summary =
+        phametron::summarize_residuals(toas, caches);
+    const double rms_about_zero =
+        std::sqrt(summary.rms_us * summary.rms_us + summary.mean_us * summary.mean_us);
+    PHAMETRON_LOG_INFO("cli",
+                       "fit: {} iterations, rms postfit = {:.3f} us",
+                       nits,
+                       rms_about_zero);
+}
+
+void print_trace(long long trace_index,
+                 const std::vector<ToaInput>& toas,
+                 const std::vector<ToaCache>& caches)
+{
+    if (trace_index < 0) {
+        return;
+    }
+    const auto index = static_cast<std::size_t>(trace_index);
+    std::printf("%s", phametron::format_trace(index, toas[index], caches[index]).c_str());
+}
+
+void log_residual_summary(const std::vector<ToaInput>& toas,
+                          const std::vector<ToaCache>& caches,
+                          bool postfit)
+{
+    const phametron::ResidualSummary summary =
+        phametron::summarize_residuals(toas, caches);
+    if (summary.count == 0) {
+        return;
+    }
+    PHAMETRON_LOG_INFO("cli",
+                       "{} residuals: {} TOAs, mean = {:.3f} us, rms = {:.3f} us",
+                       postfit ? "postfit" : "prefit",
+                       summary.count,
+                       summary.mean_us,
+                       summary.rms_us);
+}
+
+void write_outputs(const phametron::TimingModel& model,
+                   const phametron::TimFile& tim,
+                   const std::vector<phametron::ToaCache>& caches,
+                   const Options& options)
+{
+    if (!options.resid_path.empty()) {
+        phametron::write_resid_file(tim.toas, caches, options.resid_path);
+        PHAMETRON_LOG_INFO("cli", "wrote residuals to {}", options.resid_path);
+    }
+    if (options.residuals_flag) {
+        phametron::write_residuals_file(tim.toas,
+                                        caches,
+                                        model.numeric_or("PEPOCH", 0.0L),
+                                        "residuals.dat");
+        PHAMETRON_LOG_INFO("cli", "wrote residuals.dat (-residuals format)");
+    }
+    if (!options.plot_device.empty()) {
+        phametron::plot_residuals(phametron::parse_plot_kind(options.plot_kind),
+                                  tim.toas,
+                                  caches,
+                                  options.plot_device,
+                                  model.config().pulsar_name);
+    }
+    if (!options.outpar_path.empty() || options.newpar) {
+        const std::map<std::string, double> uncertainties = fitted_uncertainties(model);
+        if (!options.outpar_path.empty()) {
+            phametron::write_par_file(model, options.outpar_path, uncertainties);
+            PHAMETRON_LOG_INFO("cli", "wrote post-fit par to {}", options.outpar_path);
+        }
+        if (options.newpar) {
+            phametron::write_par_file(model, "new.par", uncertainties);
+            PHAMETRON_LOG_INFO("cli", "wrote new.par (-newpar)");
+        }
+    }
+    if (options.write_tim) {
+        phametron::write_tim_file(tim.toas, "out.tim", model.config().weighted_fit);
+        PHAMETRON_LOG_INFO("cli", "wrote out.tim (-writetim)");
+    }
+}
+
+} // namespace phametron::cli

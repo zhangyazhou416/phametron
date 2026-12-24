@@ -130,6 +130,14 @@ void TimingModel::clear_jumps()
     }
 }
 
+void TimingModel::clear_fit_flags()
+{
+    for (auto& [name, parameter] : parameters_) {
+        (void)name;
+        parameter.is_fitted = false;
+    }
+}
+
 void TimingModel::set_binary_model(const std::string& name)
 {
     const std::string normalized = normalize_param_name(name);

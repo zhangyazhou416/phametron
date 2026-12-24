@@ -1,0 +1,111 @@
+// pham CLI definition — see cli.hpp.
+
+#include "cli.hpp"
+
+#include "phametron/core/log.hpp"
+
+#include <cctype>
+
+namespace phametron::cli {
+
+void init_logging()
+{
+    // Library default is quiet; the CLI is user-facing, so start at Info.
+    phametron::log::Config log_config;
+    log_config.default_level = phametron::log::Level::Info;
+    log_config.color = false; // plain stderr: pipable, diffable
+    phametron::log::init(log_config);
+}
+
+void rewrite_single_dash_options(int argc, char** argv, std::vector<std::string>& storage)
+{
+    storage.reserve(static_cast<std::size_t>(argc)); // stable .data() below
+    for (int i = 1; i < argc; ++i) {
+        const std::string token = argv[i];
+        if (token.size() > 2 && token[0] == '-' && token[1] != '-'
+            && !std::isdigit(static_cast<unsigned char>(token[1]))) {
+            storage.push_back("--" + token.substr(1));
+            argv[i] = storage.back().data();
+        }
+    }
+}
+
+void configure_cli(CLI::App& app, Options& options)
+{
+    app.add_option("-f,--parfile",
+                   options.par_tim,
+                   "par and tim file pair, repeatable: -f <par> <tim>");
+    app.add_option("--trace",
+                   options.trace_index,
+                   "trace one TOA (0-based index) through every pipeline stage");
+    app.add_option(
+        "--log-level",
+        options.log_level,
+        "log level spec: 'debug' or 'module:level,...' (e.g. 'io.parfile:debug')");
+    app.add_option("--resid", options.resid_path, "write residuals to this file");
+    app.add_option("-o,--outpar", options.outpar_path, "write post-fit par file");
+    app.add_option("--dump-design",
+                   options.design_dump_path,
+                   "write the fit design matrix");
+    app.add_option("--plot",
+                   options.plot_device,
+                   "plot residuals to this PGPLOT device (e.g. /tmp/r.ps/cps)");
+    app.add_option("--plot-kind",
+                   options.plot_kind,
+                   "plot kind: 'time' (default) or 'freq'");
+    app.add_flag("-n,--nofit", options.nofit, "disable fitting");
+    app.add_flag("-w,--weighted",
+                 options.weighted,
+                 "weighted fit, psr_e = toaErr (default unweighted)");
+    app.add_option("--clock",
+                   options.clock_realization,
+                   "clock realization override (beats par CLK)");
+    app.add_option("--clkdir",
+                   options.clock_dirs,
+                   "extra clock-file search directory (repeatable)");
+    app.add_option("--ephemeris",
+                   options.ephemeris_override,
+                   "solar system ephemeris name (DE440) or explicit file path");
+    app.add_option("--fit",
+                   options.fit_params,
+                   "add a parameter to the fit set, value 0 if unset (repeatable)");
+    app.add_option(
+           "--set",
+           options.set_tokens,
+           "set a parameter: -set <NAME> <value>; NITS sets fit iterations (repeatable)")
+        ->expected(2);
+    app.add_flag("--nojump", options.nojump, "remove all JUMPs");
+    app.add_flag("--norescale",
+                 options.norescale,
+                 "do not rescale errors by sqrt(chisq/ndof)");
+    app.add_option("--epoch",
+                   options.epoch_spec,
+                   "re-reference the model: centre|center|left|right|MJD");
+    app.add_flag("--residuals",
+                 options.residuals_flag,
+                 "write residuals.dat (bat-PEPOCH, residual, error)");
+    app.add_flag("--writetim", options.write_tim, "write the TOAs back to out.tim");
+    app.add_flag("--newpar", options.newpar, "write the post-fit par to new.par");
+    app.add_flag("--qrfit", options.qrfit, "accepted; QR is already the solver");
+    app.add_flag("--svdfit",
+                 options.svdfit,
+                 "SVD solver requested — not implemented, QR is used with a warning");
+    app.add_option("--dcf,--chol",
+                   options.covariance_file,
+                   "covariance function file for cholesky fitting (not implemented)");
+    app.add_flag("--allglitch",
+                 options.allglitch,
+                 "fit glitch parameters even outside the data span");
+    app.add_flag("--tempo1", options.tempo1, "legacy TEMPO1 emulation mode");
+    app.add_flag("--debug", options.debug, "full debug logging + residuals.dat");
+    app.add_flag("--tcheck",
+                 options.debug,
+                 "stage timing (accepted; not implemented yet)");
+    // Accepted and ignored — no fixed pulsar/observation arrays to size.
+    int ignored_alloc = 0;
+    app.add_option("--npsr", ignored_alloc, "accepted, ignored (no fixed array)");
+    app.add_option("--nobs", ignored_alloc, "accepted, ignored (no fixed array)");
+    app.add_flag("-v,--version", options.version, "print version");
+}
+
+} // namespace phametron::cli

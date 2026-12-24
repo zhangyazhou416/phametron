@@ -506,6 +506,26 @@ DesignMatrix build_design_matrix(TimingModel& model,
     return design;
 }
 
+void write_design_matrix(const DesignMatrix& design, const std::string& path)
+{
+    std::FILE* out = std::fopen(path.c_str(), "w");
+    if (out == nullptr) {
+        PHAMETRON_THROW(IoError, "cannot open design dump '{}'", path);
+    }
+    for (std::size_t i = 0; i < design.residuals.size(); ++i) {
+        for (std::size_t j = 0; j < design.columns.size(); ++j) {
+            std::fprintf(out,
+                         "%zu %zu %lg %lg\n",
+                         i,
+                         j,
+                         design.columns[j].values[i],
+                         design.columns[j].values[i] / design.errors[i]);
+        }
+        std::fprintf(out, "\n");
+    }
+    std::fclose(out);
+}
+
 bool has_fitted_parameters(const TimingModel& model)
 {
     for (const auto& [name, parameter] : model.parameters()) {

@@ -172,6 +172,8 @@ public:
     /// entry and its JUMP<k> parameter — jumps vanish from phase, delays
     /// and the fit entirely.
     void clear_jumps();
+    /// Clear the fitted flag on every parameter (-nofit semantics).
+    void clear_fit_flags();
     /// 1-based index of a jump in jumps() (matches the JUMP<n> parameter keys).
     std::size_t jumps_index(const JumpSpec& jump) const
     {

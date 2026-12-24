@@ -83,6 +83,10 @@ void apply_parameter_updates(TimingModel& model,
                              const DesignMatrix& design,
                              const FitSolution& solution);
 
+/// Dump the design matrix to a text file: one `i j value white` line per
+/// cell, rows separated by blank lines (the `--dump-design` format).
+void write_design_matrix(const DesignMatrix& design, const std::string& path);
+
 /// Was anything fitted? (fitFlag parameters besides the implicit DC offset.)
 bool has_fitted_parameters(const TimingModel& model);
 

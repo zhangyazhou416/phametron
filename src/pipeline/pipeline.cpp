@@ -20,6 +20,7 @@
 #include "phametron/observatory/observatory.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
@@ -711,6 +712,30 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
                              traced_index);
 
     return caches;
+}
+
+ResidualSummary summarize_residuals(const std::vector<ToaInput>& toas,
+                                    const std::vector<ToaCache>& caches)
+{
+    ResidualSummary summary;
+    double sum = 0.0;
+    double sum_squares = 0.0;
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        if (toas[i].is_deleted) {
+            continue;
+        }
+        const double residual_us = static_cast<double>(caches[i].residual.value) * 1e6;
+        sum += residual_us;
+        sum_squares += residual_us * residual_us;
+        ++summary.count;
+    }
+    if (summary.count > 0) {
+        summary.mean_us = sum / summary.count;
+        const double variance =
+            sum_squares / summary.count - summary.mean_us * summary.mean_us;
+        summary.rms_us = std::sqrt(variance > 0.0 ? variance : 0.0);
+    }
+    return summary;
 }
 
 std::string

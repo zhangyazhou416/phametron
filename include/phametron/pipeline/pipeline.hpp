@@ -48,6 +48,16 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
                                         const Ephemeris* ephemeris,
                                         long long traced_index = -1);
 
+/// Summary statistics of the residuals of the non-deleted TOAs.
+struct ResidualSummary {
+    std::size_t count = 0; ///< number of non-deleted TOAs
+    double mean_us = 0;    ///< mean residual (us)
+    double rms_us = 0;     ///< rms about the mean (us)
+};
+
+ResidualSummary summarize_residuals(const std::vector<ToaInput>& toas,
+                                    const std::vector<ToaCache>& caches);
+
 /// Render a traced TOA as the human-readable --trace report (docs/DESIGN.md §15.1):
 /// one line per stage with the value and its units.
 std::string

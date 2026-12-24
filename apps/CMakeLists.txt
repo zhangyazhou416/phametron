@@ -1,5 +1,5 @@
 # pham — the command line front end (thin: options -> pipeline -> report).
-add_executable(pham pham.cpp)
+add_executable(pham pham.cpp cli.cpp operations.cpp)
 target_compile_definitions(pham PRIVATE PHAMETRON_VERSION_STR="${PROJECT_VERSION}")
 target_link_libraries(pham PRIVATE
     phametron::pipeline
