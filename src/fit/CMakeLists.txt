@@ -5,6 +5,7 @@ set(PHAMETRON_FIT_SOURCES
     design_matrix.cpp
     global_fit.cpp
     noise_model.cpp
+    covariance_model.cpp
     updates.cpp
 )
 add_library(phametron_fit ${PHAMETRON_FIT_SOURCES})

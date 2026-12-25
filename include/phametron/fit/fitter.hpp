@@ -88,16 +88,22 @@ FitSolution solve_least_squares_qr(const DesignMatrix& design, bool rescale_by_c
 /// V D^-2 V^T). Gives the minimum-norm solution on rank-deficient systems.
 FitSolution solve_least_squares_svd(const DesignMatrix& design, bool rescale_by_chisq);
 
-/// Generalised least squares (-dcf/-chol): the covariance-function file
-/// gives C(t_i - t_j) on integer-day lags; measurement errors go on the
+/// Generalised least squares (-dcf/-chol): the covariance file (plain DCF
+/// layout, or a MODEL keyword script — see fit/covariance_model.cpp) gives
+/// C(t_i - t_j) on integer-day lags; measurement errors go on the
 /// diagonal; a Cholesky factor L whitens residuals and design matrix; the
 /// whitened system is solved by the SVD routine above (TKfit's cholesky
 /// path always uses the SVD solver). See fit/noise_model.hpp.
+/// `row_sats`/`row_freqs_mhz` (fit-row order) enable the MODEL script's
+/// MJD gating and cov2dm; `pulsar_name` feeds the script's PSR filter.
 /// Throws ParFileError/FileNotFound for the file, ConvergenceError when the
 /// covariance matrix is not positive definite.
 FitSolution solve_least_squares_gls(const DesignMatrix& design,
                                     const std::string& covariance_file,
-                                    bool rescale_by_chisq);
+                                    bool rescale_by_chisq,
+                                    const std::vector<double>& row_sats = {},
+                                    const std::vector<double>& row_freqs_mhz = {},
+                                    const std::string& pulsar_name = {});
 
 /// Solve with the requested solver kind.
 FitSolution

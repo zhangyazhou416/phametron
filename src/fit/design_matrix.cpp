@@ -23,6 +23,7 @@
 #include "phametron/core/units.hpp"
 #include "phametron/fit/fit_columns.hpp"
 #include "phametron/fit/fitter.hpp"
+#include "phametron/fit/noise_model.hpp"
 #include "phametron/model/astrometry.hpp"
 #include "phametron/model/glitch.hpp"
 #include "phametron/model/ifunc_table.hpp"
@@ -711,8 +712,9 @@ ColumnFamily fit_column_family(const std::string& name)
     // WAVE_OM / DMMODEL are gate parameters: their fit flags enable the
     // fitwaves / table columns (dedicated blocks below), never columns of
     // their own.
-    if (name == "WAVE_OM" || name == "DMMODEL" || name == "START" || name == "FINISH"
-        || name == "ELONG" || name == "ELAT" || name == "PMELONG" || name == "PMELAT") {
+    if (name == "WAVE_OM" || name == "DMMODEL" || name == "IFUNC" || name == "START"
+        || name == "FINISH" || name == "ELONG" || name == "ELAT" || name == "PMELONG"
+        || name == "PMELAT") {
         // Range markers / read-time-converted values: no columns (START/
         // FINISH are "not actually fitted for", t2fit.C; ELONG family is
         // converted to RAJ/DECJ at read time).
@@ -1256,6 +1258,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
         const bool ifunc_fitted = gate != nullptr && gate->is_set && gate->is_fitted;
         if (ifunc_fitted && n > 0) {
             const int mode = static_cast<int>(gate->value);
+            int first_ifunc_column = -1;
             for (std::size_t k = 0; k < n; ++k) {
                 FitColumn column;
                 column.parameter_name = "IFUNC";
@@ -1274,7 +1277,58 @@ DesignMatrix build_design_matrix(TimingModel& model,
                                                 n,
                                                 k);
                 }
+                if (first_ifunc_column < 0) {
+                    first_ifunc_column = static_cast<int>(design.columns.size());
+                }
                 design.columns.push_back(std::move(column));
+            }
+
+            // CONSTRAIN IFUNC_COV (t2fit.C:988-1001): one Gaussian-prior
+            // block per covariance description. The intent (the reference's
+            // constraints_covar_ifunc reads Binv_row[ifuncN] — a row-foreign
+            // element and for the last row one past the allocation — see
+            // DEVIATIONS #36) is a Cholesky whitening of the table deltas:
+            // the covariance of the IFUNC values is built from the
+            // description on the TABLE epochs (x = ifuncT, rese = the
+            // reference's 1e-5 vector, no MJD gating — the ip==NULL branch),
+            // and constraint row ii carries L[ii][k] on table column k.
+            // RHS 0 (constraintValue). Multiple files accumulate rows.
+            for (const std::string& covar_source : model.config().ifunc_cov_files) {
+                if (design.data_rows == 0) {
+                    design.data_rows = nfit;
+                }
+                const std::vector<double> epochs(table.t.begin(),
+                                                 table.t.begin()
+                                                     + static_cast<std::ptrdiff_t>(n));
+                const std::vector<double> prior_errors(n, 1.0e-5);
+                const CholeskyFactor l =
+                    build_covariance_cholesky(covar_source,
+                                              epochs,
+                                              prior_errors,
+                                              {},
+                                              {},
+                                              model.config().pulsar_name);
+                for (std::size_t ii = 0; ii < n; ++ii) {
+                    design.residuals.push_back(0.0);
+                    design.errors.push_back(1.0);
+                    design.x_days.push_back(0.0);
+                    design.observation_indices.push_back(SIZE_MAX);
+                    const std::size_t nparams = design.columns.size();
+                    for (std::size_t j = 0; j < nparams; ++j) {
+                        const FitColumn& column = design.columns[j];
+                        double weight = 0.0;
+                        const std::size_t element =
+                            static_cast<std::size_t>(column.element);
+                        // L is lower-triangular: L[ii][k] vanishes for
+                        // k > ii (the packed rows hold nothing there —
+                        // indexing them reads past the row).
+                        if (column.parameter_name == "IFUNC" && element < n
+                            && element <= ii) {
+                            weight = l.lower[ii][element];
+                        }
+                        design.columns[j].values.push_back(weight);
+                    }
+                }
             }
         }
     }

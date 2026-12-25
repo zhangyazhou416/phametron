@@ -447,6 +447,36 @@ M5p 结果（2026-12-25）：F0/F1 值逐位一致；F0/F1/PMRA/PMDEC 误差 16 
 1e-11 相对。RHS 应用由 test_constraint 的解析断言验证（1e-12 紧先验把 F0
 拉到 target−1e-15 内）。CTEST 回归点：tests/unit/test_constraint.cpp。
 
+## G6-covmodel — `-dcf` MODEL 脚本 + fitted-IFUNC（M5q，g6_covmodel/）
+
+数据：复用 G6n 的 `gls.par`/`gls.tim`/`covar.dat`（24 '@' TOA，EFAC 膨胀链）。
+脚本（协方差描述按首行分发——数字 = 纯 DCF，否则关键字脚本）：
+
+| 文件 | 内容 | 验证点 |
+|------|------|--------|
+| `model_dcf.dcf` | `PSR J0000+0000` + `DCF covar.dat` | 脚本 DCF ≡ 纯文件（F0 逐位一致） |
+| `model_wrongpsr.dcf` | `PSR OTHER` + `DCF covar.dat` | PSR 过滤拒绝 → 零协方差（对拍参考的同一行为，逐位） |
+| `outer.dcf` → `inner.dcf` | `INCLUDE` 链 | 递归读入（逐位） |
+| `pl.dcf` | `MODEL T2PowerLaw 4.5 1.0e-2 0.2` | FFT 谱→协方差（TK_fft 逐式移植） |
+| `matern.dcf` | `MODEL T2Matern1.5 1.0e-3 12.0` | 闭式核（逐位） |
+| `ifunc_fit.par`/`ifunc.tim` | g6_ifunc par 但 `SIFUNC 1 1` | SIFUNC 门修复回归：F0/IFUNC 表值/误差与参考逐位一致 |
+
+实现（DEVIATIONS #24 取代记录 / #36）：cholesky_readT2CholModel 全关键字 +
+T2calculateCovarFunc 族（两侧功率谱镜像 + TK_fft + (86400·365.25)²·365.25 归一）
++ addCovar 的 9 分支 MJD 窗口 + cov2dm；脚本内相对路径按参考语义相对 CWD。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_covmodel/* "$tmp"/ && cd "$tmp"
+tempo2 -f gls.par gls.tim -dcf pl.dcf -outpar t2_pl.par
+phametron/build/debug/apps/pham -f gls.par gls.tim -dcf pl.dcf -outpar pham_pl.par
+```
+
+M5q 结果（2026-12-25）：脚本 DCF / INCLUDE / wrongpsr / Matern F0 **逐位一致**；
+T2PowerLaw F0 相对差 <1e-14、误差 10 位一致（F1 相对 5e-10 = QR/SVD 弱方向舍入底）；
+fitted-IFUNC（SIFUNC 1 1）F0 逐位一致、表值与误差逐位一致。CONSTRAIN IFUNC_COV
+无可对拍 golden（参考约束函数读行外元素，#36）——单元测试以白噪声协方差的解析
+Cholesky 逐元素验证约束行装配。CTEST 回归点：tests/unit/test_covmodel.cpp。
+
 ## G5 — fitting（M4 验收）
 
 数据：`g5_fit/fit_f0f1.par`（F0/F1 拟合，BT 固定轨道）+ `g5_fit/injected.tim`

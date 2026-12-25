@@ -132,7 +132,9 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
   逐 epoch jitter 列与先验约束行（selector 匹配、30 s 同观测分组、1e6/ecorr 先验权重、
   重叠 selector 显式报错）；**已落地 M5p**：`CONSTRAIN PARAM <name> <value> <error>`
   高斯先验行（RAJ/DECJ 六十进制解析、PM*/OM/KOM/F_k factor 逐式、RHS 按 QR 分支
-  语义应用——参考 SVD 分支丢弃 RHS 见 #34）；ifunc/DMMODEL 的其余约束待后续里程碑。
+  语义应用——参考 SVD 分支丢弃 RHS 见 #34）；**已落地 M5q**：`CONSTRAIN IFUNC_COV`
+  （表历元协方差 Cholesky 约束行，L[ii][k] 权重——参考的约束函数读行外元素，意图
+  移植见 #36）；DMMODEL_X/CMX 与 NE_SW_* 变体仍待后续里程碑。
 - 噪声：
   - 白噪声：`T2EFAC/T2EQUAD/TNEF/TNEQ/ECORR`（按 flag 匹配）→ `NoiseModel::weight(index)`；
   - 协方差拟合（`-dcf`/cholesky 文件、TNRed/TNDM/TNGroup/TNChrom 谱参数）→
@@ -169,7 +171,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | `-tempo1` | 同义 + par `EPHVER 2`/`TEMPO1` 触发同一配置（preProcessSimple.C：TDB 单位制 → TT-TB=Teph + 星历 AU 不乘 IFTE_K、无 Einstein 膨胀/行星 Shapiro/对流层、NE_SW=9.961、FB90/T2C TEMPO 仅记录配置）。对拍：'@' 数据逐位一致；'coe' 形状底座级（5.8 ns），常量差 1.54 μs 为 #7 DC 约定 | ✅ |
 | `-qrfit` | 同义：Householder QR（默认求解器；注：参考实现无 LAPACK 时此选项回退 SVD） | ✅ |
 | `-svdfit` | 同义：Golub–Reinsch SVD（bidiagonalisation + QR 迭代，long double，T2_SVD_TOL=1e-27 截断，最小范数解）。G5 F0 逐位一致、F1 1.7e-16；病态/奇异系统见 DEVIATIONS #16/#20 | ✅ |
-| `-dcf f` / `-chol f` | 同义（参考实现里两者就是同一变量）；广义最小二乘：协方差函数文件 → 线性插值成 C_ij + 误差入对角 → Cholesky 白化 → SVD 求解（M5j 落地；golden G6n：F0 逐位一致，协方差矩阵 576/576 格逐位一致，EFAC/TNEF/TNEQ/TNGlobalEF/EQ 膨胀链一致，乱序 tim 排序后与有序一致，-norescale 与 NITS=2 一致）。注：-dcf 下 GLS 恒走 SVD（参考实现 cholesky 路径无 QR 分支）；MODEL 脚本式协方差文件（首字符非数字）显式报错（DEVIATIONS #24） | ✅ |
+| `-dcf f` / `-chol f` | 同义（参考实现里两者就是同一变量）；广义最小二乘：协方差描述 → C_ij + 误差入对角 → Cholesky 白化 → SVD 求解（M5j 落地；golden G6n：F0 逐位一致，协方差矩阵 576/576 格逐位一致，EFAC/TNEF/TNEQ/TNGlobalEF/EQ 膨胀链一致，乱序 tim 排序后与有序一致，-norescale 与 NITS=2 一致）。**M5q**：MODEL 关键字脚本全量落地（CLEAR/END/PSR 过滤/MJD 9 分支窗口/INCLUDE 递归/DCF/ECM/MODEL T2PowerLaw 族/SqExp/Matern/DM 族/多行 MODEL 1/2；golden G6-covmodel：脚本 DCF ≡ 纯文件逐位一致，PSR 过滤/INCLUDE/T2PowerLaw/Matern 对拍一致）。注：-dcf 下 GLS 恒走 SVD（参考实现 cholesky 路径无 QR 分支） | ✅ |
 | `-noaccel` | 未做（T2 加速路径不存在——pham 每次全量重算，无需开关） | N/A |
 | `-epoch centre/center/left/right/MJD` | 同义（updateEpoch 逐位移植：F0–F3 平移、RAJ/DECJ 自行传播、POSEPOCH/DMEPOCH 覆盖、(int) 截断） | ✅ |
 | `-nojump` | 同义：全部跳变移除（nJumps=0；对拍 F0 1.9e-15） | ✅ |
@@ -195,7 +197,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | G3 clock | 多观测台、88 钟文件子集、闰秒边界 | ✅ M5h（g3_clocks/：gbt+pks 跨 MJD 57754 闰秒边界，8/8 差 ≤ 4.6e-13 s（打印 0.0000 μs）） |
 | G4 binary | 13 个二元模型各一组文献算例 | M3 |
 | G5 fit | F0/F1/RAJ/DECJ/PX/DM 联合拟合、jump、DMX | M4 |
-| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）） |
+| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）；g6_covmodel/：-dcf MODEL 脚本族 + fitted-IFUNC（SIFUNC 门修复）回归 |
 | G7 global | 双脉冲星全局拟合、台站全局参数 | ✅ M5m（g7_global/：两脉冲星 + 全局 F0，F0 逐位一致、F1 机器精度、误差 10 位一致；CTEST test_global） |
 | G8 output | residuals/new.par/polyco 文件逐值 | ✅（residuals/out.tim M5c；polyco M5l：g8_polyco/ 头字段与 rphase 逐位一致，系数至舍入底） |
 

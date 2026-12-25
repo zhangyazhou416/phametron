@@ -14,12 +14,11 @@
 // sqrt(reduced chisq) unless -norescale (the cholesky path forces
 // fitMode=1, where rescaling is the default-on branch).
 //
-// Only the plain covariance-function format is implemented: TEMPO2
-// dispatches on the first character of the file — a digit means the plain
-// DCF layout, anything else means the MODEL keyword script (T2PowerLaw,
-// ECM, INCLUDE, ...), which is not part of this milestone and errors out.
-// The autoSpectralFit/spectralModel plugins write plain DCF files
-// (covarFunc.dat_<PSR>), so the standard toolchain round-trips.
+// The covariance description dispatches on the first line: a digit means
+// the plain DCF layout (what the autoSpectralFit/spectralModel plugins'
+// covarFunc.dat_<PSR> files use), anything else the MODEL keyword script
+// (T2PowerLaw family, DCF/ECM entries, PSR/MJD scoping, INCLUDE) — both
+// are implemented, in fit/covariance_model.cpp (M5q).
 
 #include "phametron/fit/fitter.hpp"
 
@@ -65,7 +64,25 @@ std::vector<double> forward_substitute(const CholeskyFactor& l,
                                        const std::vector<double>& b);
 
 /// The full GLS entry point (-dcf): read the covariance file, whiten, solve
-/// by SVD. Declared in fitter.hpp.
-// FitSolution solve_least_squares_gls(const DesignMatrix&, const std::string&, bool);
+/// by SVD. Declared in fitter.hpp. `row_sats` / `row_freqs_mhz` (fit-row
+/// order) enable the MODEL script's MJD gating and cov2dm; `pulsar_name`
+/// feeds the script's PSR filter.
+// FitSolution solve_least_squares_gls(const DesignMatrix&, const std::string&,
+//                                     bool, const std::vector<double>&,
+//                                     const std::vector<double>&,
+//                                     const std::string&);
+
+/// Read a covariance description (plain DCF when the first line starts with
+/// a digit, MODEL keyword script otherwise — getCholeskyMatrix minus the
+/// reference's detL bookkeeping) and return the Cholesky factor of
+/// C + diag(errors). The MODEL machinery (cholesky_readT2CholModel and the
+/// choleskyRoutines.C spectral generators) lives in fit/covariance_model.cpp;
+/// this is the shared entry for -dcf and CONSTRAIN IFUNC_COV.
+CholeskyFactor build_covariance_cholesky(const std::string& source,
+                                         const std::vector<double>& x_days,
+                                         const std::vector<double>& errors,
+                                         const std::vector<double>& row_sats = {},
+                                         const std::vector<double>& row_freqs_mhz = {},
+                                         const std::string& pulsar_name = {});
 
 } // namespace phametron

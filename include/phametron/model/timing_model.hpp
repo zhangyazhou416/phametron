@@ -86,6 +86,10 @@ struct PulsarParConfig {
     bool constrain_auto = false; ///< CONSTRAIN AUTO (autoConstraints)
     bool constrain_dmmodel_mean = false;          ///< CONSTRAIN DMMODEL_MEAN
     std::vector<ParameterPrior> parameter_priors; ///< CONSTRAIN PARAM lines
+    /// CONSTRAIN IFUNC_COV files (readParfile.C:1294): one Gaussian-prior
+    /// block per file over the IFUNC table, the covariance Cholesky factor
+    /// as the constraint rows.
+    std::vector<std::string> ifunc_cov_files;
     bool all_glitch_fit = false; ///< TEMPO2 -allglitch (forceAlwaysFitForGlitches):
                                  ///< fit glitch params even outside the data span
     bool ecl_coord = false;      ///< ecliptic coordinate par (ELONG/ELAT family seen)

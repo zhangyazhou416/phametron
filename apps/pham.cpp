@@ -271,14 +271,32 @@ int main(int argc, char** argv)
                     const phametron::SolverKind solver = options.svdfit
                                                              ? phametron::SolverKind::Svd
                                                              : phametron::SolverKind::Qr;
+                    // The MODEL-script machinery needs the fit rows' SATs
+                    // (MJD gating), observing frequencies (cov2dm) and the
+                    // pulsar name (PSR filter); the plain-DCF path ignores
+                    // them.
+                    std::vector<double> row_sats;
+                    std::vector<double> row_freqs;
+                    if (gls_fit) {
+                        row_sats.reserve(design.data_row_count());
+                        row_freqs.reserve(design.data_row_count());
+                        for (const std::size_t obs : design.observation_indices) {
+                            row_sats.push_back(static_cast<double>(
+                                tim.toas[obs].site_arrival_time.days));
+                            row_freqs.push_back(tim.toas[obs].observing_frequency_mhz);
+                        }
+                    }
                     const phametron::FitSolution solution =
-                        gls_fit
-                            ? phametron::solve_least_squares_gls(design,
-                                                                 options.covariance_file,
-                                                                 !options.norescale)
-                            : phametron::solve_least_squares(design,
-                                                             !options.norescale,
-                                                             solver);
+                        gls_fit ? phametron::solve_least_squares_gls(
+                            design,
+                            options.covariance_file,
+                            !options.norescale,
+                            row_sats,
+                            row_freqs,
+                            model.config().pulsar_name)
+                                : phametron::solve_least_squares(design,
+                                                                 !options.norescale,
+                                                                 solver);
                     phametron::apply_parameter_updates(model, design, solution);
                     // t2fit_postfit: the Fourier-GP realisation's polynomial
                     // projection leaves F0/F1/DM before the next iteration's

@@ -153,12 +153,14 @@ std::vector<double> forward_substitute(const CholeskyFactor& l,
 
 FitSolution solve_least_squares_gls(const DesignMatrix& design,
                                     const std::string& covariance_file,
-                                    bool rescale_by_chisq)
+                                    bool rescale_by_chisq,
+                                    const std::vector<double>& row_sats,
+                                    const std::vector<double>& row_freqs_mhz,
+                                    const std::string& pulsar_name)
 {
     const std::size_t nrows = design.residuals.size();
     const std::size_t ndata = design.data_row_count();
     PHAMETRON_LOG_INFO("fit.gls", "Doing a FULL COVARIANCE MATRIX fit");
-    PHAMETRON_LOG_INFO("fit.gls", "Parsing '{}' as covariance function", covariance_file);
 
     if (design.x_days.size() != ndata || ndata == 0
         || design.x_days[ndata - 1] < design.x_days.front()) {
@@ -171,10 +173,18 @@ FitSolution solve_least_squares_gls(const DesignMatrix& design,
     };
     const std::vector<double> x_data = first(design.x_days, ndata);
     const std::vector<double> e_data = first(design.errors, ndata);
-    const CovarianceFunction covar =
-        read_covariance_function(covariance_file, x_data.back() - x_data.front());
-    const CholeskyFactor l =
-        cholesky_decompose(build_covariance_matrix(covar, x_data, e_data));
+    // The covariance description (plain DCF or MODEL script — the reader
+    // dispatches on the first line) -> C + diag(errors) -> L. The plain-DCF
+    // branch reproduces the previous two-step call bit-for-bit: the same
+    // read, the same interpolation, the errors added on the diagonal
+    // afterwards (addition is order-free here because the interpolated
+    // value is computed identically and the increment is a single +).
+    const CholeskyFactor l = build_covariance_cholesky(covariance_file,
+                                                       x_data,
+                                                       e_data,
+                                                       row_sats,
+                                                       row_freqs_mhz,
+                                                       pulsar_name);
 
     // Whiten the TOA rows (TKforwardSub / TKforwardSubVec); constraint rows
     // (beyond data_rows) pass through unwhitened, exactly as TKfit appends

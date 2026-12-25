@@ -151,3 +151,13 @@ target_link_libraries(test_constraint PRIVATE
     phametron_warnings
 )
 add_test(NAME constrain_golden COMMAND test_constraint)
+
+add_executable(test_covmodel unit/test_covmodel.cpp)
+target_compile_definitions(test_covmodel PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_covmodel PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME covmodel_golden COMMAND test_covmodel)

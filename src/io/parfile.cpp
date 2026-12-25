@@ -123,11 +123,24 @@ void apply_par_line_to_model(TimingModel& model,
             }
             model.config().parameter_priors.push_back(
                 ParameterPrior{ pname, target, uncertainty });
-        } else if (upper_cname == "IFUNC_COV" || upper_cname == "DMMODEL_X"
-                   || upper_cname == "DMMODEL_CMX") {
+        } else if (upper_cname == "IFUNC_COV") {
+            // readParfile.C:1294-1303: the rest of the line names the
+            // covariance description (plain DCF file or MODEL script —
+            // fgets takes the whole remainder, the reference then skips
+            // leading whitespace when opening it). One row per IFUNC table
+            // point is assembled in fit/design_matrix.
+            std::string filename;
+            if (!(stream >> filename)) {
+                PHAMETRON_THROW(ParFileError,
+                                "{}:{}: CONSTRAIN IFUNC_COV needs a "
+                                "covariance file path",
+                                path,
+                                line_number);
+            }
+            model.config().ifunc_cov_files.push_back(filename);
+        } else if (upper_cname == "DMMODEL_X" || upper_cname == "DMMODEL_CMX") {
             PHAMETRON_THROW(NotImplemented,
-                            "CONSTRAIN {} arrives with the covariance-constraint "
-                            "milestone",
+                            "CONSTRAIN {} arrives with a later milestone",
                             cname);
         }
         // CONSTRAIN NE_SW_* / other variants: parsed, ignored for now
@@ -138,11 +151,26 @@ void apply_par_line_to_model(TimingModel& model,
         return;
     }
     if (upper_name == "SIFUNC") {
+        // readValue into param_ifunc (readParfile.C:573): val[0] = the
+        // interpolation mode, fitFlag[0] = the optional second token — the
+        // gate that enables the IFUNC fit columns (fillFitInfo's
+        // fitFlag==1 gate). Without the gate parameter neither the column
+        // block nor the outpar's SIFUNC echo can fire.
         std::istringstream rest_stream(raw_line);
         std::string keyword;
         int mode = 0;
         rest_stream >> keyword >> mode;
         model.config().ifunc_mode = mode;
+        int fit_flag = 0;
+        rest_stream >> fit_flag; // absent token keeps fit_flag 0
+        ParameterValue gate;
+        gate.name = "IFUNC";
+        gate.value = mode;
+        gate.is_set = true;
+        gate.fit_flag = fit_flag;
+        gate.is_fitted = fit_flag == 1;
+        gate.is_global_fit = fit_flag == 2;
+        model.set_parameter(std::move(gate));
         return;
     }
     // ORBIFUNC<n> T V E (readParfile.C:1549): the index is written
