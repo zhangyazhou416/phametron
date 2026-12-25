@@ -934,3 +934,21 @@ tempo2 -f psr_a.par psr_a.tim -f psr_b.par psr_b.tim \
 # 其余 global_*.par 同理（dm 用 coefreq.tim）
 ctest --preset debug -R global_fit_golden
 ```
+
+## G6-CM — CM/CM1..CM9 与 CHROMX 频率幂律项（M5z，g6_cm/）
+
+`TNChromIdx` 频率幂律下的色散对应项（DEVIATIONS #54）：`cm_res.par`（CM 1e-4 +
+CM1 2e-6 + CM2 1e-7 + CHROMX_1 3e-5 + CHROMXR1/2_1 55300/55700，均 flag 0）
+残差参考 `ref_cm_res.dat`；`cm_fit.par`（F0/F1/CM/CM1/CHROMX_1 拟合）参考
+`ref_cm_fit_{design.matrix,param.labels,out.par}`。
+
+- 残差：逐值一致（max diff 0.0）；
+- 拟合：设计矩阵按 (label,counter) 匹配逐值一致（列序为字母序）；拟合值
+  F0/F1/CM/CM1/CHROMX_0001 与误差 rel ≤1e-11/1e-9；outpar 回写一致。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_cm/* "$tmp"/ && cd "$tmp"
+tempo2 -f cm_res.par cm.tim -nofit -residuals && mv residuals.dat ref_cm_res.dat
+tempo2 -f cm_fit.par cm.tim -writeres -outpar ref_cm_fit_out.par
+ctest --preset debug -R miscpars_golden
+```

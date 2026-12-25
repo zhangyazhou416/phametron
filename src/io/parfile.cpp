@@ -1159,6 +1159,38 @@ void write_par_file(const TimingModel& model,
         }
     }
 
+    // CM derivative companions CM1..CM9 (the CM descriptor aliases carry
+    // them; the reference echoes each set param_cm slot separately).
+    {
+        const ParameterValue* cm = model.find_parameter("CM");
+        if (cm != nullptr && cm->is_set) {
+            for (int k = 1; k <= 9; ++k) {
+                const std::string sub = "CM" + std::to_string(k);
+                const ParameterValue* cv = model.find_parameter(sub);
+                if (cv == nullptr || !cv->is_set) {
+                    continue;
+                }
+                file << sub << " ";
+                char buffer[128];
+                std::snprintf(buffer, sizeof(buffer), "%.17Lg", cv->value);
+                file << buffer;
+                if (cv->is_fitted) {
+                    file << " 1";
+                    const auto it = uncertainties.find(sub);
+                    if (it != uncertainties.end()) {
+                        char err_buffer[64];
+                        std::snprintf(err_buffer,
+                                      sizeof(err_buffer),
+                                      "%.17Lg",
+                                      static_cast<long double>(it->second));
+                        file << "  " << err_buffer;
+                    }
+                }
+                file << "\n";
+            }
+        }
+    }
+
     // JUMP lines (TEMPO2 rewrites the value token inside the condition text:
     // `JUMP <cond-tokens sans value/fit> <updated value> <fit>`).
     for (const JumpSpec& jump : model.jumps()) {

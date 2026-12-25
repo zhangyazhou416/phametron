@@ -1167,6 +1167,56 @@ double fit_column_value(ColumnFamily family, const ColumnContext& ctx)
                                        ctx.cache,
                                        std::stoi(name.substr(2)));
         }
+        // CM / CM1..CM9 (t2FitFunc_stdCm, t2fit_stdFitFuncs.C:207-236):
+        // chromatic frequency power law (freqSSB/1.4e9)^(-TNChromIdx) times
+        // the DM-style derivative series (yrs^k/k! for TAYLOR, yrs^k for
+        // POLY); obsn.freq == 0 is the infinite-frequency no-op guard.
+        if (name == "CM"
+            || (name.size() > 2 && name.rfind("CM", 0) == 0
+                && all_digits(name.substr(2)))) {
+            const int k = name == "CM" ? 0 : std::stoi(name.substr(2));
+            if (ctx.toa.observing_frequency_mhz == 0) {
+                return 0.0;
+            }
+            const long_double base =
+                1.0L
+                / powl(ctx.cache.freq_ssb_hz / 1.4e9, ctx.model.noise().tn_chrom_idx);
+            if (k == 0) {
+                return static_cast<double>(base);
+            }
+            double series_factor = 1.0;
+            if (!ctx.model.config().dm_series_poly) {
+                for (int i = 1; i <= k; ++i) {
+                    series_factor *= i;
+                }
+            }
+            const ParameterValue* dmepoch = ctx.model.find_parameter("DMEPOCH");
+            const long_double epoch = (dmepoch != nullptr && dmepoch->is_set)
+                                          ? dmepoch->value
+                                          : ctx.model.spin_reference_epoch().days;
+            const double yrs =
+                static_cast<double>((ctx.toa.site_arrival_time.days - epoch) / 365.25L);
+            return static_cast<double>(base * pow(yrs, k) / series_factor);
+        }
+        // CHROMX_#### (t2FitFunc_chromx, t2fit_dmother.C:25-36): inside
+        // (CHROMXR1_n, CHROMXR2_n) the weight is
+        // 1/(freqSSB/1.4e9)^TNChromIdx (no freq == 0 guard in the original).
+        if (name.rfind("CHROMX_", 0) == 0 && name.size() == 11
+            && all_digits(name.substr(7))) {
+            const std::string suffix = name.substr(7);
+            const ParameterValue* r1 = ctx.model.find_parameter("CHROMXR1_" + suffix);
+            const ParameterValue* r2 = ctx.model.find_parameter("CHROMXR2_" + suffix);
+            if (r1 == nullptr || !r1->is_set || r2 == nullptr || !r2->is_set) {
+                return 0.0;
+            }
+            const double sat = static_cast<double>(ctx.toa.site_arrival_time.days);
+            if (sat > r1->value && sat < r2->value) {
+                return static_cast<double>(1.0L
+                                           / powl(ctx.cache.freq_ssb_hz / 1.4e9,
+                                                  ctx.model.noise().tn_chrom_idx));
+            }
+            return 0.0;
+        }
         if (name == "DM_S1YR" || name == "DM_C1YR") {
             return dm_sinusoid_column(ctx.model, ctx.toa, ctx.cache, name == "DM_S1YR");
         }
@@ -3100,6 +3150,18 @@ FitColumnLabel fit_column_label(const DesignMatrix& design, std::size_t column_i
     // DM derivative parameters DM1..DM9 (param_dm, counter k).
     if (name.size() > 2 && name.rfind("DM", 0) == 0 && all_digits(name.substr(2))) {
         return make("param_dm", std::stoi(name.substr(2)));
+    }
+    // CM / CM1..CM9 (param_cm, counter k) and CHROMX_#### (param_chromx,
+    // 0-based array index like DMX).
+    if (name == "CM") {
+        return make("param_cm", 0);
+    }
+    if (name.size() > 2 && name.rfind("CM", 0) == 0 && all_digits(name.substr(2))) {
+        return make("param_cm", std::stoi(name.substr(2)));
+    }
+    if (name.rfind("CHROMX_", 0) == 0 && name.size() == 11
+        && all_digits(name.substr(7))) {
+        return make("param_chromx", std::stoi(name.substr(7)) - 1);
     }
     // Planet-mass offsets DMASSPLANET1..9 (param_dmassplanet, 0-based counter).
     if (name.rfind("DMASSPLANET", 0) == 0 && name.size() > 11

@@ -415,6 +415,111 @@ int main()
         }
     }
 
+
+    // --- CM / CHROMX ------------------------------------------------------------
+    testkit::section("CM/CM1.. / CHROMX_n: residual (TNChromIdx power law) vs reference");
+    {
+        const std::string dir = std::string(PHAMETRON_TEST_DATA) + "/golden/g6_cm/";
+        const TimingModel model = read_par_file(dir + "cm_res.par");
+        const TimFile tim = read_tim_file(dir + "cm.tim");
+        const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+        const std::vector<ToaCache> caches =
+            compute_residuals(model, tim.toas, ephemeris.get());
+        std::ifstream ref_in(dir + "ref_cm_res.dat");
+        std::string line;
+        double worst = 0.0;
+        std::size_t row = 0;
+        while (std::getline(ref_in, line)) {
+            std::istringstream stream(line);
+            double x = 0, residual = 0, err = 0;
+            if ((stream >> x >> residual >> err) && row < caches.size()) {
+                worst = std::max(worst,
+                                 std::fabs(static_cast<double>(caches[row].residual.value)
+                                           - residual));
+                ++row;
+            }
+        }
+        CHECK(row == tim.toas.size());
+        CHECK(worst < 1.0e-11);
+    }
+
+    testkit::section("CM/CM1/CHROMX_1 fit columns + values vs reference");
+    {
+        const std::string dir = std::string(PHAMETRON_TEST_DATA) + "/golden/g6_cm/";
+        TimingModel model = read_par_file(dir + "cm_fit.par");
+        const TimFile tim = read_tim_file(dir + "cm.tim");
+        const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+        const std::vector<ToaCache> caches =
+            compute_residuals(model, tim.toas, ephemeris.get());
+        const DesignMatrix design = build_design_matrix(model, tim.toas, caches);
+
+        // Reference param.labels -> (label, counter) per column; pham columns
+        // are matched by the same (label, counter) pair (column order differs).
+        std::ifstream labels_in(dir + "ref_cm_fit_param.labels");
+        std::string line;
+        std::vector<std::pair<std::string, int>> ref_labels;
+        while (std::getline(labels_in, line)) {
+            std::istringstream stream(line);
+            int index = 0, counter = 0;
+            std::string label;
+            if (stream >> index >> label >> counter) {
+                ref_labels.emplace_back(label, counter);
+            }
+        }
+        CHECK(ref_labels.size() == design.columns.size());
+        std::vector<int> ref_of(design.columns.size(), -1);
+        for (std::size_t j = 0; j < design.columns.size(); ++j) {
+            const FitColumnLabel label = fit_column_label(design, j);
+            for (std::size_t k = 0; k < ref_labels.size(); ++k) {
+                if (ref_labels[k].first == label.label
+                    && ref_labels[k].second == label.counter) {
+                    ref_of[j] = static_cast<int>(k);
+                    break;
+                }
+            }
+            CHECK(ref_of[j] >= 0);
+        }
+        // Reference design.matrix rows.
+        std::map<std::pair<int, int>, double> ref_design;
+        std::ifstream dm_in(dir + "ref_cm_fit_design.matrix");
+        while (std::getline(dm_in, line)) {
+            std::istringstream stream(line);
+            int i = 0, j = 0;
+            double raw = 0, white = 0;
+            if (stream >> i >> j >> raw >> white) {
+                ref_design[{ i, j }] = raw;
+            }
+        }
+        double worst = 0.0;
+        for (std::size_t j = 0; j < design.columns.size(); ++j) {
+            for (std::size_t i = 0; i < design.data_row_count(); ++i) {
+                const double a = ref_design.at({ static_cast<int>(i), ref_of[j] });
+                const double b = design.columns[j].values[i];
+                const double rel =
+                    std::fabs(a - b)
+                    / std::max(1e-30, std::max(std::fabs(a), std::fabs(b)));
+                worst = std::max(worst, rel);
+            }
+        }
+        CHECK(worst < 1.0e-5);
+
+        const FitSolution solution = solve_least_squares_svd(design, true);
+        apply_parameter_updates(model, design, solution);
+        for (const std::string keyword : { "F0", "F1", "CM", "CM1", "CHROMX_0001" }) {
+            const auto ref =
+                read_ref_value_and_error(dir + "ref_cm_fit_out.par", keyword);
+            const ParameterValue* value = model.find_parameter(keyword);
+            CHECK(value != nullptr);
+            CHECK(ref.first != 0.0 || keyword == "CM1");
+            const double got = static_cast<double>(value->value);
+            const double got_err = static_cast<double>(value->uncertainty);
+            if (ref.first != 0.0) {
+                CHECK(std::fabs(got - ref.first) / std::fabs(ref.first) < 1e-11);
+            }
+            CHECK(std::fabs(got_err - ref.second) / ref.second < 1e-9);
+        }
+    }
+
     const int status = testkit::report("test_miscpars");
     return status;
 }

@@ -661,6 +661,53 @@ void stage_solar_system(const TimingModel& model,
         }
         cache.tdis1_seconds = compute_dispersion_delay(dmval, sw.observing_frequency_hz);
 
+        // dm_delays.C:140-155, 270-290: the chromatic offset CM (CM1..CM8
+        // Taylor/POLY series, same convention as the DM derivatives) plus
+        // the CHROMX_n steps whose [CHROMXR1_n, CHROMXR2_n) interval
+        // contains the SAT, scaled by (freqSSB/1.4e9)^(-TNChromIdx) and
+        // added to tdis1.  Gated on TNChromIdx != 0 (and freqf >= 1 in the
+        // reference; tdis1 itself is zero for freqf <= 1).
+        if (model.noise().tn_chrom_idx != 0.0 && sw.observing_frequency_hz >= 1.0) {
+            const long_double dt_cm = input.site_arrival_time.days - dm_epoch;
+            const double yrs_cm = static_cast<double>(dt_cm / 365.25L);
+            long_double arg_cm = 1.0L;
+            double series_factor_cm = 1.0;
+            long_double cmval = static_cast<long_double>(model.numeric_or("CM", 0.0L));
+            for (int k = 1; k < 9; ++k) {
+                arg_cm *= yrs_cm;
+                if (!model.config().dm_series_poly) {
+                    series_factor_cm *= k;
+                }
+                const ParameterValue* cmk =
+                    model.find_parameter("CM" + std::to_string(k));
+                if (cmk != nullptr && cmk->is_set) {
+                    cmval += static_cast<double>(cmk->value * arg_cm / series_factor_cm);
+                }
+            }
+            for (int k = 1; k <= 512; ++k) {
+                char suffix[8];
+                std::snprintf(suffix, sizeof(suffix), "%04d", k);
+                const std::string idx = suffix;
+                const ParameterValue* chromx = model.find_parameter("CHROMX_" + idx);
+                const ParameterValue* r1 = model.find_parameter("CHROMXR1_" + idx);
+                const ParameterValue* r2 = model.find_parameter("CHROMXR2_" + idx);
+                if (chromx == nullptr || !chromx->is_set || r1 == nullptr || !r1->is_set
+                    || r2 == nullptr || !r2->is_set) {
+                    continue;
+                }
+                if (static_cast<double>(input.site_arrival_time.days)
+                        > static_cast<double>(r1->value)
+                    && static_cast<double>(input.site_arrival_time.days)
+                           < static_cast<double>(r2->value)) {
+                    cmval += chromx->value;
+                }
+            }
+            const double gam = -model.noise().tn_chrom_idx;
+            cache.tdis1_seconds = static_cast<double>(
+                static_cast<long_double>(cache.tdis1_seconds)
+                + cmval * powl(sw.observing_frequency_hz / 1.4e9, gam));
+        }
+
         // Tropospheric delay (tropo.C; 0 for the geocentre COE and for
         // satellite sites: STL_FBAT is skipped explicitly at tropo.C:411,
         // STL has no zenith vector / observatory entry).

@@ -432,6 +432,72 @@ void register_core_descriptors(ParameterRegistry& registry)
         registry.add(std::move(d));
     }
     {
+        // CM / CM1..CM9 (readParfile.C:975-987): the chromatic (frequency
+        // power-law) counterpart of DM; aSize = MAX_DM_DERIVATIVES (10).
+        // The value terms only enter the residual when TNChromIdx != 0
+        // (dm_delays.C:270-290).
+        ParameterDescriptor d;
+        d.name = "CM";
+        d.aliases = { "CM1", "CM2", "CM3", "CM4", "CM5", "CM6", "CM7", "CM8", "CM9" };
+        d.units = "arb";
+        d.description = "Chromatic offset (and its time derivatives CM1..CM9)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = normalize_param_name(line.name);
+            value.value = parse_number_strict(line.value_text, "CM value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(d));
+    }
+    // CHROMX_<n> / CHROMXR1_<n> / CHROMXR2_<n> (readParfile.C:989-1019):
+    // chromatic alternative to DMX (uses TNChromIdx as the frequency
+    // exponent); aSize = MAX_DMX (512), shortlabels CHROMX_%04d etc.
+    for (int index = 1; index <= 512; ++index) {
+        char suffix[8];
+        std::snprintf(suffix, sizeof(suffix), "%04d", index);
+        const std::string idx = suffix;
+        {
+            ParameterDescriptor d;
+            d.name = "CHROMX_" + idx;
+            d.aliases = { "CHROMX_" + std::to_string(index) };
+            d.units = "arb";
+            d.description = "Chromatic step " + idx + " (valid CHROMXR1_" + idx
+                            + " < SAT < CHROMXR2_" + idx + ")";
+            d.apply = [chromx_name = "CHROMX_" + idx](TimingModel& model,
+                                                      const ParsedParLine& line) {
+                ParameterValue value;
+                value.name = chromx_name;
+                value.value =
+                    parse_number_strict(line.value_text, chromx_name + " value");
+                value.is_set = true;
+                value.is_fitted = line.fit_flag == 1;
+                value.is_global_fit = line.fit_flag == 2;
+                model.set_parameter(std::move(value));
+            };
+            registry.add(std::move(d));
+        }
+        for (const std::string bound : { "CHROMXR1_", "CHROMXR2_" }) {
+            ParameterDescriptor d;
+            d.name = bound + idx;
+            d.aliases = { bound + std::to_string(index) };
+            d.units = "MJD";
+            d.description = "CHROMX step " + idx
+                            + (bound == "CHROMXR1_" ? " start epoch" : " end epoch");
+            d.apply = [bound_name = bound + idx](TimingModel& model,
+                                                 const ParsedParLine& line) {
+                ParameterValue value;
+                value.name = bound_name;
+                value.value = parse_number_strict(line.value_text, bound_name + " value");
+                value.is_set = true;
+                model.set_parameter(std::move(value));
+            };
+            registry.add(std::move(d));
+        }
+    }
+    {
         // DM_SERIES POLY|TAYLOR (readParfile.C:2368-2388): the DM/CM
         // derivative series convention. P* → POLY (no factorial),
         // T* → TAYLOR (k! denominators); anything else warns and assumes

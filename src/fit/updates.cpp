@@ -112,6 +112,22 @@ void apply_parameter_updates(TimingModel& model,
             add_value(model, name, val, err);
             continue;
         }
+        // --- CM / CM1..CM9 and CHROMX_#### (t2UpdateFunc_simpleAdd) ---------
+        if (name == "CM"
+            || (name.size() > 2 && name.rfind("CM", 0) == 0
+                && std::all_of(name.begin() + 2, name.end(), [](char c) {
+                       return std::isdigit(static_cast<unsigned char>(c));
+                   }))) {
+            add_value(model, name, val, err);
+            continue;
+        }
+        if (name.rfind("CHROMX_", 0) == 0 && name.size() == 11
+            && std::all_of(name.begin() + 7, name.end(), [](char c) {
+                   return std::isdigit(static_cast<unsigned char>(c));
+               })) {
+            add_value(model, name, val, err);
+            continue;
+        }
         // --- DMASSPLANET<k> planet masses (t2UpdateFunc_simpleAdd) -----------
         if (name.rfind("DMASSPLANET", 0) == 0 && name.size() > 11
             && std::all_of(name.begin() + 11, name.end(), [](char c) {
