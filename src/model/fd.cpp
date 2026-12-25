@@ -325,6 +325,12 @@ void match_fdjumps(const TimingModel& model,
         }
         const ToaInput& input = toas[i];
         const double sat = static_cast<double>(input.site_arrival_time.days);
+        // readTimfile.C:495: `.tim JUMP` also seeds obsn.fdjump[0] with the
+        // same counter (checked against 1..nfdJumps in the residual loop).
+        if (input.tim_jump_index > 0
+            && static_cast<std::size_t>(input.tim_jump_index - 1) < state.jumps.size()) {
+            cache.fdjump_matches.push_back(input.tim_jump_index - 1);
+        }
         for (std::size_t j = 0; j < state.jumps.size(); ++j) {
             const FdJumpSpec& spec = state.jumps[j];
             bool matched = false;

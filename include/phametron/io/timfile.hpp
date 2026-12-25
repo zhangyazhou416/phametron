@@ -21,9 +21,11 @@
 // deleted TOA (TEMPO1/psrchive convention — a deliberate superset: TEMPO2
 // itself does not honor '!', see docs/DEVIATIONS.md).
 //
-// Directives: FORMAT n, MODE n implemented; TIME/EPOCH/TRACK/TOFFSET/JUMP/
-// SKIP throw TimFileError(NotImplemented) with the line number — they arrive
-// with the fit milestones (M4).
+// Directives (readTimfile.C): FORMAT n, MODE n, FORMAT 2 (pham extension),
+// TIME, EFAC/EQUAD/EFLOOR/EMAX/EMIN/ESET/SIGMA/FMAX/FMIN, INFO, SKIP/NOSKIP,
+// JUMP, PHASE, INCLUDE (recursive), END, PROFILE_DIR, GLOBAL_EFAC, T2EFAC,
+// T2EQUAD; legacy fixed-column Parkes/Princeton/ITOA files (no FORMAT) and
+// .tpo HEAD/TOAS files are auto-detected as in the reference.
 
 #include "phametron/model/toa.hpp"
 
@@ -47,6 +49,13 @@ struct TimFileHeader {
     /// Noise entries read from directives (readTimfile.C shares psr[]'s
     /// pools with the .par ones; GLOBAL_EFAC overwrites the default 1).
     NoiseParameters noise;
+    /// `.tim PHASE <dir>` protocol jumps (readTimfile.C:574-580): anchor is
+    /// the previous stored TOA (phaseJumpID), resolved at residual time.
+    struct TimPhaseJump {
+        int dir = 0;
+        int anchor_index = -1;
+    };
+    std::vector<TimPhaseJump> phase_jumps;
 };
 
 /// Result of reading one .tim file.
@@ -60,5 +69,14 @@ struct TimFile {
 ///   - TimFileError on malformed lines / directives (message: file:line)
 ///   - UnsupportedFormat for unknown FORMAT values or calendar-format SATs
 TimFile read_tim_file(const std::string& path);
+
+/// JBO binary BAT-file reader (readJBO_bat.C, selected by the CLI -jbo flag).
+TimFile read_jbo_tim_file(const std::string& path);
+
+class TimingModel; // forward
+
+/// Append `.tim PHASE` jumps to a model's phase-jump list (par PHASE entries
+/// stay first, matching readParfile/readTimfile order).
+void merge_tim_phase_jumps(TimingModel& model, const TimFileHeader& header);
 
 } // namespace phametron

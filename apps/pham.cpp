@@ -46,6 +46,15 @@ namespace {
 
 constexpr const char* kVersion = "0.1.0";
 
+phametron::TimFile read_tim_for_options(const phametron::cli::Options& options,
+                                        const std::string& path)
+{
+    if (options.jbo) {
+        return phametron::read_jbo_tim_file(path);
+    }
+    return phametron::read_tim_file(path);
+}
+
 bool has_fitted_fjump_parameter(const phametron::TimingModel& model)
 {
     for (const auto& [name, parameter] : model.parameters()) {
@@ -164,7 +173,8 @@ int main(int argc, char** argv)
             for (std::size_t i = 0; i + 1 < options.par_tim.size(); i += 2) {
                 SessionModel& entry = session[i / 2];
                 entry.model = phametron::read_par_file(options.par_tim[i]);
-                entry.tim = phametron::read_tim_file(options.par_tim[i + 1]);
+                entry.tim = read_tim_for_options(options, options.par_tim[i + 1]);
+                phametron::merge_tim_phase_jumps(entry.model, entry.tim.header);
 
                 phametron::merge_tim_noise(entry.model, entry.tim.header.noise);
                 phametron::cli::apply_toa_selection(entry.model, entry.tim.toas, options);
@@ -326,7 +336,9 @@ int main(int argc, char** argv)
     for (std::size_t i = 0; i + 1 < options.par_tim.size(); i += 2) {
         try {
             phametron::TimingModel model = phametron::read_par_file(options.par_tim[i]);
-            phametron::TimFile tim = phametron::read_tim_file(options.par_tim[i + 1]);
+            phametron::TimFile tim =
+                read_tim_for_options(options, options.par_tim[i + 1]);
+            phametron::merge_tim_phase_jumps(model, tim.header);
 
             // --- 2. TOA selection + model edits (preProcess) ---------------
             // The .tim noise directives share the model's pools (read order:

@@ -32,7 +32,7 @@ bool is_known_long_option(const std::string& name)
         "polyco",    "polyco_file", "pred",      "global",   "reminder",  "allParTim",
         "writeres",  "allInfo",     "list",      "name",     "pre",       "last",
         "setdm",     "trimonly",    "simulate",  "dcm",      "oldfit",    "newfit",
-        "veryfast",  "noaccel",     "version",   "help",
+        "veryfast",  "noaccel",     "version",   "help",     "jbo",
     };
     for (const char* candidate : kNames) {
         if (name == candidate) {
@@ -200,6 +200,7 @@ void configure_cli(CLI::App& app, Options& options)
     app.add_option("--simulate",
                    options.simulate_amp,
                    "add <amp>/86400*sin(0.003*SAT) days to every TOA SAT");
+    app.add_flag("--jbo", options.jbo, "read the .tim as a JBO binary BAT file");
     // Reference flags accepted and ignored: dead variables (-dcm/-oldfit/
     // -newfit) or T2accel controls with no phametron analogue
     // (-veryfast/-noaccel).

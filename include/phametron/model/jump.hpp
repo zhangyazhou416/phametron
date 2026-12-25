@@ -31,6 +31,9 @@ namespace phametron {
 struct PhaseJumpSpec {
     int dir = 0;         ///< phaseJumpDir (whole cycles)
     long_double mjd = 0; ///< phaseJump: anchor MJD as written in the .par
+    /// .tim PHASE directive stores the previous TOA index as phaseJumpID
+    /// (its SAT decides the offset condition). -1 = par PHASE anchor by mjd.
+    int anchor_index = -1;
 };
 
 enum class JumpConditionKind {

@@ -51,6 +51,11 @@ bool is_barycentric_site(const std::string& site)
     return upper == "@" || upper == "BAT";
 }
 
+bool is_barycentric_input(const ToaInput& input)
+{
+    return input.barycentric_input || is_barycentric_site(input.observatory_id);
+}
+
 /// TEMPO2 tt2tdb.C: the TT-TDB correction is skipped when clockCorr==0 and
 /// the site is not a satellite — for '@' TOAs it is identically zero.
 bool needs_tt_tdb(const std::string& site) { return !is_barycentric_site(site); }
@@ -180,7 +185,7 @@ void stage_clock_corrections(const TimingModel& model,
     const Clock::time_point start = Clock::now();
 
     for (std::size_t i = 0; i < toas.size(); ++i) {
-        if (is_barycentric_site(toas[i].observatory_id)) {
+        if (is_barycentric_input(toas[i])) {
             caches[i].clock_correction_seconds = 0.0;
             if (static_cast<long long>(i) == traced_index) {
                 trace_add(caches[i],
@@ -249,7 +254,7 @@ void stage_solar_system(const TimingModel& model,
         ToaCache& cache = caches[i];
         const ToaInput& input = toas[i];
 
-        if (is_barycentric_site(input.observatory_id)) {
+        if (is_barycentric_input(input)) {
             // TEMPO2 formBats.C: delayCorr==0 -> bat = sat exactly.
             // calculate_bclt.C:82: freqSSB = freq (MHz) in this branch.
             cache.barycentric_arrival_time = input.site_arrival_time;
@@ -1363,27 +1368,37 @@ void stage_residual_formation(const TimingModel& model,
             if (jump.dir == 0) {
                 continue;
             }
-            std::size_t anchor = toas.size();
-            for (std::size_t k = 1; k < toas.size(); ++k) {
-                if (static_cast<double>(toas[k].site_arrival_time.days)
-                    > static_cast<double>(jump.mjd)) {
-                    anchor = k - 1;
-                    break;
+            double anchor_sat = 0.0;
+            if (jump.anchor_index >= 0) {
+                // `.tim PHASE`: phaseJumpID points at the previous stored TOA.
+                if (static_cast<std::size_t>(jump.anchor_index) >= toas.size()) {
+                    continue;
                 }
-            }
-            if (anchor >= toas.size()) {
-                // The reference reads obsn[-1] here (undefined); phametron
-                // skips the jump loudly instead.
-                if (!warned_unsorted) {
-                    PHAMETRON_LOG_WARN("pipeline",
-                                       "Use of phase jumps => .tim file must be "
-                                       "sorted in time order");
-                    warned_unsorted = true;
+                anchor_sat =
+                    static_cast<double>(toas[static_cast<std::size_t>(jump.anchor_index)]
+                                            .site_arrival_time.days);
+            } else {
+                std::size_t anchor = toas.size();
+                for (std::size_t k = 1; k < toas.size(); ++k) {
+                    if (static_cast<double>(toas[k].site_arrival_time.days)
+                        > static_cast<double>(jump.mjd)) {
+                        anchor = k - 1;
+                        break;
+                    }
                 }
-                continue;
+                if (anchor >= toas.size()) {
+                    // The reference reads obsn[-1] here (undefined); phametron
+                    // skips the jump loudly instead.
+                    if (!warned_unsorted) {
+                        PHAMETRON_LOG_WARN("pipeline",
+                                           "Use of phase jumps => .tim file must be "
+                                           "sorted in time order");
+                        warned_unsorted = true;
+                    }
+                    continue;
+                }
+                anchor_sat = static_cast<double>(toas[anchor].site_arrival_time.days);
             }
-            const double anchor_sat =
-                static_cast<double>(toas[anchor].site_arrival_time.days);
             const long_double jump_seconds = static_cast<long_double>(jump.dir) / f0;
             const bool tzr_jumped = policy == ReferencePolicy::Tzr
                                     && static_cast<double>(tzrmjd_sat) > anchor_sat;
@@ -1463,7 +1478,7 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
     // as freqSSB (the solar-system stage only fills it for chain sites, and
     // is skipped entirely for '@'-only sequences).
     for (std::size_t i = 0; i < toas.size(); ++i) {
-        if (is_barycentric_site(toas[i].observatory_id)) {
+        if (is_barycentric_input(toas[i])) {
             caches[i].freq_ssb_hz = toas[i].observing_frequency_mhz;
         }
     }
@@ -1476,7 +1491,7 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
 
     const bool any_chain_site = [&toas]() {
         for (const ToaInput& input : toas) {
-            if (!is_barycentric_site(input.observatory_id)) {
+            if (!is_barycentric_input(input)) {
                 return true;
             }
         }

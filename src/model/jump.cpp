@@ -142,6 +142,12 @@ void match_jumps(const TimingModel& model,
         const ToaInput& input = toas[i];
         ToaCache& cache = caches[i];
         const double sat = static_cast<double>(input.site_arrival_time.days);
+        // readTimfile.C:491-492: `.tim JUMP` stores jumpVal in obsn.jump[0]
+        // (with obsn.jumpScale[0] left at 0). CHECK JUMPS appends condition
+        // matches after this initial entry.
+        if (input.tim_jump_index > 0) {
+            cache.jump_matches.emplace_back(input.tim_jump_index - 1, 0.0);
+        }
         for (std::size_t j = 0; j < model.jumps().size(); ++j) {
             const JumpSpec& jump = model.jumps()[j];
             bool matched = false;

@@ -35,6 +35,12 @@ struct ToaInput {
     int source_line = 0;              ///< 1-based line number in that file
     bool is_deleted = false;          ///< '!' prefix (TEMPO1 convention) or FORMAT 2 'D'
     double phase_offset_cycles = 0.0; ///< legacy ITOA column phase offset
+    // .tim parse-time directive state (writeTim round-trip / EFAC/EQUAD):
+    double parse_efac = 1.0;          ///< obsn.efac from EFAC directive
+    double parse_equad = 0.0;         ///< obsn.equad from EQUAD directive
+    double parse_orig_error_us = 0.0; ///< obsn.origErr after .tim directives
+    int tim_jump_index = 0;           ///< jumpVal at this TOA from `.tim JUMP`
+    bool barycentric_input = false;   ///< JBO BAT record: clockCorr=0/delayCorr=0
 };
 
 /// Derived quantities for one TOA, filled by pipeline stages in order.

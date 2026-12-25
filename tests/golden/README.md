@@ -994,3 +994,23 @@ tempo2 -f toff2.par clocks_flag.tim -nofit -residuals
 pham -f toff2.par clocks_flag.tim --nofit -residuals
 ctest --preset debug -R preproc_golden
 ```
+
+## G6-TIM — `.tim` 指令/传统格式/JBO 与 out.tim 回写（M5z，g6_tim/）
+
+DEVIATIONS #57：`base.par`（@ events 自转模型）配合：
+
+- `directives.tim`（EFAC/EQUAD/INFO/TIME/SIGMA/EFLOOR/EMAX/EMIN/FMAX/FMIN/
+  SKIP/NOSKIP/PHASE/PROFILE_DIR/ESET/END）→ `ref_directives_res.dat` +
+  `ref_directives_out.tim`；
+- `include_main.tim` + `include_inner.tim` → `ref_include_res.dat`；
+- `phase.tim`（`.tim PHASE -1`）→ `ref_phase_res.dat`；
+- `jump.par` + `jump.tim`（`.tim JUMP` 与 par JUMP 交互）→
+  `ref_jump_res.dat`；
+- `parkes.tim` / `princeton.tim` / `itoa.tim` / `tpo.tim`（无 FORMAT 的
+  定长列与 HEAD/TOAS 格式，站点 `@`）→ `ref_*_res.dat`；
+- `jbo.tim`（type1 台站 + type2 BAT 记录 + 终止记录，二进制）→
+  `ref_jbo_res.dat`（-jbo）。
+
+全部残差与参考逐值一致（≤1e-10）；directives out.tim 与参考 writeTim
+逐字节一致。CTEST 回归点：tests/unit/test_timfile.cpp（解析断言）与
+tests/unit/test_tim_golden.cpp（tim_golden）。

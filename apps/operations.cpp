@@ -669,7 +669,8 @@ void write_outputs(const phametron::TimingModel& model,
         phametron::write_tim_file(tim.toas,
                                   "out.tim",
                                   model.config().weighted_fit,
-                                  model.noise());
+                                  model.noise(),
+                                  &model);
         PHAMETRON_LOG_INFO("cli", "wrote out.tim (-writetim)");
     }
     // Quadrupolar IFUNC summary outputs written by the reference's
