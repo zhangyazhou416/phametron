@@ -21,7 +21,7 @@ jobs:
       matrix:
         preset: [debug, release, asan]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Configure (${{ matrix.preset }})
         run: cmake --preset ${{ matrix.preset }}
