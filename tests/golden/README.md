@@ -693,3 +693,51 @@ tempo2 -f fdjump.par fdjump.tim -nofit -residuals && mv residuals.dat t2_fdjump_
 tempo2 -f fdjumpdm.par fdjump.tim -nofit -residuals && mv residuals.dat t2_fdjumpdm_res.dat
 ctest --preset debug -R fd_golden
 ```
+
+## G6-DMSIN — DM 年调制（M5z，g6_dmsin/）
+
+`DM_S1YR`/`DM_C1YR`（DEVIATIONS #46）：`dmsin.par`（'coe' 站，DM=15、DM_S1YR=1e-3、
+DM_C1YR=-5e-4 与 F0/F1 联合拟合）+ `dmsin.tim`（4 频率 1400/2000/3000/4000 MHz 循环、
+两年跨度——年相位走满两周期；短跨度下 sin/cos 列与 DM 列近共线，病态无意义）。
+随附参考 `t2_dmsin_{design.matrix,param.labels,par,res.dat}`。
+
+对拍：nofit 残差 ≤7.7e-13 s；设计矩阵/labels 逐格一致（%lg 打印精度）；拟合值
+DM rel 1e-15、DM_S1YR/DM_C1YR rel ≤7e-14、F0/误差一致；POSEPOCH/DMEPOCH 回显与
+参考一致（readParfile.C:2479-2492 的 copyParam 物化）。
+
+复现：
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_dmsin/* "$tmp"/ && cd "$tmp"
+tempo2 -f dmsin.par dmsin.tim -writeres -outpar t2_dmsin.par
+tempo2 -f dmsin.par dmsin.tim -nofit -residuals && mv residuals.dat t2_dmsin_res.dat
+ctest --preset debug -R dmsin_golden
+```
+
+## G6-SMALL — 小模型批（M5z，g6_small/）
+
+PHASE 相位跳变 / SOLARN0 别名 / NO_SS_SHAPIRO / STEL_CLK_OFFS 时钟偏移表
+（DEVIATIONS #47）。'@' 8-TOA tim（`pj.tim`，PHASE 与 CLK_OFFS）+ 'coe' tim
+（`small.tim`，太阳风与 Shapiro）：
+
+- `pj.par`：`PHASE 1 55270.5` + `PHASE -1 55278.5`（双跳，正负方向，锚定与
+  TZR 自身跳变抵消路径）；参考 `t2_pj_res.dat` + `t2_pj.par`（outpar 的
+  `PHASE %+d <锚 SAT+1 s>` 行文本对拍）。残差 ≤4.7e-13 s。
+- `sn.par`：`SOLARN0 7.5`（NE_SW 别名，'coe' 太阳风路径）。≤3.5e-13 s。
+- `ns.par`：`NO_SS_SHAPIRO`（太阳+行星 Shapiro 全关，参考侧影响 ~39 μs）。
+  ≤4.1e-13 s。
+- `co.par`：`STEL_CLK_OFFS 1` 门 + 3 行 `TEL_CLK_OFFS<n>` 表（相位项）。
+  ≤1.5e-13 s。注意 `STEL_CLK_OFFS<n>` 表行拼写会让参考引擎自身段错误
+  （sscanf 偏移 quirk，#47）——fixture 用可用的 TEL_CLK_OFFS<n> 拼写。
+
+复现：
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_small/* "$tmp"/ && cd "$tmp"
+tempo2 -f pj.par pj.tim -nofit -residuals && mv residuals.dat t2_pj_res.dat
+tempo2 -f sn.par small.tim -nofit -residuals && mv residuals.dat t2_sn_res.dat
+tempo2 -f ns.par small.tim -nofit -residuals && mv residuals.dat t2_ns_res.dat
+tempo2 -f co.par pj.tim -nofit -residuals && mv residuals.dat t2_co_res.dat
+tempo2 -f pj.par pj.tim -outpar t2_pj.par
+ctest --preset debug -R smallmodels_golden
+```

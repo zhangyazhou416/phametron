@@ -106,6 +106,11 @@ void apply_parameter_updates(TimingModel& model,
             add_value(model, name, val, err);
             continue;
         }
+        // --- annual DM sinusoids (t2UpdateFunc_simpleAdd) --------------------
+        if (name == "DM_S1YR" || name == "DM_C1YR") {
+            add_value(model, name, val, err);
+            continue;
+        }
         // --- DMX steps (t2UpdateFunc_simpleAdd via param_dmx) ---------------
         if (name.rfind("DMX_", 0) == 0 && name.size() == 8) {
             add_value(model, name, val, err);

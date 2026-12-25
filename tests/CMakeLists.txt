@@ -220,3 +220,23 @@ target_link_libraries(test_fd PRIVATE
     phametron_warnings
 )
 add_test(NAME fd_golden COMMAND test_fd)
+
+add_executable(test_dmsin unit/test_dmsin.cpp)
+target_compile_definitions(test_dmsin PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_dmsin PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME dmsin_golden COMMAND test_dmsin)
+
+add_executable(test_smallmodels unit/test_smallmodels.cpp)
+target_compile_definitions(test_smallmodels PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_smallmodels PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME smallmodels_golden COMMAND test_smallmodels)

@@ -206,7 +206,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | G3 clock | 多观测台、88 钟文件子集、闰秒边界 | ✅ M5h（g3_clocks/：gbt+pks 跨 MJD 57754 闰秒边界，8/8 差 ≤ 4.6e-13 s（打印 0.0000 μs）） |
 | G4 binary | 14 个二元模型（含 T2-PTA）各一组文献算例 | M3；M5w 增 T2 拟合（DD/ELL1H/Kopeikin 设计矩阵 + 拟合参数）+ T2 Kopeikin/BPJ/calcGR/D_AOP 残差 golden；M5x 增 ELL1 ORBIFUNC（门控 + sinc/linear/step）golden；M5y 增 T2-PTA 模型（t2_pta 残差 + t2fit_pta 设计矩阵/拟合 golden） |
 | G5 fit | F0/F1/RAJ/DECJ/PX/DM 联合拟合、jump、DMX | M4 |
-| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）；g6_covmodel/：-dcf MODEL 脚本族 + fitted-IFUNC（SIFUNC 门修复）回归；g6_tnfam/：TNBand/TNGroup/TNChrom/SWGP + NE_SW 拟合 golden；g6_tel/：TEL_DX 列与约束 golden；g6_gw/：GW 模型族 + GWECC 残差 golden；g6_m5u/：PMRV/NE_SW_IFUNC/FB90/DMMODEL_X + DMMODEL_PX 约束矩阵/拟合（M5y 逐位一致）+ TNShapelet + T2C TEMPO golden；g6_tel/：TEL_DX + STL/STL_FBAT 卫星链 golden；M5y：T2-PTA（g4_binary/t2_pta.*、t2fit_pta.*）golden；M5z：FD 族（g6_fd/：FD1/FD2/FDDC 四频率拟合 + FDJUMP1/FDJUMP2/FDJUMPDM，残差 ≤4.6e-13 s、设计矩阵/labels 逐位、FDJUMP1 值 14 位一致、outpar FDJUMP 行文本一致）） |
+| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）；g6_covmodel/：-dcf MODEL 脚本族 + fitted-IFUNC（SIFUNC 门修复）回归；g6_tnfam/：TNBand/TNGroup/TNChrom/SWGP + NE_SW 拟合 golden；g6_tel/：TEL_DX 列与约束 golden；g6_gw/：GW 模型族 + GWECC 残差 golden；g6_m5u/：PMRV/NE_SW_IFUNC/FB90/DMMODEL_X + DMMODEL_PX 约束矩阵/拟合（M5y 逐位一致）+ TNShapelet + T2C TEMPO golden；g6_tel/：TEL_DX + STL/STL_FBAT 卫星链 golden；M5y：T2-PTA（g4_binary/t2_pta.*、t2fit_pta.*）golden；M5z：FD 族（g6_fd/：FD1/FD2/FDDC 四频率拟合 + FDJUMP1/FDJUMP2/FDJUMPDM，残差 ≤4.6e-13 s、设计矩阵/labels 逐位、FDJUMP1 值 14 位一致、outpar FDJUMP 行文本一致）+ DM 年调制（g6_dmsin/：DM+DM_S1YR+DM_C1YR 联合拟合，残差 ≤7.7e-13 s、设计矩阵/labels 逐位、拟合值 rel ≤7e-14）+ 小模型批（g6_small/：PHASE 双跳/SOLARN0/NO_SS_SHAPIRO/STEL_CLK_OFFS，残差 ≤4.7e-13 s，outpar PHASE 行文本一致）） |
 | G7 global | 双脉冲星全局拟合、台站全局参数 | ✅ M5m（g7_global/：两脉冲星 + 全局 F0，F0 逐位一致、F1 机器精度、误差 10 位一致；CTEST test_global） |
 | G8 output | residuals/new.par/polyco/pred 文件逐值 | ✅（residuals/out.tim M5c；polyco M5l：g8_polyco/ 头字段与 rphase 逐位一致，系数至舍入底；pred M5s：g8_pred/ RMS/MAV 一致，系数段尺度 <1e-17） |
 
@@ -250,14 +250,16 @@ M1→G1，M2→G2+G3，M3→G4，M4→G5+G6，M5→G7+G8。
 
 | 关键词 | 参考落点 | 影响 |
 |--------|----------|------|
+| ~~**`DM_S1YR` / `DM_C1YR`**~~ 【M5z 已落地：残差项（dm_delays.C:254-260，DM/DMX 与 DMMODEL 两分支共享，long-double 乘积逐式）+ 拟合列（t2FitFunc_dmsinusoids，obsn.sat 与 freqSSB）+ simpleAdd 更新；随附 **DMEPOCH 描述符注册与 readParfile.C:2479-2492 的 copyParam 物化**（POSEPOCH/DMEPOCH 未设时复制 PEPOCH——参考 outpar 恒有这两行的根因）；golden g6_dmsin：'coe' 4 频率两年跨度，残差 ≤7.7e-13 s、设计矩阵/labels 逐位、DM/DM_S1YR/DM_C1YR 拟合值 rel ≤7e-14、误差一致】 | `readParfile.C:1067-1070`；`dm_delays.C:254-260`；`t2fit_dmother.C:46-59` | ~~长期 DM 年调制模型~~ 已实现 |
+| **`DM1..DM9`（Taylor 导数项）** | `dm_delays.C:122-134`（dmDot：yrs=(sat−DMEPOCH)/365.25，DM_k·yrs^k[/k! Taylor]，加进 dmval）+ `t2FitFunc_stdDm` 的 k>0 列 | pham 只解析存储 DM1..DM9（DM 的别名参数），残差不含 dmDot、拟合亦无 DM1+ 列——真实含 DM 导数的 par 会静默少项（M5z 盘点发现，随 §13.5 排期） |
 | ~~**`FD1..FDn` / `FDDC` + `FDDI`**~~ 【M5z 已落地：FD1..FD9/FDDC 相位项（formResiduals.C:766-779 逐式，freqSSB>1 门与 '@' MHz 值 quirk 保留）+ 拟合列（t2FitFunc_fd/_fddc）+ simpleAdd 更新 + outpar 回写；FD10+ 参考自身写越界 9 槽数组，pham 警告忽略见 #45；golden g6_fd 残差 ≤4.6e-13 s、设计矩阵/labels 逐位、FDJUMP1 拟合值 14 位一致】 | `readParfile.C:342-360`；`formResiduals.C:766-779`；`t2fit_dmother.C:36-44` | ~~真实 par 常见（模板色散修正）~~ 已实现 |
 | ~~**`FDJUMP` / `FDXJUMP` / `FDJUMPDM`**~~ 【M5z 已落地：FDJUMP<n>/FD<n>JUMP(PINT)/FDJUMPDM 三种拼写、FDJUMP_SCALE/FDJUMPLOG、MJD/FREQ/NAME/TEL/-flag 条件（TEL 为参考的"不等于"语义）、逐 TOA 匹配 + 相位项 + 拟合列（param_FDJUMP）+ 更新 + outpar 回写；golden g6_fd 残差/设计矩阵逐位】 | `readParfile.C:347-462`；`formResiduals.C:780-799`；`preProcessSimple.C:326-375`；`textOutput.C:1457-1491` | ~~频率相关跳跃~~ 已实现 |
-| **`PHASE <dir> <mjd>` 相位跳变** | `readParfile.C:1681`；`formResiduals.C:2349-2369`（`sat > phaseJumpID` 时 `residual += dir/F0`、`pulseN -= dir`）；`textOutput.C:1697` 回写 | 脉冲相位计数跳变；pham 无 |
+| ~~**`PHASE <dir> <mjd>` 相位跳变**~~ 【M5z 已落地：解析/锚定（preProcessSimple.C:500-512，首个 sat>MJD 的前一 TOA）/残差后处理（formResiduals.C:2349-2356，sat>锚 SAT 的 TOA 加 dir/F0，long double）+ TZR 政策下扣 TZR 自身跳变（参考的 tzrobs 残差减法，2411）+ outpar 回写（textOutput.C:1697，锚 SAT+1 s，需 TOA 列表）；无锚时参考读 obsn[-1] 未定义，pham 警告跳过；golden g6_small/pj 双跳残差 ≤4.7e-13 s、outpar PHASE 行文本一致】 | `readParfile.C:1681`；`formResiduals.C:2349-2369` | ~~脉冲相位计数跳变~~ 已实现（pulseN 编号不跟踪——pham 无该输出） |
 | **`DM_S1YR` / `DM_C1YR`** | `readParfile.C:1067-1069`；`dm_delays.C:256-260`（年正弦 DM 修正）；`t2FitFunc_dmsinusoids`（`t2fit_dmother.C:46-59`）拟合列 | 长期 DM 年调制模型；pham 无 |
-| **`SOLARN0` / `NE1AU` 别名** | `readParfile.C:244`（与 `NE_SW` 同义） | pham 只认 `NE_SW`；`SOLARN0` 落为 unknown |
+| ~~**`SOLARN0` / `NE1AU` 别名**~~ 【M5z 已落地：NE_SW 描述符别名，golden g6_small/sn 残差 ≤3.5e-13 s】 | `readParfile.C:244` | ~~pham 只认 NE_SW~~ 已实现 |
 | **`SWM 1` + `solarWindModel/CS*.txt`** | `dm_delays.C:328-332`；`sw_delay.C`（Xiaopeng You/Coles 太阳风模型表） | 第二个太阳风模型；pham 只有 spherical/NE_SW 路径 |
-| **`TEL_VX/TEL_VY/TEL_VZ`、`TEL_X0/Y0/Z0`、`STEL_CLK_OFFS`、`STEL_DX/DY/DZ` 表语义** | `readParfile.C:576-601,1580,1598`；`get_obsCoord.C` | pham 已有 `TELX/Y/Z` 与 `TEL_DX/DY/DZ` 表（STEL_DX/DY/DZ 作为 selector 别名已认）；经典 `TEL_VX` 等未做 |
-| **`NO_SS_SHAPIRO`** | `readParfile.C:195` → `calcShapiro=-1`；`formBats.C:57` | pham 只有 `PLANET_SHAPIRO` 开关，太阳 Shapiro 恒开 |
+| ~~**`TEL_VX/TEL_VY/TEL_VZ`、`TEL_X0/Y0/Z0`、`STEL_CLK_OFFS`、`STEL_DX/DY/DZ` 表语义**~~ 【M5z 已落地：TEL_V*/TEL_X0 六参数按参考的"死参数"语义实现（readParfile.C:591-607 logerr "not used"、存储+outpar 回写、TEL_V<n> 行接受后丢弃）；STEL_CLK_OFFS 门（outpar 名 CLK_OFFS）+ TEL_CLK_OFFS<n> 表 + 时钟偏移相位项（formResiduals.C:1584-1595，BAT∈[T[j],T[j+1]) → V[j]·F0），golden g6_small/co 残差 ≤1.5e-13 s。**上游 quirk**：STEL_CLK_OFFS<n> 表行在参考里 sscanf(str+12) 落 'S'、索引未初始化 → 参考自身段错误（实测 exit 139）；pham 按意图解析两拼写、不复刻崩溃（#47）。setTelVel* 旗标在参考只赋值不读，忽略】 | `readParfile.C:576-601,1580,1598` | ~~经典 TEL_VX 等未做~~ 已实现 |
+| ~~**`NO_SS_SHAPIRO`**~~ 【M5z 已落地：calcShapiro=-1 语义（formBats.C:57-63，太阳与行星 Shapiro 一起归零，不止太阳）；无值关键字分词支持；golden g6_small/ns 残差 ≤4.1e-13 s（参考侧影响 ~39 μs，非平凡）】 | `readParfile.C:195`；`formBats.C:57` | ~~太阳 Shapiro 恒开~~ 已实现 |
 | **`ROBUST <mode>`** | `readParfile.C:177-187`；`TKrobust.C`（Huber/Bisquare/Hampel/Welsch 迭代重加权） | pham 只有普通 LS/QR/SVD；关键字 unknown |
 | **`DMASSPLANET<k>`** | `readParfile.C:1077-1084`；`t2FitFunc_planet` | 行星质量拟合列；pham 无 |
 | **`SWITCH_<n>` + `DF1`（双态计时变化）** | `initialise.C:479`；`formResiduals.C:555-575`（`phase2state = ½ DF1·sign·dt1²`） | pham 无 |
@@ -284,8 +286,8 @@ M1→G1，M2→G2+G3，M3→G4，M4→G5+G6，M5→G7+G8。
 ### 13.5 建议实施顺序（按真实 par 出现频率与工作量）
 
 1. ~~**FD1../FDDC/FDJUMP 相位项 + 拟合列**~~（✅ M5z 落地，golden g6_fd）；
-2. **`DM_S1YR` / `DM_C1YR` 残差 + 列**；
-3. **`PHASE` 跳变** + `TEL_VX/TEL_X0/STEL_*` + `SOLARN0` 别名 + `NO_SS_SHAPIRO`（小模型批）；
+2. ~~**`DM_S1YR` / `DM_C1YR` 残差 + 列**~~（✅ M5z 落地，golden g6_dmsin；顺带补 DMEPOCH 描述符与 POSEPOCH/DMEPOCH 的 copyParam 物化。新发现缺口：**DM1..DM9 的 dmDot 残差项与拟合列**，见 §13.2 表）；
+3. ~~**`PHASE` 跳变** + `TEL_VX/TEL_X0/STEL_*` + `SOLARN0` 别名 + `NO_SS_SHAPIRO`~~（✅ M5z 落地，golden g6_small）；
 4. **BTJ/BTX/ELL1k/MSS 与 DDH/ELL1H/DDGR/DDK 导数 + 更新**（消除"静默零列"，支持拟合）；
 5. **IFUNC 自动约束族（IFUNC/ONLYF0F1/…）与 `CONSTRAIN AUTO` 的 IFUNC 行**；
 6. **参数链接** `SINI KIN` / `KIN STIG` / `DSHK PX` / `DMMODEL DM`；

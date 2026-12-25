@@ -19,7 +19,19 @@
 #include <string>
 #include <vector>
 
+#include "phametron/core/long_double.hpp"
+
 namespace phametron {
+
+/// One PHASE par line (readParfile.C:1681-1688: `PHASE <dir> <mjd>`) — a
+/// pulse-numbering offset applied AFTER residual formation: every TOA whose
+/// SAT exceeds the anchor TOA's SAT gets residual += dir/F0
+/// (formResiduals.C:2349-2356). The anchor is the last TOA before the
+/// PHASE MJD (preProcessSimple.C:500-512).
+struct PhaseJumpSpec {
+    int dir = 0;         ///< phaseJumpDir (whole cycles)
+    long_double mjd = 0; ///< phaseJump: anchor MJD as written in the .par
+};
 
 enum class JumpConditionKind {
     MjdRange,

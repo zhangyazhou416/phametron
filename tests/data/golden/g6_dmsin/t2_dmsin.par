@@ -1,0 +1,31 @@
+PSRJ           J0000+0000
+RAJ            00:00:00.0000               
+DECJ           +00:00:00.0000              
+F0             205.930893700037751       1  0.00000001359892609796   
+F1             3.0819484920333369486e-16 1  3.7537808666611903098e-16
+PEPOCH         55264                       
+POSEPOCH       55264                       
+DMEPOCH        55264                       
+DM             15.16855586363324862      1  0.42087870284991141245   
+START          55264.699999999999999       
+FINISH         55991.800000000000001       
+TZRMJD         55595.200000024683238       
+TZRFRQ         2000                     
+TZRSITE        coe   
+TRES           611.309      
+EPHVER         5                           
+DM_S1YR        0.17338756104134975166    1  0.39629538077390491502   
+DM_C1YR        0.94242376906839459049    1  0.37440050460880180960   
+CLK            TT(BIPM2019)
+UNITS          TCB
+TIMEEPH        IF99
+DILATEFREQ     Y
+PLANET_SHAPIRO Y
+T2CMETHOD      IAU2000B
+NE_SW          4.000
+CORRECT_TROPOSPHERE  Y
+EPHEM          DE440
+REFPHS         TZR
+NITS           1
+NTOA           12
+CHI2R          0.0000 6

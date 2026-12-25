@@ -126,6 +126,30 @@ long_double IfuncComponent::phase(const TimingContext& ctx) const
     return ifunc_component_phase(ctx.model, ctx.input, ctx.cache);
 }
 
+long_double ClockOffsComponent::phase(const TimingContext& ctx) const
+{
+    // formResiduals.C:1584-1595: gated on param_clk_offs.paramSet[0]; the
+    // first table interval [T[j], T[j+1]) containing the BAT contributes
+    // clk_offsV[j] * F0 (double value * long-double F0).
+    const IfuncState& table = ctx.model.clk_offs_table();
+    if (table.t.size() < 2) {
+        return 0.0L;
+    }
+    const ParameterValue* gate = ctx.model.find_parameter("CLK_OFFS");
+    if (gate == nullptr || !gate->is_set) {
+        return 0.0L;
+    }
+    const long double f0 = ctx.model.numeric_or("F0", 0.0L);
+    const long double bbat = ctx.cache.barycentric_arrival_time.days;
+    const std::size_t n = std::min(table.t.size(), table.v.size());
+    for (std::size_t j = 0; j + 1 < n; ++j) {
+        if (bbat >= table.t[j] && bbat < table.t[j + 1]) {
+            return static_cast<long double>(table.v[j]) * f0;
+        }
+    }
+    return 0.0L;
+}
+
 double dmmodel_offset_value(const TimingModel& model, double sat_days)
 {
     const DmoffsState& table = dmoffs_state(model);
@@ -303,6 +327,52 @@ void register_ifunc_table_descriptors(ParameterRegistry& registry)
     add_tel_selector("TEL_DY", "STEL_DY");
     add_tel_selector("TEL_DZ", "STEL_DZ");
 
+    // STEL_CLK_OFFS (readValue into param_clk_offs, readParfile.C:576-577):
+    // the gate of the clock-offset table phase term. The reference's outpar
+    // echoes it under the param shortlabel "CLK_OFFS" (initialise.C:392),
+    // so the descriptor carries that canonical name.
+    {
+        ParameterDescriptor td;
+        td.name = "CLK_OFFS";
+        td.aliases = { "STEL_CLK_OFFS" };
+        td.units = "";
+        td.description = "Satellite clock-offset table gate (STEL_CLK_OFFS)";
+        td.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = "CLK_OFFS";
+            value.value = parse_number_strict(line.value_text, "CLK_OFFS value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(td));
+    }
+    // TEL_VX/VY/VZ and TEL_X0/Y0/Z0 (readParfile.C:591-607): parsed and
+    // stored by the reference with logerr("parameter '%s' not used") — no
+    // consumer anywhere in its sources (dead parameters, kept for outpar
+    // round-trip only).
+    for (const char* name :
+         { "TEL_VX", "TEL_VY", "TEL_VZ", "TEL_X0", "TEL_Y0", "TEL_Z0" }) {
+        ParameterDescriptor td;
+        td.name = name;
+        td.units = name[4] == 'V' ? "km/s" : "km";
+        td.description = std::string(name)
+                         + " (accepted and stored; the reference logs 'not "
+                           "used' and never reads it)";
+        td.apply = [name](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = name;
+            value.value =
+                parse_number_strict(line.value_text, std::string(name) + " value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(td));
+    }
+
     // ORBIFUNC: written by SORBIFUNC (readParfile.C:574, readValue into
     // param_orbifunc). TEMPO2 outpar echoes `ORBIFUNC <val>` in the generic
     // parameter loop; reading that line back hits the ORBIFUNC table branch
@@ -401,6 +471,57 @@ bool apply_table_line(const std::string& upper_name,
             axis.t[static_cast<std::size_t>(number) - 1] = t;
             axis.v[static_cast<std::size_t>(number) - 1] = v;
             axis.e[static_cast<std::size_t>(number) - 1] = e;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool apply_clk_offs_line(const std::string& upper_name,
+                         const std::string& raw_line,
+                         TimingModel& model)
+{
+    // STEL_CLK_OFFS<n> / TEL_CLK_OFFS<n> rows (readParfile.C:1579-1589,
+    // strstr match + sscanf(str+12)): T V E into clk_offsT/V/E,
+    // clkOffsN = max n. The reference's offset-12 index only works for the
+    // 12-character "TEL_CLK_OFFS<n>" spelling — for "STEL_CLK_OFFS<n>" the
+    // sscanf lands on the trailing 'S', fails, and writes the row through
+    // an UNINITIALIZED index (the reference segfaults on such pars, as
+    // observed on this machine). phametron parses both spellings by intent
+    // and does not replicate the crash.
+    const bool is_stel =
+        upper_name.rfind("STEL_CLK_OFFS", 0) == 0 && upper_name != "STEL_CLK_OFFS";
+    const bool is_tel =
+        upper_name.rfind("TEL_CLK_OFFS", 0) == 0 && upper_name != "TEL_CLK_OFFS";
+    if (is_stel || is_tel) {
+        const std::size_t index_offset = is_stel ? 13 : 12;
+        if (upper_name.size() <= index_offset) {
+            return false;
+        }
+        const int number = std::atoi(upper_name.c_str() + index_offset);
+        if (number < 1) {
+            return false;
+        }
+        std::istringstream stream(raw_line);
+        std::string keyword;
+        double t = 0, v = 0, e = 0;
+        stream >> keyword >> t >> v >> e;
+        IfuncState& table = model.clk_offs_table();
+        if (table.t.size() < static_cast<std::size_t>(number)) {
+            table.t.resize(static_cast<std::size_t>(number), 0.0L);
+            table.v.resize(static_cast<std::size_t>(number), 0.0L);
+            table.e.resize(static_cast<std::size_t>(number), 0.0L);
+        }
+        table.t[static_cast<std::size_t>(number) - 1] = t;
+        table.v[static_cast<std::size_t>(number) - 1] = v;
+        table.e[static_cast<std::size_t>(number) - 1] = e;
+        return true;
+    }
+    // TEL_VX<n>/TEL_VY<n>/TEL_VZ<n> velocity rows (readParfile.C:1598-1650):
+    // stored into telDX_vel with no consumer anywhere — accept and drop.
+    for (const char* prefix : { "TEL_VX", "TEL_VY", "TEL_VZ" }) {
+        if (upper_name.rfind(prefix, 0) == 0 && upper_name.size() > 6
+            && upper_name.find_first_not_of("0123456789", 6) == std::string::npos) {
             return true;
         }
     }

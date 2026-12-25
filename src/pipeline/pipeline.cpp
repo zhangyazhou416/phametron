@@ -534,14 +534,37 @@ void stage_solar_system(const TimingModel& model,
         // interval (dm_delays.C:181-186 + :267).
         const double sat_days = static_cast<double>(input.site_arrival_time.days);
         const ParameterValue* dmmodel = model.find_parameter("DMMODEL");
-        const double dm_total =
-            dmmodel != nullptr && dmmodel->is_set
-                ? model.numeric_or("DM", 0.0L) + dmmodel_offset_value(model, sat_days)
-                : model.numeric_or("DM", 0.0L) + dmx_step_value(model, sat_days);
+        double dmval = dmmodel != nullptr && dmmodel->is_set
+                           ? static_cast<double>(model.numeric_or("DM", 0.0L)
+                                                 + dmmodel_offset_value(model, sat_days))
+                           : static_cast<double>(model.numeric_or("DM", 0.0L)
+                                                 + dmx_step_value(model, sat_days));
         // dm_delays.C:238-249: DM shapelet events add S(t) to dmval.
-        const double dm_with_shapelets = dm_total + shapelet_dm_at(model, sat_days);
-        cache.tdis1_seconds =
-            compute_dispersion_delay(dm_with_shapelets, sw.observing_frequency_hz);
+        dmval += shapelet_dm_at(model, sat_days);
+        // dm_delays.C:254-260: annual sinusoid terms, shared by the
+        // DM/DMX and DMMODEL branches. The reference adds long-double
+        // products into the double dmval (val[0]*sinl(dt)) — mirrored by
+        // the long-double intermediate and the rounding assignment.
+        {
+            const ParameterValue* dmepoch = model.find_parameter("DMEPOCH");
+            const long_double dm_epoch =
+                (dmepoch != nullptr && dmepoch->is_set)
+                    ? dmepoch->value
+                    : model.spin_reference_epoch().days; // readParfile copyParam fallback
+            const long_double dt = input.site_arrival_time.days - dm_epoch;
+            const long_double arg = (2.0 * M_PI / 365.25) * dt;
+            if (const ParameterValue* s1yr = model.find_parameter("DM_S1YR");
+                s1yr != nullptr && s1yr->is_set) {
+                dmval = static_cast<double>(static_cast<long double>(dmval)
+                                            + s1yr->value * std::sin(arg));
+            }
+            if (const ParameterValue* c1yr = model.find_parameter("DM_C1YR");
+                c1yr != nullptr && c1yr->is_set) {
+                dmval = static_cast<double>(static_cast<long double>(dmval)
+                                            + c1yr->value * std::cos(arg));
+            }
+        }
+        cache.tdis1_seconds = compute_dispersion_delay(dmval, sw.observing_frequency_hz);
 
         // Tropospheric delay (tropo.C; 0 for the geocentre COE and for
         // satellite sites: STL_FBAT is skipped explicitly at tropo.C:411,
@@ -569,9 +592,13 @@ void stage_solar_system(const TimingModel& model,
         // troposphericDelay = 0 (correctTroposphere off); tdis1/tdis2 = 0 (no DM
         // yet).
         const long_double tt_total = static_cast<long_double>(clock_corr);
+        // formBats.C:57-63: calcShapiro == -1 (NO_SS_SHAPIRO) drops the
+        // whole solar-system Shapiro — Sun AND planets.
         const long_double shapiro_delay =
-            static_cast<long_double>(cache.shapiro_sun_seconds)
-            + static_cast<long_double>(cache.shapiro_planets_seconds);
+            model.config().no_ss_shapiro
+                ? 0.0L
+                : static_cast<long_double>(cache.shapiro_sun_seconds)
+                      + static_cast<long_double>(cache.shapiro_planets_seconds);
         const long_double delay_sum =
             cache.tt_tb_correction_seconds
             - static_cast<long_double>(cache.troposphere_seconds)
@@ -933,6 +960,17 @@ void stage_residual_formation(const TimingModel& model,
     // Exact TEMPO2 algorithm (phas1 -> fold -> TZR shift without refold).
     form_residuals_cycles(policy, tzr_phase, model, toas, caches);
 
+    // The synthetic TZR observation's SAT (reference: obs->sat = TZRMJD,
+    // refphs.C) decides whether the TZR residual carries a phase jump.
+    const ParameterValue* tzrmjd_param = model.find_parameter("TZRMJD");
+    const long_double tzrmjd_sat =
+        (tzrmjd_param != nullptr && tzrmjd_param->is_set) ? tzrmjd_param->value : 0.0L;
+
+    // formResiduals.C:2349-2356: PHASE pulse-numbering offsets — every TOA
+    // whose SAT exceeds the anchor TOA's SAT (the last TOA before the PHASE
+    // MJD, preProcessSimple.C:500-512) gets residual += dir/F0. The TZR
+    // policy subtracts the TZR observation's residual (2409-2411), which
+    // carries its own phase-jump offset — mirrored as (jump_i - jump_tzr).
     for (std::size_t i = 0; i < toas.size(); ++i) {
         caches[i].residual = Seconds(caches[i].residual_cycles / f0);
         if (static_cast<long long>(i) == traced_index) {
@@ -944,6 +982,60 @@ void stage_residual_formation(const TimingModel& model,
                           : "r = fold(P - frac(P0)); residual = r/F0");
         }
     }
+    if (!model.phase_jumps().empty()) {
+        bool warned_unsorted = false;
+        std::vector<long_double> offsets(toas.size(), 0.0L);
+        for (const PhaseJumpSpec& jump : model.phase_jumps()) {
+            if (jump.dir == 0) {
+                continue;
+            }
+            std::size_t anchor = toas.size();
+            for (std::size_t k = 1; k < toas.size(); ++k) {
+                if (static_cast<double>(toas[k].site_arrival_time.days)
+                    > static_cast<double>(jump.mjd)) {
+                    anchor = k - 1;
+                    break;
+                }
+            }
+            if (anchor >= toas.size()) {
+                // The reference reads obsn[-1] here (undefined); phametron
+                // skips the jump loudly instead.
+                if (!warned_unsorted) {
+                    PHAMETRON_LOG_WARN("pipeline",
+                                       "Use of phase jumps => .tim file must be "
+                                       "sorted in time order");
+                    warned_unsorted = true;
+                }
+                continue;
+            }
+            const double anchor_sat =
+                static_cast<double>(toas[anchor].site_arrival_time.days);
+            const long_double jump_seconds = static_cast<long_double>(jump.dir) / f0;
+            const bool tzr_jumped = policy == ReferencePolicy::Tzr
+                                    && static_cast<double>(tzrmjd_sat) > anchor_sat;
+            for (std::size_t i = 0; i < toas.size(); ++i) {
+                long_double offset =
+                    static_cast<double>(toas[i].site_arrival_time.days) > anchor_sat
+                        ? jump_seconds
+                        : 0.0L;
+                if (tzr_jumped) {
+                    offset -= jump_seconds;
+                }
+                offsets[i] += offset;
+            }
+        }
+        for (std::size_t i = 0; i < toas.size(); ++i) {
+            if (offsets[i] != 0.0L) {
+                caches[i].residual = Seconds(caches[i].residual.value + offsets[i]);
+                if (static_cast<long long>(i) == traced_index) {
+                    trace_add(caches[i],
+                              "phase_jump",
+                              "PHASE offset applied (formResiduals.C:2349)");
+                }
+            }
+        }
+    }
+
     PHAMETRON_LOG_DEBUG("pipeline",
                         "residual_formation completed ({:.2f} ms)",
                         elapsed_ms_since(start));

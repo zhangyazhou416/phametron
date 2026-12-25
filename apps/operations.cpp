@@ -556,11 +556,14 @@ void write_outputs(const phametron::TimingModel& model,
     if (!options.outpar_path.empty() || options.newpar) {
         const std::map<std::string, double> uncertainties = fitted_uncertainties(model);
         if (!options.outpar_path.empty()) {
-            phametron::write_par_file(model, options.outpar_path, uncertainties);
+            phametron::write_par_file(model,
+                                      options.outpar_path,
+                                      uncertainties,
+                                      &tim.toas);
             PHAMETRON_LOG_INFO("cli", "wrote post-fit par to {}", options.outpar_path);
         }
         if (options.newpar) {
-            phametron::write_par_file(model, "new.par", uncertainties);
+            phametron::write_par_file(model, "new.par", uncertainties, &tim.toas);
             PHAMETRON_LOG_INFO("cli", "wrote new.par (-newpar)");
         }
     }

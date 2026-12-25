@@ -24,6 +24,9 @@ TimingModel::TimingModel()
     phase_components_.push_back(std::make_unique<FdComponent>());
     phase_components_.push_back(std::make_unique<GlitchComponent>());
     phase_components_.push_back(std::make_unique<WaveComponent>());
+    // The clock-offset term shares the reference's phaseW accumulator with
+    // the waves (formResiduals.C:1584 follows the fitwaves block).
+    phase_components_.push_back(std::make_unique<ClockOffsComponent>());
     phase_components_.push_back(std::make_unique<IfuncComponent>());
     phase_components_.push_back(std::make_unique<GwComponent>());
     phase_components_.push_back(std::make_unique<ShapeletComponent>());

@@ -40,6 +40,13 @@ bool tokenize_par_line(const std::string& raw, ParsedParLine& parsed, int line_n
 
     std::string value_token;
     if (!(stream >> value_token)) {
+        // readParfile.C:195-196: NO_SS_SHAPIRO carries no value (the next
+        // token starts a new keyword) — a small set of valueless config
+        // keywords is accepted bare; anything else still errors.
+        if (normalize_param_name(name_token) == "NO_SS_SHAPIRO") {
+            parsed.value_text.clear();
+            return true;
+        }
         PHAMETRON_THROW(ParFileError,
                         "parameter '{}' at line {} has no value",
                         name_token,
@@ -299,6 +306,12 @@ void apply_par_line_to_model(TimingModel& model,
     if (phametron::apply_fd_line(upper_name, raw_line, model)) {
         return;
     }
+    // Satellite clock-offset / dead velocity table rows (readParfile.C:
+    // 1579-1650) — after the exact-keyword registry branches so the scalar
+    // STEL_CLK_OFFS gate still reaches the registry (its alias handles it).
+    if (phametron::apply_clk_offs_line(upper_name, raw_line, model)) {
+        return;
+    }
     if (phametron::apply_wave_line(upper_name, raw_line, model)) {
         return;
     }
@@ -396,6 +409,23 @@ void apply_par_line_to_model(TimingModel& model,
         }
         return;
     }
+    if (upper_name == "PHASE") {
+        // readParfile.C:1681-1688: `PHASE <int dir> <mjd>` (fscanf "%d %s").
+        // The tokenizer puts dir in value_text and the MJD in extra[0].
+        PhaseJumpSpec jump;
+        try {
+            jump.dir =
+                static_cast<int>(parse_number_strict(parsed.value_text, "PHASE dir"));
+            if (parsed.extra.empty()) {
+                PHAMETRON_THROW(ParFileError, "PHASE needs '<dir> <mjd>'");
+            }
+            jump.mjd = parse_number_strict(parsed.extra[0], "PHASE mjd");
+        } catch (const Error& error) {
+            PHAMETRON_THROW(ParFileError, "{}:{}: {}", path, line_number, error.what());
+        }
+        model.add_phase_jump(jump);
+        return;
+    }
 
     const ParameterDescriptor* descriptor = registry.lookup(parsed.name);
     if (descriptor == nullptr) {
@@ -467,6 +497,30 @@ TimingModel read_par_file(const std::string& path)
                        model.parameters().size(),
                        model.unknown_lines().size(),
                        model.config().pulsar_name);
+    // readParfile.C:2479-2492: an unset POSEPOCH/DMEPOCH is materialised as
+    // a copy of PEPOCH (copyParam — value, errors and fit flags), which is
+    // why the reference's outpar always carries both epoch lines. The
+    // dynamic accessors (position_reference_epoch and the DM paths) fall
+    // back to PEPOCH as well; the materialised copies exist for the output
+    // echo and the DM sinusoid epoch lookups.
+    if (const ParameterValue* pepoch = model.find_parameter("PEPOCH");
+        pepoch != nullptr && pepoch->is_set) {
+        for (const char* epoch_name : { "POSEPOCH", "DMEPOCH" }) {
+            if (const ParameterValue* epoch = model.find_parameter(epoch_name);
+                epoch == nullptr || !epoch->is_set) {
+                ParameterValue copy;
+                copy.name = epoch_name;
+                copy.value = pepoch->value;
+                copy.uncertainty = pepoch->uncertainty;
+                copy.prefit_value = pepoch->prefit_value;
+                copy.fit_flag = pepoch->fit_flag;
+                copy.is_set = true;
+                copy.is_fitted = pepoch->is_fitted;
+                copy.is_global_fit = pepoch->is_global_fit;
+                model.set_parameter(std::move(copy));
+            }
+        }
+    }
     if (model.config().ecl_coord) {
         // TEMPO2 checkAllSet: ELONG/ELAT must appear as a complete pair (the
         // pseudo-frame single-coordinate mode is not ported).
@@ -605,8 +659,13 @@ void write_noise_block(std::ostream& file, const NoiseParameters& noise)
 }
 
 /// The IFUNC/DMMODEL table block (textOutput.C:1680-1740 gates and
-/// formats).
-void write_table_block(std::ostream& file, const TimingModel& model)
+/// formats). `toas` (optional) resolves the PHASE anchors — the reference
+/// stores the resolved anchor TOA at preprocess time
+/// (preProcessSimple.C:500-512) and echoes its SAT + 1 s
+/// (textOutput.C:1697-1699).
+void write_table_block(std::ostream& file,
+                       const TimingModel& model,
+                       const std::vector<ToaInput>* toas)
 {
     const ParameterValue* ifunc = model.find_parameter("IFUNC");
     if (ifunc != nullptr && ifunc->is_set) {
@@ -643,6 +702,45 @@ void write_table_block(std::ostream& file, const TimingModel& model)
                           static_cast<double>(table.e[i]));
             file << buffer;
         }
+    }
+    // PHASE pulse-numbering offsets (textOutput.C:1695-1700): `PHASE %+d
+    // %.14g` with the anchor TOA's SAT + 1 s (the reference's resolved
+    // anchor from preProcessSimple.C:500-512).
+    for (const PhaseJumpSpec& jump : model.phase_jumps()) {
+        if (jump.dir == 0) {
+            continue;
+        }
+        if (toas != nullptr && !toas->empty()) {
+            std::size_t anchor = toas->size();
+            for (std::size_t k = 1; k < toas->size(); ++k) {
+                if (static_cast<double>((*toas)[k].site_arrival_time.days)
+                    > static_cast<double>(jump.mjd)) {
+                    anchor = k - 1;
+                    break;
+                }
+            }
+            if (anchor < toas->size()) {
+                const double echo_mjd = static_cast<double>(
+                    (*toas)[anchor].site_arrival_time.days + 1.0L / 86400.0L);
+                char buffer[64];
+                std::snprintf(buffer,
+                              sizeof(buffer),
+                              "PHASE %+d %.14g\n",
+                              jump.dir,
+                              echo_mjd);
+                file << buffer;
+                continue;
+            }
+            // No anchor: the reference reads obsn[-1] (undefined) — skip.
+            continue;
+        }
+        char buffer[64];
+        std::snprintf(buffer,
+                      sizeof(buffer),
+                      "PHASE %+d %.14g\n",
+                      jump.dir,
+                      static_cast<double>(jump.mjd));
+        file << buffer;
     }
     const ParameterValue* dmmodel = model.find_parameter("DMMODEL");
     if (dmmodel != nullptr && dmmodel->is_set) {
@@ -817,7 +915,8 @@ void write_wave_block(std::ostream& file, const TimingModel& model)
 
 void write_par_file(const TimingModel& model,
                     const std::string& path,
-                    const std::map<std::string, double>& uncertainties)
+                    const std::map<std::string, double>& uncertainties,
+                    const std::vector<ToaInput>* toas)
 {
     std::ofstream file(path);
     if (!file) {
@@ -1025,7 +1124,7 @@ void write_par_file(const TimingModel& model,
         file << event.fitflag << "\n";
     }
     write_noise_block(file, model.noise());
-    write_table_block(file, model);
+    write_table_block(file, model, toas);
     write_wave_block(file, model);
     write_constraints_block(file, model);
     for (const std::string& unknown_line : model.unknown_lines()) {

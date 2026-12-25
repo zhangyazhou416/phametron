@@ -48,8 +48,12 @@ tokenize_par_file(const std::string& path);
 /// echoed verbatim at the end. Pure .par files round-trip bit-exactly.
 /// @param uncertainties parameter name -> post-fit uncertainty (the 4th
 /// outpar column, TEMPO2 format `NAME value fit err`); empty = no err column.
+/// @param toas optional TOA list used to resolve PHASE-jump anchors — the
+/// reference echoes `PHASE <dir> <anchor SAT + 1 s>` (textOutput.C:1697);
+/// without it the lines echo the raw par MJD.
 void write_par_file(const TimingModel& model,
                     const std::string& path,
-                    const std::map<std::string, double>& uncertainties = {});
+                    const std::map<std::string, double>& uncertainties = {},
+                    const std::vector<ToaInput>* toas = nullptr);
 
 } // namespace phametron

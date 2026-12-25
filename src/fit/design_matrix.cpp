@@ -183,6 +183,26 @@ double fit_column_std_dm(const ToaCache& cache)
     return 1.0 / (kDmConstLegacy * freq_mhz * freq_mhz);
 }
 
+/// t2FitFunc_dmsinusoids (t2fit_dmother.C:46-59): the annual DM sinusoid
+/// column — long-double 1/(DM_CONST·pow(freqSSB/1e6, 2)) times
+/// sin/cos(2·pi/365.25·(sat − DMEPOCH)) (long-double trig; DMEPOCH defaults
+/// to PEPOCH through the read_par_file copyParam).
+double dm_sinusoid_column(const TimingModel& model,
+                          const ToaInput& toa,
+                          const ToaCache& cache,
+                          bool is_sin)
+{
+    const double freq_mhz = cache.freq_ssb_hz / 1.0e6;
+    const long_double dm_epoch = model.numeric_or("DMEPOCH", 0.0L);
+    const long_double arg = static_cast<long double>(2.0 * M_PI / 365.25)
+                            * (toa.site_arrival_time.days - dm_epoch);
+    const long_double trig = is_sin ? std::sin(arg) : std::cos(arg);
+    const long_double base = 1.0L
+                             / (static_cast<long double>(2.41e-4)
+                                * std::pow(static_cast<long double>(freq_mhz), 2.0L));
+    return static_cast<double>(base * trig);
+}
+
 /// t2fit.C 899-902: an unset START/FINISH bound becomes the data-span
 /// value, stored as a set parameter (fit flag cleared) so -outpar and the
 /// glitch gate see the effective range.
@@ -1103,6 +1123,9 @@ double fit_column_value(ColumnFamily family, const ColumnContext& ctx)
         }
         if (name == "DM") {
             return fit_column_std_dm(ctx.cache);
+        }
+        if (name == "DM_S1YR" || name == "DM_C1YR") {
+            return dm_sinusoid_column(ctx.model, ctx.toa, ctx.cache, name == "DM_S1YR");
         }
         // t2FitFunc_fddc: 1/pow(freqSSB/1e6, (double)fddi.val[0]).
         if (name == "FDDC") {
@@ -2545,6 +2568,13 @@ FitColumnLabel fit_column_label(const DesignMatrix& design, std::size_t column_i
     // Dispersion-frequency parameters FD<k> (param_fd, element k-1).
     if (name.size() > 2 && name.rfind("FD", 0) == 0 && all_digits(name.substr(2))) {
         return make("param_fd", std::stoi(name.substr(2)) - 1);
+    }
+    // Annual DM sinusoids (enum names spell "sin"/"cos", not "S"/"C").
+    if (name == "DM_S1YR") {
+        return make("param_dm_sin1yr", 0);
+    }
+    if (name == "DM_C1YR") {
+        return make("param_dm_cos1yr", 0);
     }
     // Companion-suffixed binary parameters: PB_2, T0_2, A1_2, ECC_2/E_2,
     // OM_2, PBDOT_2, XDOT_2/A1DOT_2, X2DOT_2/A2DOT_2 map to param_<base>

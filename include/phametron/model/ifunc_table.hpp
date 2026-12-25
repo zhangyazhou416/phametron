@@ -137,6 +137,16 @@ public:
     long_double phase(const TimingContext& ctx) const override;
 };
 
+/// The satellite clock-offset phase term (formResiduals.C:1584-1595):
+/// when the STEL_CLK_OFFS gate is set, the first table interval
+/// [T[j], T[j+1]) containing the BAT contributes V[j] * F0 cycles.
+class ClockOffsComponent final : public PhaseComponent
+{
+public:
+    std::string_view name() const override { return "clk_offs"; }
+    long_double phase(const TimingContext& ctx) const override;
+};
+
 /// Register the DMMODEL descriptor (the gate parameter with its value).
 void register_ifunc_table_descriptors(ParameterRegistry& registry);
 
@@ -145,5 +155,14 @@ void register_ifunc_table_descriptors(ParameterRegistry& registry);
 bool apply_table_line(const std::string& upper_name,
                       const std::string& raw_line,
                       TimingModel& model);
+
+/// The satellite clock-offset table rows: STEL_CLK_OFFS<n> / TEL_CLK_OFFS<n>
+/// `<T> <V> <E>` (readParfile.C:1579-1589, sscanf(str+12) glued index) and
+/// the dead TEL_VX<n>/TEL_VY<n>/TEL_VZ<n> velocity rows (readParfile.C:
+/// 1598-1650 — stored in the reference's telDX_vel arrays with no
+/// consumer). Returns true when the line belonged to one of these families.
+bool apply_clk_offs_line(const std::string& upper_name,
+                         const std::string& raw_line,
+                         TimingModel& model);
 
 } // namespace phametron

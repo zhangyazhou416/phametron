@@ -324,6 +324,21 @@ void register_core_descriptors(ParameterRegistry& registry)
         registry.add(std::move(d));
     }
     {
+        // NO_SS_SHAPIRO (readParfile.C:195-196, calcShapiro = -1): the whole
+        // solar-system Shapiro — Sun AND planets (formBats.C:57-63) — is
+        // dropped from the BAT assembly.
+        ParameterDescriptor d;
+        d.name = "NO_SS_SHAPIRO";
+        d.kind = ParamKind::Config;
+        d.units = "";
+        d.description = "Drop the solar-system Shapiro delay (Sun and planets)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            (void)line;
+            model.config().no_ss_shapiro = true;
+        };
+        registry.add(std::move(d));
+    }
+    {
         ParameterDescriptor d;
         d.name = "DILATEFREQ";
         d.kind = ParamKind::Config;
@@ -356,6 +371,9 @@ void register_core_descriptors(ParameterRegistry& registry)
         // the residual path reads.
         ParameterDescriptor ne_sw;
         ne_sw.name = "NE_SW";
+        // readParfile.C:243-244: NE1AU / NE_SW / SOLARN0 are the same
+        // parameter (readValue into param_ne_sw).
+        ne_sw.aliases = { "NE1AU", "SOLARN0" };
         ne_sw.units = "cm^-3";
         ne_sw.description = "Solar wind electron density at 1 AU (spherical model)";
         ne_sw.apply = [](TimingModel& model, const ParsedParLine& line) {
@@ -404,6 +422,43 @@ void register_core_descriptors(ParameterRegistry& registry)
             ParameterValue value;
             value.name = normalize_param_name(line.name);
             value.value = parse_number_strict(line.value_text, "DM value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(d));
+    }
+    // DM_S1YR / DM_C1YR (readParfile.C:1067-1070, readValue into
+    // param_dm_sin1yr / param_dm_cos1yr): annual sinusoid DM terms —
+    // dmval += S*sin(2*pi/365.25*(sat - DMEPOCH)) + C*cos(...) in dm_delays
+    // (shared by the DM/DMX and DMMODEL branches); fit columns
+    // t2FitFunc_dmsinusoids.
+    {
+        ParameterDescriptor d;
+        d.name = "DM_S1YR";
+        d.units = "pc/cm^3";
+        d.description = "Annual-sinusoid DM amplitude (sine term)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = "DM_S1YR";
+            value.value = parse_number_strict(line.value_text, "DM_S1YR value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(d));
+    }
+    {
+        ParameterDescriptor d;
+        d.name = "DM_C1YR";
+        d.units = "pc/cm^3";
+        d.description = "Annual-sinusoid DM amplitude (cosine term)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = "DM_C1YR";
+            value.value = parse_number_strict(line.value_text, "DM_C1YR value");
             value.is_set = true;
             value.is_fitted = line.fit_flag == 1;
             value.is_global_fit = line.fit_flag == 2;

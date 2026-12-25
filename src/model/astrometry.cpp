@@ -552,6 +552,26 @@ void register_astrometry_descriptors(ParameterRegistry& registry)
         };
         registry.add(std::move(d));
     }
+    {
+        // DMEPOCH (readValue into param_dmepoch): the DM/DM1..9 Taylor and
+        // the DM_S1YR/DM_C1YR annual sinusoids reference this epoch. Sits
+        // after POSEPOCH to mirror the reference's param enum order (the
+        // unset case is materialised from PEPOCH in read_par_file, matching
+        // readParfile.C:2486-2492's copyParam).
+        ParameterDescriptor d;
+        d.name = "DMEPOCH";
+        d.units = "MJD";
+        d.description = "Epoch of the DM series (defaults to PEPOCH when unset)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = "DMEPOCH";
+            value.value = parse_number_strict(line.value_text, "DMEPOCH value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag > 0;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(d));
+    }
 }
 
 } // namespace phametron

@@ -127,6 +127,10 @@ struct PulsarParConfig {
     /// CONSTRAINT_EFACTOR (initialise.C default 1e15): multiplies the
     /// standard (ifunc / dmmodel / tel) constraint weights.
     double constraint_efactor = 1.0e15;
+    /// NO_SS_SHAPIRO (readParfile.C:195, calcShapiro = -1): the whole
+    /// solar-system Shapiro term — Sun AND planets (formBats.C:57-63) — is
+    /// dropped from the BAT assembly.
+    bool no_ss_shapiro = false;
     bool constrain_tel_dx = false; ///< CONSTRAIN TEL_DX (0/1/2 rows)
     bool constrain_tel_dy = false;
     bool constrain_tel_dz = false;
@@ -193,6 +197,15 @@ public:
     /// The FDJUMP family state (readParfile.C's fdjump* arrays).
     FdJumpState& fd_jump_state() { return fd_jumps_; }
     const FdJumpState& fd_jump_state() const { return fd_jumps_; }
+    /// PHASE pulse-numbering offsets (readParfile.C:1681-1688).
+    std::vector<PhaseJumpSpec>& phase_jumps() { return phase_jumps_; }
+    const std::vector<PhaseJumpSpec>& phase_jumps() const { return phase_jumps_; }
+    void add_phase_jump(PhaseJumpSpec jump) { phase_jumps_.push_back(jump); }
+    /// The STEL_CLK_OFFS satellite clock-offset table (readParfile.C:1580-1589
+    /// TEL_CLK_OFFS<n> rows), consumed by the clock-offsets phase term
+    /// (formResiduals.C:1584-1595).
+    IfuncState& clk_offs_table() { return clk_offs_; }
+    const IfuncState& clk_offs_table() const { return clk_offs_; }
 
     /// Raw lines for parameters the registry does not know. They are warned
     /// about at parse time, kept verbatim, and echoed back on .par output —
@@ -302,6 +315,8 @@ private:
     IfuncState ne_sw_ifunc_;
     std::vector<ShapeletEvent> shapelets_;
     FdJumpState fd_jumps_;
+    std::vector<PhaseJumpSpec> phase_jumps_;
+    IfuncState clk_offs_;
     std::vector<JumpSpec> jumps_;
     std::vector<double> orbifunc_times_;
     std::vector<double> orbifunc_values_;
