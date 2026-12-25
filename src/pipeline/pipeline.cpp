@@ -549,6 +549,29 @@ void stage_solar_system(const TimingModel& model,
                                  + dmmodel_offset_value(model, sat_days)
                            : static_cast<double>(model.numeric_or("DM", 0.0L)
                                                  + dmx_step_value(model, sat_days));
+        // dm_delays.C:213-229: the -dm / -dmo TOA flags (inside the
+        // DM/DMX branch only): -dm overwrites dmval with the flag value,
+        // -dmo adds its value. (`-dm` is also what the CLI's -setdm fills.)
+        if (dmmodel == nullptr || !dmmodel->is_set) {
+            for (const ToaFlag& flag : input.flags) {
+                if (flag.name == "dm") {
+                    const char* start = flag.value.c_str();
+                    char* end = nullptr;
+                    const double value = std::strtod(start, &end);
+                    if (end != start) {
+                        dmval = value; // sscanf("%lf") overwrite semantics
+                    }
+                }
+                if (flag.name == "dmo") {
+                    const char* start = flag.value.c_str();
+                    char* end = nullptr;
+                    const double value = std::strtod(start, &end);
+                    if (end != start) {
+                        dmval += value;
+                    }
+                }
+            }
+        }
         // dm_delays.C:238-249: DM shapelet events add S(t) to dmval.
         dmval += shapelet_dm_at(model, sat_days);
         // DM/DMEPOCH reference (shared by the Taylor series and the annual

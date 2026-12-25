@@ -30,7 +30,9 @@ bool is_known_long_option(const std::string& name)
         "chol",      "allglitch",   "tempo1",    "debug",    "tcheck",    "npsr",
         "nobs",      "filter",      "pass",      "del",      "select",    "modify",
         "polyco",    "polyco_file", "pred",      "global",   "reminder",  "allParTim",
-        "writeres",  "allInfo",     "list",      "name",     "version",   "help",
+        "writeres",  "allInfo",     "list",      "name",     "pre",       "last",
+        "setdm",     "trimonly",    "simulate",  "dcm",      "oldfit",    "newfit",
+        "veryfast",  "noaccel",     "version",   "help",
     };
     for (const char* candidate : kNames) {
         if (name == candidate) {
@@ -182,6 +184,30 @@ void configure_cli(CLI::App& app, Options& options)
     app.add_option("--name",
                    options.name_override,
                    "override PSRJ/JNAME for every processed par file");
+    app.add_flag("--pre",
+                 options.onlypre,
+                 "fit once and report the pre-fit residuals (skip the post-fit "
+                 "residual pass)");
+    app.add_option("--last",
+                   options.last_days,
+                   "fit START = last TOA SAT - <days> (SAT range)");
+    app.add_option("--setdm",
+                   options.setdm_file,
+                   "DM file (MJD DM rows) -> per-TOA -dm flags / trim");
+    app.add_flag("--trimonly",
+                 options.trimonly,
+                 "with -setdm: trim TOAs only, do not add -dm flags");
+    app.add_option("--simulate",
+                   options.simulate_amp,
+                   "add <amp>/86400*sin(0.003*SAT) days to every TOA SAT");
+    // Reference flags accepted and ignored: dead variables (-dcm/-oldfit/
+    // -newfit) or T2accel controls with no phametron analogue
+    // (-veryfast/-noaccel).
+    app.add_flag("--dcm", options.dcm, "accepted, ignored (reference dead flag)");
+    app.add_flag("--oldfit", options.oldfit, "accepted, ignored (reference dead flag)");
+    app.add_flag("--newfit", options.newfit, "accepted, ignored (reference dead flag)");
+    app.add_flag("--veryfast", options.veryfast, "accepted, ignored (no accel path)");
+    app.add_flag("--noaccel", options.noaccel, "accepted, ignored (no accel path)");
     app.add_flag("-v,--version", options.version, "print version");
 }
 

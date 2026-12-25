@@ -248,14 +248,18 @@ int main(int argc, char** argv)
                         previous[i] = entry.caches[i].residual;
                     }
                 }
-                entry.caches = phametron::compute_residuals(
-                    entry.model,
-                    entry.tim.toas,
-                    ephemeris.get(),
-                    options.trace_index,
-                    options.tcheck ? &entry.timings : nullptr,
-                    (do_fit && previous.size() == entry.tim.toas.size()) ? &previous
-                                                                         : nullptr);
+                // -pre keeps the pre-fit residuals from the fit loop.
+                if (!(options.onlypre && do_fit
+                      && entry.caches.size() == entry.tim.toas.size())) {
+                    entry.caches = phametron::compute_residuals(
+                        entry.model,
+                        entry.tim.toas,
+                        ephemeris.get(),
+                        options.trace_index,
+                        options.tcheck ? &entry.timings : nullptr,
+                        (do_fit && previous.size() == entry.tim.toas.size()) ? &previous
+                                                                             : nullptr);
+                }
                 if (options.tcheck) {
                     phametron::cli::print_stage_timings(entry.timings);
                 }
@@ -429,14 +433,19 @@ int main(int argc, char** argv)
                     // residuals (and the reported post-fit values).
                     phametron::subtract_tn_poly(model, tim.toas, caches);
                 }
-                // post-fit residuals at the updated parameters
-                caches = phametron::compute_residuals(
-                    model,
-                    tim.toas,
-                    ephemeris.get(),
-                    options.trace_index,
-                    options.tcheck ? &timings : nullptr,
-                    previous_residuals.empty() ? nullptr : &previous_residuals);
+                // post-fit residuals at the updated parameters. -pre keeps
+                // the pre-fit residuals (tempo2.C:617 onlypre skips the
+                // post-fit pass; textOutput runs right after the fit on the
+                // iteration-0 residuals).
+                if (!options.onlypre) {
+                    caches = phametron::compute_residuals(
+                        model,
+                        tim.toas,
+                        ephemeris.get(),
+                        options.trace_index,
+                        options.tcheck ? &timings : nullptr,
+                        previous_residuals.empty() ? nullptr : &previous_residuals);
+                }
                 phametron::cli::log_fit_result(tim.toas, caches, nits);
             } else {
                 // prefit residuals only (-nofit or nothing to fit)

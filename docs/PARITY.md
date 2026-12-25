@@ -241,10 +241,10 @@ M1→G1，M2→G2+G3，M3→G4，M4→G5+G6，M5→G7+G8。
 |------|----------|------------|
 | ~~**BTJ / BTX / ELL1k / MSS 导数+更新分支**~~ 【M5z 已落地：`delay_derivative_seconds` + update 全族（BTJ 含 BPJ 跳变偏导、BTX 的 FBk 递归偏导 + 1e7^(k+1) 缩放、ELL1k 的 Csigma/Ceps*/Comdot 块、MSS 的 Wex 世俗项 + SHAPMAX + ORBPX 偏导）；golden g4_fit：8×7/8×6/8×5 设计矩阵与参考 `-writeres` 逐格一致（%lg 精度）、拟合值与参考 outpar 至求解器舍入底（BTX 混沌放大见 #14）；DEVIATIONS #48】 | `BTJmodel.C:134-162` + `updateBTJ`；`BTXmodel.C:136-171` + `updateBTX`；`ELL1kmodel.C:161-177` + `updateELL1k`；`MSSmodel.C:254-258` + `updateMSS` | ~~pham 只实现 delay_seconds~~ 已实现 |
 | ~~**DDH / ELL1H / DDGR / DDK 导数分支**~~ 【M5z 已落地：DDH（DD Eq.62 偏导 + FW10 H3/STIG 偏导经 lgf）、ELL1H（四模式 H3/H4/STIG 偏导 + calcDH sel=3/4）、DDGR（完整 GR 质量偏导链 darrdm/darrdm2→cm2/cm）、DDK（Kopeikin 偏导 daopx_di/dO/dx + dmurp_*，IHS 2023）；golden g4_fit 设计矩阵逐格一致、拟合值至舍入底；DEVIATIONS #48】 | `DDHmodel.C:192-248`；`ELL1Hmodel.C:234-303`；`DDGRmodel.C:272-296`；`DDKmodel.C:278-308` | ~~未 override → 拟合列全 0~~ 已实现 |
-| **`-pre`（只做 pre-fit 不迭代）** | `getInputs.C:199`；`tempo2.C:570,617`（`onlypre=1` 只跑一轮 formResiduals 后输出） | pham 未识别（未知选项直接报错） |
-| **`-last <days>`** | `preProcessSimple.C:114-121`（按最后 TOA 的 SAT 向前 `last` 天设 `START`，fitFlag=1） | pham 未识别（可 `-set START` 部分替代） |
-| **`-setdm` / `-trimonly` / `-simulate <amp>`** | `preProcess.C:87-90,135-138,214-218`（`preProcessSimple2` 的 DM 校正/裁剪；`obsn.sat += amp/SECDAY*sin(0.003*sat)` 抖动） | pham 未识别 |
-| **`-oldfit` / `-newfit` / `-veryfast` / `-noaccel`** | `tempo2.C:120-129`、`getInputs.C:167`（`-dcm`） | 参考里 `-oldfit/-newfit/-dcm` 是死变量（只赋值无消费者），`-veryfast` 剪枝 `calculate_bclt`，`-noaccel` 关 T2accel。pham 未列入 `is_known_long_option`，会被 getopt 单字母拆解误当 `-o ldfit`/`-o accel` 生成垃圾文件（实测复现）——**至少应接受并忽略** |
+| ~~**`-pre`（只做 pre-fit 不迭代）**~~ 【M5z 已落地：`-pre` 即参考 onlypre——拟合后跳过 post-fit 残差重算轮，输出用 pre-fit 残差 + 拟合后参数（残差 ≤4.7e-13 s、outpar 拟合值一致）】 | `getInputs.C:199`；`tempo2.C:570,617` | ~~未识别~~ 已实现 |
+| ~~**`-last <days>`**~~ 【M5z 已落地：`START = 末 TOA SAT − days`，SAT 界（fitFlag 1），覆盖已有 START（preProcessSimple.C:112-118）；残差 ≤4.7e-13 s】 | `preProcessSimple.C:112-118` | ~~未识别~~ 已实现 |
+| ~~**`-setdm` / `-trimonly` / `-simulate <amp>`**~~ 【M5z 已落地：`-setdm <file>`（MJD DM 行，首行起始 MJD；idx=(int)(sat−start+0.5) 越界/≤0 删除，否则非 trimonly 加 `-dm` 旗标 `%g`）+ `-trimonly`（只裁剪不加旗标）+ `-simulate <amp>`（`sat += amp/86400·sin(0.003·sat)` 在筛选前）；随附补齐色散分支对 `-dm`（覆盖）/`-dmo`（相加）旗标的读取（dm_delays.C:213-229）；残差与参考逐值一致（-setdm/-trimonly/-simulate ≤7.9e-13 s）】 | `preProcess.C:87-90,135-138,214-218`；`preProcessSimple.C:390-419` | ~~未识别~~ 已实现 |
+| ~~**`-oldfit` / `-newfit` / `-veryfast` / `-noaccel` / `-dcm`**~~ 【M5z 已落地：全部列入 `is_known_long_option` 并作为无操作旗标接受（参考里 -oldfit/-newfit/-dcm 为死变量；-veryfast/-noaccel 控制 T2accel 加速路径，pham 无加速路径）——不再被 getopt 误拆】 | `tempo2.C:113-129`、`getInputs.C:167` | ~~误拆~~ 已实现 |
 
 ### 13.2 残差 / 相位模型缺口（par 关键词当前为 unknown，原样保留不生效）
 
@@ -291,7 +291,7 @@ M1→G1，M2→G2+G3，M3→G4，M4→G5+G6，M5→G7+G8。
 5. ~~**IFUNC 自动约束族（IFUNC/ONLYF0F1/…）与 `CONSTRAIN AUTO` 的 IFUNC 行**~~（✅ M5z 落地，golden g6_ifunccon）；
 6. ~~**参数链接** `SINI KIN` / `KIN STIG` / `DSHK PX` / `DMMODEL DM`~~（✅ M5z 落地，golden g6_links）；
 7. **`ROBUST` 重加权、`SWM 1` 太阳风模型、`CONSTRAIN QIFUNC` / `QUAD_*`**；
-8. **CLI 杂项**：`-pre` / `-last` / `-simulate` / `-dcm` / `-oldfit` / `-newfit` / `-veryfast` / `-noaccel`（部分在参考里已是死选项，确认后可直接接受并忽略；`-noaccel`/`-oldfit` 目前会被 getopt 误拆）。
+8. ~~**CLI 杂项**：`-pre` / `-last` / `-simulate` / `-setdm` / `-trimonly` / `-dcm` / `-oldfit` / `-newfit` / `-veryfast` / `-noaccel`~~（✅ M5z 落地；死选项接受并忽略）。
 
 **另记（M5z 已修复）**：JUMP/FDJUMP `TEL` 条件语义是"匹配**不在**该台站的 TOA"
 （preProcessSimple.C:293-299/359-361：`strcasecmp(selected, obs) != 0 → yes`）——

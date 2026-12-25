@@ -21,6 +21,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -133,6 +134,19 @@ long long apply_set_tokens(phametron::TimingModel& model,
 
 void apply_toa_selection(std::vector<ToaInput>& toas, const Options& options)
 {
+    // -simulate <amp> (preProcess.C:214-218): every TOA's SAT gets a
+    // sinusoidal jitter  amp/SECDAY * sin(0.003 * sat)  days — applied
+    // before the selection filters, like the reference (preProcess runs it
+    // ahead of preProcessSimple1).
+    if (options.simulate_amp != 0.0) {
+        for (ToaInput& toa : toas) {
+            const phametron::long_double sat = toa.site_arrival_time.days;
+            const phametron::long_double delta =
+                (options.simulate_amp / 86400.0) * std::sin(0.003 * sat);
+            toa.site_arrival_time = phametron::MJD(sat + delta);
+        }
+        PHAMETRON_LOG_INFO("cli", "-simulate {}", options.simulate_amp);
+    }
     // Order follows the pre-process chain: -del (tim read), then
     // -filter/-pass (preProcessSimple1). The noise inflation sits between
     // this and apply_toa_modifications; -modify/-select come last.
@@ -159,6 +173,57 @@ void apply_toa_modifications(std::vector<ToaInput>& toas, const Options& options
     if (!options.select_file.empty()) {
         apply_select_file(toas, options.select_file);
         PHAMETRON_LOG_INFO("cli", "-select {}", options.select_file);
+    }
+    // -setdm <file> / -trimonly (preProcess.C:288-310 + preProcessSimple.C:
+    // 390-419): the file holds `<MJD> <DM>` rows ('#' comments skipped); the
+    // first row's MJD is the start epoch. Per TOA, idx = (int)(sat − start +
+    // 0.5): idx <= 0 or idx >= ndm marks the TOA deleted; otherwise, unless
+    // -trimonly, the TOA receives the flag `-dm` with value "%g" of
+    // dmvals[idx] (which the dispersion branch reads as an exact DM
+    // override).
+    if (!options.setdm_file.empty()) {
+        std::ifstream in(options.setdm_file);
+        if (!in) {
+            PHAMETRON_THROW(FileNotFound, "cannot open DM file '{}'", options.setdm_file);
+        }
+        float startdmmjd = 0.0f;
+        std::vector<float> dmvals;
+        std::string line;
+        while (std::getline(in, line)) {
+            const std::size_t first = line.find_first_not_of(" \t\r");
+            if (first == std::string::npos || line[first] == '#') {
+                continue;
+            }
+            float tt = 0.0f;
+            float dm = 0.0f;
+            if (std::sscanf(line.c_str(), "%f %f", &tt, &dm) == 2) {
+                if (dmvals.empty()) {
+                    startdmmjd = tt;
+                }
+                dmvals.push_back(dm);
+            }
+        }
+        for (ToaInput& toa : toas) {
+            const int idx = static_cast<int>(
+                toa.site_arrival_time.days
+                - static_cast<phametron::long_double>(startdmmjd) + 0.5L);
+            if (idx > 0) {
+                if (idx >= static_cast<int>(dmvals.size())) {
+                    toa.is_deleted = true;
+                } else if (!options.trimonly) {
+                    char buffer[64];
+                    std::snprintf(
+                        buffer,
+                        sizeof(buffer),
+                        "%g",
+                        static_cast<double>(dmvals[static_cast<std::size_t>(idx)]));
+                    toa.flags.push_back({ "dm", buffer });
+                }
+            } else {
+                toa.is_deleted = true;
+            }
+        }
+        PHAMETRON_LOG_INFO("cli", "-setdm {}", options.setdm_file);
     }
 }
 
@@ -301,6 +366,22 @@ void apply_model_overrides(phametron::TimingModel& model,
     }
     for (const std::string& dir : options.clock_dirs) {
         phametron::add_clock_search_path(dir);
+    }
+    if (options.last_days > 0.0 && !tim.toas.empty()) {
+        // -last <days> (preProcessSimple.C:112-118): START = the last TOA's
+        // SAT - last days, bound in SAT (fit flag 1).
+        phametron::ParameterValue start;
+        start.name = "START";
+        start.value = tim.toas.back().site_arrival_time.days
+                      - static_cast<phametron::long_double>(options.last_days);
+        start.is_set = true;
+        start.fit_flag = 1;
+        start.is_fitted = true;
+        model.set_parameter(std::move(start));
+        PHAMETRON_LOG_INFO("cli",
+                           "-last {}: START = {:.8f}",
+                           options.last_days,
+                           static_cast<double>(start.value));
     }
     if (!options.epoch_spec.empty()) {
         const phametron::MJD new_epoch =

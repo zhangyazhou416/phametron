@@ -57,7 +57,19 @@ struct Options {
     bool reminder = false;                 // --reminder (append T2command.input)
     bool all_par_tim = false;              // --allParTim (pair every par with its tim)
     std::string name_override;             // --name <JNAME> (override PSRJ)
-    bool version = false;                  // -v
+    bool onlypre = false;                  // -pre: fit, keep prefit residuals
+    double last_days = 0.0;                // -last <days>: START = last SAT - days
+    std::string setdm_file;                // -setdm <file>: per-TOA -dm flags
+    bool trimonly = false;                 // -trimonly: -setdm trims only
+    double simulate_amp = 0.0;             // -simulate <amp>: SAT jitter
+    // Reference no-ops accepted for CLI compatibility (dead / acceleration
+    // flags with no phametron analogue).
+    bool dcm = false;
+    bool oldfit = false;
+    bool newfit = false;
+    bool veryfast = false;
+    bool noaccel = false;
+    bool version = false; // -v
 };
 
 /// Initialise the CLI logging defaults (Info level, plain stderr).
