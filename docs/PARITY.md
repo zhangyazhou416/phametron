@@ -206,7 +206,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | G3 clock | 多观测台、88 钟文件子集、闰秒边界 | ✅ M5h（g3_clocks/：gbt+pks 跨 MJD 57754 闰秒边界，8/8 差 ≤ 4.6e-13 s（打印 0.0000 μs）） |
 | G4 binary | 14 个二元模型（含 T2-PTA）各一组文献算例 | M3；M5w 增 T2 拟合（DD/ELL1H/Kopeikin 设计矩阵 + 拟合参数）+ T2 Kopeikin/BPJ/calcGR/D_AOP 残差 golden；M5x 增 ELL1 ORBIFUNC（门控 + sinc/linear/step）golden；M5y 增 T2-PTA 模型（t2_pta 残差 + t2fit_pta 设计矩阵/拟合 golden） |
 | G5 fit | F0/F1/RAJ/DECJ/PX/DM 联合拟合、jump、DMX | M4 |
-| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）；g6_covmodel/：-dcf MODEL 脚本族 + fitted-IFUNC（SIFUNC 门修复）回归；g6_tnfam/：TNBand/TNGroup/TNChrom/SWGP + NE_SW 拟合 golden；g6_tel/：TEL_DX 列与约束 golden；g6_gw/：GW 模型族 + GWECC 残差 golden；g6_m5u/：PMRV/NE_SW_IFUNC/FB90/DMMODEL_X + DMMODEL_PX 约束矩阵/拟合（M5y 逐位一致）+ TNShapelet + T2C TEMPO golden；g6_tel/：TEL_DX + STL/STL_FBAT 卫星链 golden；M5y：T2-PTA（g4_binary/t2_pta.*、t2fit_pta.*）golden；M5z：FD 族（g6_fd/：FD1/FD2/FDDC 四频率拟合 + FDJUMP1/FDJUMP2/FDJUMPDM，残差 ≤4.6e-13 s、设计矩阵/labels 逐位、FDJUMP1 值 14 位一致、outpar FDJUMP 行文本一致）+ DM 年调制（g6_dmsin/：DM+DM_S1YR+DM_C1YR 联合拟合，残差 ≤7.7e-13 s、设计矩阵/labels 逐位、拟合值 rel ≤7e-14）+ 小模型批（g6_small/：PHASE 双跳/SOLARN0/NO_SS_SHAPIRO/STEL_CLK_OFFS，残差 ≤4.7e-13 s，outpar PHASE 行文本一致）） |
+| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）；g6_covmodel/：-dcf MODEL 脚本族 + fitted-IFUNC（SIFUNC 门修复）回归；g6_tnfam/：TNBand/TNGroup/TNChrom/SWGP + NE_SW 拟合 golden；g6_tel/：TEL_DX 列与约束 golden；g6_gw/：GW 模型族 + GWECC 残差 golden；g6_m5u/：PMRV/NE_SW_IFUNC/FB90/DMMODEL_X + DMMODEL_PX 约束矩阵/拟合（M5y 逐位一致）+ TNShapelet + T2C TEMPO golden；g6_tel/：TEL_DX + STL/STL_FBAT 卫星链 golden；M5y：T2-PTA（g4_binary/t2_pta.*、t2fit_pta.*）golden；M5z：FD 族（g6_fd/：FD1/FD2/FDDC 四频率拟合 + FDJUMP1/FDJUMP2/FDJUMPDM，残差 ≤4.6e-13 s、设计矩阵/labels 逐位、FDJUMP1 值 14 位一致、outpar FDJUMP 行文本一致）+ DM 年调制（g6_dmsin/：DM+DM_S1YR+DM_C1YR 联合拟合，残差 ≤7.7e-13 s、设计矩阵/labels 逐位、拟合值 rel ≤7e-14）+ 小模型批（g6_small/：PHASE 双跳/SOLARN0/NO_SS_SHAPIRO/STEL_CLK_OFFS，残差 ≤4.7e-13 s，outpar PHASE 行文本一致）+ 二元拟合（g4_fit/：BTJ/BTX/ELL1k/MSS/DDH/ELL1H/DDGR/DDK 八模型设计矩阵逐格一致、拟合值至舍入底）） |
 | G7 global | 双脉冲星全局拟合、台站全局参数 | ✅ M5m（g7_global/：两脉冲星 + 全局 F0，F0 逐位一致、F1 机器精度、误差 10 位一致；CTEST test_global） |
 | G8 output | residuals/new.par/polyco/pred 文件逐值 | ✅（residuals/out.tim M5c；polyco M5l：g8_polyco/ 头字段与 rphase 逐位一致，系数至舍入底；pred M5s：g8_pred/ RMS/MAV 一致，系数段尺度 <1e-17） |
 
@@ -239,8 +239,8 @@ M1→G1，M2→G2+G3，M3→G4，M4→G5+G6，M5→G7+G8。
 
 | 缺口 | 参考落点 | 现状与影响 |
 |------|----------|------------|
-| **BTJ / BTX / ELL1k / MSS 导数+更新分支** | `BTJmodel.C:134-162` + `updateBTJ`；`BTXmodel.C:136-171` + `updateBTX`；`ELL1kmodel.C:161-177` + `updateELL1k`；`MSSmodel.C:254-258` + `updateMSS` | 四个模型均有 `param != -1` 偏导与 update 函数；pham 只实现 `delay_seconds`，拟合时报 `updates.cpp:381 no update support for binary model 'BTJ'`（BTX/ELL1k/MSS 同），`delay_derivative_seconds` 走默认返回 0 |
-| **DDH / ELL1H / DDGR / DDK 导数分支** | `DDHmodel.C:192-248`；`ELL1Hmodel.C:234-303`；`DDGRmodel.C:272-296`；`DDKmodel.C:278-308` | 参考均有偏导；pham 类未 override `delay_derivative_seconds` → 拟合列全 0（增广后除 ZERO 外全 0，“拟合成功”但参数不变，比报错更隐蔽，实测 `design.matrix` 复现）。`test_binary` 有限差分也未覆盖 |
+| ~~**BTJ / BTX / ELL1k / MSS 导数+更新分支**~~ 【M5z 已落地：`delay_derivative_seconds` + update 全族（BTJ 含 BPJ 跳变偏导、BTX 的 FBk 递归偏导 + 1e7^(k+1) 缩放、ELL1k 的 Csigma/Ceps*/Comdot 块、MSS 的 Wex 世俗项 + SHAPMAX + ORBPX 偏导）；golden g4_fit：8×7/8×6/8×5 设计矩阵与参考 `-writeres` 逐格一致（%lg 精度）、拟合值与参考 outpar 至求解器舍入底（BTX 混沌放大见 #14）；DEVIATIONS #48】 | `BTJmodel.C:134-162` + `updateBTJ`；`BTXmodel.C:136-171` + `updateBTX`；`ELL1kmodel.C:161-177` + `updateELL1k`；`MSSmodel.C:254-258` + `updateMSS` | ~~pham 只实现 delay_seconds~~ 已实现 |
+| ~~**DDH / ELL1H / DDGR / DDK 导数分支**~~ 【M5z 已落地：DDH（DD Eq.62 偏导 + FW10 H3/STIG 偏导经 lgf）、ELL1H（四模式 H3/H4/STIG 偏导 + calcDH sel=3/4）、DDGR（完整 GR 质量偏导链 darrdm/darrdm2→cm2/cm）、DDK（Kopeikin 偏导 daopx_di/dO/dx + dmurp_*，IHS 2023）；golden g4_fit 设计矩阵逐格一致、拟合值至舍入底；DEVIATIONS #48】 | `DDHmodel.C:192-248`；`ELL1Hmodel.C:234-303`；`DDGRmodel.C:272-296`；`DDKmodel.C:278-308` | ~~未 override → 拟合列全 0~~ 已实现 |
 | **`-pre`（只做 pre-fit 不迭代）** | `getInputs.C:199`；`tempo2.C:570,617`（`onlypre=1` 只跑一轮 formResiduals 后输出） | pham 未识别（未知选项直接报错） |
 | **`-last <days>`** | `preProcessSimple.C:114-121`（按最后 TOA 的 SAT 向前 `last` 天设 `START`，fitFlag=1） | pham 未识别（可 `-set START` 部分替代） |
 | **`-setdm` / `-trimonly` / `-simulate <amp>`** | `preProcess.C:87-90,135-138,214-218`（`preProcessSimple2` 的 DM 校正/裁剪；`obsn.sat += amp/SECDAY*sin(0.003*sat)` 抖动） | pham 未识别 |
@@ -288,7 +288,7 @@ M1→G1，M2→G2+G3，M3→G4，M4→G5+G6，M5→G7+G8。
 1. ~~**FD1../FDDC/FDJUMP 相位项 + 拟合列**~~（✅ M5z 落地，golden g6_fd）；
 2. ~~**`DM_S1YR` / `DM_C1YR` 残差 + 列**~~（✅ M5z 落地，golden g6_dmsin；顺带补 DMEPOCH 描述符与 POSEPOCH/DMEPOCH 的 copyParam 物化。新发现缺口：**DM1..DM9 的 dmDot 残差项与拟合列**，见 §13.2 表）；
 3. ~~**`PHASE` 跳变** + `TEL_VX/TEL_X0/STEL_*` + `SOLARN0` 别名 + `NO_SS_SHAPIRO`~~（✅ M5z 落地，golden g6_small）；
-4. **BTJ/BTX/ELL1k/MSS 与 DDH/ELL1H/DDGR/DDK 导数 + 更新**（消除"静默零列"，支持拟合）；
+4. ~~**BTJ/BTX/ELL1k/MSS 与 DDH/ELL1H/DDGR/DDK 导数 + 更新**~~（✅ M5z 落地，golden g4_fit）；
 5. **IFUNC 自动约束族（IFUNC/ONLYF0F1/…）与 `CONSTRAIN AUTO` 的 IFUNC 行**；
 6. **参数链接** `SINI KIN` / `KIN STIG` / `DSHK PX` / `DMMODEL DM`；
 7. **`ROBUST` 重加权、`SWM 1` 太阳风模型、`CONSTRAIN QIFUNC` / `QUAD_*`**；

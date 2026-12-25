@@ -320,20 +320,179 @@ void apply_parameter_updates(TimingModel& model,
                 }
                 continue;
             }
-            if (binary_name == "DDH" || binary_name == "ELL1H") {
-                // updateDDH/updateELL1H: simple additions for all supported
-                // parameters (H3/H4/STIG/NHARM included).
-                add_value(model, name, val, err);
+            if (binary_name == "DDH") {
+                // updateDDH (DDHmodel.C:252). Unit conventions: the par
+                // stores PB in days and OM/OMDOT in degrees, while the
+                // derivative branch works in seconds and radians — hence
+                // PB/SECDAY and OM*180/π. OMDOT adds directly: the
+                // reference's SECDAY*365.25*180/pi conversion is commented
+                // out there (DDHmodel.C verbatim).
+                if (name == "PB") {
+                    add_value(model, name, val / 86400.0, err >= 0 ? err / 86400.0 : err);
+                } else if (name == "OM") {
+                    add_value(model, name, val * 180.0 / M_PI, err * 180.0 / M_PI);
+                } else if (name == "A1" || name == "ECC" || name == "T0" || name == "SINI"
+                           || name == "M2" || name == "GAMMA" || name == "H3"
+                           || name == "STIG" || name == "PBDOT" || name == "A1DOT"
+                           || name == "OMDOT") {
+                    add_value(model, name, val, err);
+                }
+                // Other fitted parameters: updateDDH has no branch — the
+                // reference silently leaves them unchanged.
+                continue;
+            }
+            if (binary_name == "ELL1H") {
+                // updateELL1H (ELL1Hmodel.C:306). PB/SECDAY converts the
+                // days->seconds derivative; everything else (A1/EPS1/EPS2/
+                // TASC/SINI/M2/EPS1DOT/EPS2DOT/H3/H4/STIG/PBDOT/OMDOT) adds
+                // the solved delta directly. A1DOT is special: the reference
+                // ACCUMULATES the error (err[0] += err) instead of assigning
+                // it — JPWV 15 March 2010, verbatim.
+                if (name == "PB") {
+                    add_value(model, name, val / 86400.0, err >= 0 ? err / 86400.0 : err);
+                } else if (name == "A1" || name == "EPS1" || name == "EPS2"
+                           || name == "TASC" || name == "SINI" || name == "M2"
+                           || name == "EPS1DOT" || name == "EPS2DOT" || name == "H3"
+                           || name == "H4" || name == "STIG" || name == "PBDOT"
+                           || name == "OMDOT") {
+                    add_value(model, name, val, err);
+                } else if (name == "A1DOT") {
+                    // JPWV 15 March 2010: err accumulates instead of being
+                    // assigned (ELL1Hmodel.C verbatim).
+                    ParameterValue& parameter = mutable_parameter(model, name);
+                    parameter.value += val;
+                    parameter.is_set = true;
+                    if (err >= 0) {
+                        parameter.uncertainty += err;
+                    }
+                }
                 continue;
             }
             if (binary_name == "DDGR") {
-                // updateDDGR: simple additions (MTOT/M2 drive everything).
-                add_value(model, name, val, err);
+                // updateDDGR (DDGRmodel.C:298). PB/SECDAY and OM*180/π as
+                // usual; OMDOT gets the full (SECDAY*365.25)*180/π factor
+                // (per-year degrees -> per-second radians); A1/ECC/T0/SINI/
+                // M2/MTOT/PBDOT/XPBDOT/A1DOT add directly.
+                if (name == "PB") {
+                    add_value(model, name, val / 86400.0, err >= 0 ? err / 86400.0 : err);
+                } else if (name == "OM") {
+                    add_value(model, name, val * 180.0 / M_PI, err * 180.0 / M_PI);
+                } else if (name == "OMDOT") {
+                    add_value(model,
+                              name,
+                              val * (86400.0 * 365.25) * 180.0 / M_PI,
+                              err * (86400.0 * 365.25) * 180.0 / M_PI);
+                } else if (name == "A1" || name == "ECC" || name == "T0" || name == "SINI"
+                           || name == "M2" || name == "MTOT" || name == "PBDOT"
+                           || name == "XPBDOT" || name == "A1DOT") {
+                    add_value(model, name, val, err);
+                }
                 continue;
             }
             if (binary_name == "DDK") {
-                // updateDDK: simple additions for the Kopeikin set.
-                add_value(model, name, val, err);
+                // updateDDK (DDKmodel.C:310). PB/SECDAY; the three angles
+                // OM/KIN/KOM convert rad -> deg (*180/π); OMDOT adds directly
+                // (the reference's conversion is commented out — DDKmodel.C
+                // verbatim); A1/ECC/T0/SINI/M2/GAMMA/PBDOT/A1DOT direct.
+                if (name == "PB") {
+                    add_value(model, name, val / 86400.0, err >= 0 ? err / 86400.0 : err);
+                } else if (name == "OM" || name == "KIN" || name == "KOM") {
+                    add_value(model, name, val * 180.0 / M_PI, err * 180.0 / M_PI);
+                } else if (name == "A1" || name == "ECC" || name == "T0" || name == "SINI"
+                           || name == "M2" || name == "GAMMA" || name == "PBDOT"
+                           || name == "A1DOT" || name == "OMDOT") {
+                    add_value(model, name, val, err);
+                }
+                continue;
+            }
+            if (binary_name == "BTJ") {
+                // updateBTJ (BTJmodel.C:167). NOTE: PB adds DIRECTLY here —
+                // unlike the other models updateBTJ has no /SECDAY on PB
+                // (verbatim from the reference); OM*180/π; OMDOT gets the
+                // (SECDAY*365.25)*180/π conversion; A1/ECC/T0/GAMMA/EDOT/
+                // PBDOT/A1DOT and the BPJ* jump parameters (.val[arr] += val)
+                // add directly.
+                if (name == "OM") {
+                    add_value(model, name, val * 180.0 / M_PI, err * 180.0 / M_PI);
+                } else if (name == "OMDOT") {
+                    add_value(model,
+                              name,
+                              val * (86400.0 * 365.25) * 180.0 / M_PI,
+                              err * (86400.0 * 365.25) * 180.0 / M_PI);
+                } else if (name == "PB" || name == "A1" || name == "ECC" || name == "T0"
+                           || name == "GAMMA" || name == "EDOT" || name == "PBDOT"
+                           || name == "A1DOT" || name.rfind("BPJ", 0) == 0) {
+                    add_value(model, name, val, err);
+                }
+                continue;
+            }
+            if (binary_name == "BTX") {
+                // updateBTX (BTXmodel.C:176). The FB_k coefficient is stored
+                // scaled: the solved delta enters as val / 1e7^(k+1) (the
+                // matching design-matrix column divides by the same scale —
+                // DEVIATIONS/columns in design_matrix.cpp). OM*180/π; OMDOT
+                // gets the (SECDAY*365.25)*180/π conversion; A1/ECC/T0/GAMMA/
+                // EDOT/PBDOT/A1DOT add directly.
+                if (name.rfind("FB", 0) == 0 && name.size() > 2
+                    && name.find_first_not_of("0123456789", 2) == std::string::npos) {
+                    const int k = std::stoi(name.substr(2));
+                    const double scale = std::pow(1.0e7, k + 1);
+                    add_value(model, name, val / scale, err >= 0 ? err / scale : err);
+                } else if (name == "OM") {
+                    add_value(model, name, val * 180.0 / M_PI, err * 180.0 / M_PI);
+                } else if (name == "OMDOT") {
+                    add_value(model,
+                              name,
+                              val * (86400.0 * 365.25) * 180.0 / M_PI,
+                              err * (86400.0 * 365.25) * 180.0 / M_PI);
+                } else if (name == "A1" || name == "ECC" || name == "T0"
+                           || name == "GAMMA" || name == "EDOT" || name == "PBDOT"
+                           || name == "A1DOT") {
+                    add_value(model, name, val, err);
+                }
+                continue;
+            }
+            if (binary_name == "ELL1k") {
+                // updateELL1k (ELL1kmodel.C:189). PB/SECDAY; OMDOT gets the
+                // (SECDAY*365.25)*180/π conversion; A1/EPS1/EPS2/TASC/SINI/
+                // M2/EPS1DOT/EPS2DOT/PBDOT/A1DOT add directly.
+                if (name == "PB") {
+                    add_value(model, name, val / 86400.0, err >= 0 ? err / 86400.0 : err);
+                } else if (name == "OMDOT") {
+                    add_value(model,
+                              name,
+                              val * (86400.0 * 365.25) * 180.0 / M_PI,
+                              err * (86400.0 * 365.25) * 180.0 / M_PI);
+                } else if (name == "A1" || name == "EPS1" || name == "EPS2"
+                           || name == "TASC" || name == "SINI" || name == "M2"
+                           || name == "EPS1DOT" || name == "EPS2DOT" || name == "PBDOT"
+                           || name == "A1DOT") {
+                    add_value(model, name, val, err);
+                }
+                continue;
+            }
+            if (binary_name == "MSS") {
+                // updateMSS (MSSmodel.C:275). PB/SECDAY; OM*180/π; OMDOT gets
+                // the (180/π·365.25·SECDAY) conversion; A1/ECC/T0/PBDOT/A1DOT/
+                // A2DOT/OM2DOT/SHAPMAX/M2/SINI/EDOT/E2DOT add directly (the
+                // quadratic terms keep the reference's raw-value convention —
+                // the solved delta is added to the stored par value as-is);
+                // ORBPX has no update branch — silent no-op.
+                if (name == "PB") {
+                    add_value(model, name, val / 86400.0, err >= 0 ? err / 86400.0 : err);
+                } else if (name == "OM") {
+                    add_value(model, name, val * 180.0 / M_PI, err * 180.0 / M_PI);
+                } else if (name == "OMDOT") {
+                    add_value(model,
+                              name,
+                              val * 180.0 / M_PI * 365.25 * 86400.0,
+                              err * 180.0 / M_PI * 365.25 * 86400.0);
+                } else if (name == "A1" || name == "ECC" || name == "T0"
+                           || name == "PBDOT" || name == "A1DOT" || name == "A2DOT"
+                           || name == "OM2DOT" || name == "SHAPMAX" || name == "M2"
+                           || name == "SINI" || name == "EDOT" || name == "E2DOT") {
+                    add_value(model, name, val, err);
+                }
                 continue;
             }
             if (binary_name == "T2-PTA") {

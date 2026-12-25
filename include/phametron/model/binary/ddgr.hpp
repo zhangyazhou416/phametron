@@ -15,6 +15,9 @@ class DDGRModel final : public BinaryModel
 public:
     std::string_view name() const override { return "DDGR"; }
     long_double delay_seconds(const TimingContext& ctx) const override;
+    long_double
+    delay_derivative_seconds(const TimingContext& ctx,
+                             const std::string& canonical_name) const override;
 };
 
 } // namespace phametron

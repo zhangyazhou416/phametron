@@ -240,3 +240,13 @@ target_link_libraries(test_smallmodels PRIVATE
     phametron_warnings
 )
 add_test(NAME smallmodels_golden COMMAND test_smallmodels)
+
+add_executable(test_binaryfit unit/test_binaryfit.cpp)
+target_compile_definitions(test_binaryfit PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_binaryfit PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME binaryfit_golden COMMAND test_binaryfit)

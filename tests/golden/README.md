@@ -741,3 +741,27 @@ tempo2 -f co.par pj.tim -nofit -residuals && mv residuals.dat t2_co_res.dat
 tempo2 -f pj.par pj.tim -outpar t2_pj.par
 ctest --preset debug -R smallmodels_golden
 ```
+
+## G4-FIT — 二元模型导数与拟合（M5z，g4_fit/）
+
+八个二元模型（BTJ/BTX/ELL1k/MSS/DDH/ELL1H/DDGR/DDK）的导数 + 更新分支
+（DEVIATIONS #48）：`t2fit_<model>.par`（g4_binary 残差 par 的副本，F0/F1 加
+模型子集拟合旗标）+ 共享 `g4_binary/minimal.tim`（8 条 'coe' TOA）。每模型
+随附参考 `t2fit_<model>_{design.matrix,param.labels,out.par}`（tempo2
+`-writeres -outpar`）。
+
+- 设计矩阵按 (param 标签, counter) 逐格一致（%lg 打印精度）：BTJ 7 列、
+  BTX 7 列、ELL1k 6 列、MSS 6 列、DDH 7 列、ELL1H 6 列、DDGR 5 列、DDK 7 列。
+- 拟合值 QR-vs-SVD 舍入底：BTJ/ELL1k/DDH/ELL1H/DDGR/DDK 1e-12~1e-16；
+  BTX（混沌放大，DEVIATIONS #14 同类）1e-4~1e-2；MSS 世俗项 1e-4~1e-6。
+
+复现：
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g4_fit/*.par tests/data/golden/g4_binary/minimal.tim "$tmp"/ && cd "$tmp"
+for m in btj btx ell1k mss ddh ell1h ddgr ddk; do
+  tempo2 -f t2fit_$m.par minimal.tim -writeres -outpar t2fit_${m}_out.par
+  cp design.matrix t2fit_${m}_design.matrix; cp param.labels t2fit_${m}_param.labels
+done
+ctest --preset debug -R binaryfit_golden
+```
