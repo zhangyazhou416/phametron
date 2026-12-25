@@ -1,6 +1,7 @@
 // TimingModel implementation: parameter storage + component composition.
 
 #include "phametron/model/binary/binary_model.hpp"
+#include "phametron/model/event.hpp"
 #include "phametron/model/glitch.hpp"
 #include "phametron/model/gw.hpp"
 #include "phametron/model/shapelet.hpp"
@@ -25,6 +26,9 @@ TimingModel::TimingModel()
     // directly after the spin/jump component.
     phase_components_.push_back(std::make_unique<FdComponent>());
     phase_components_.push_back(std::make_unique<GlitchComponent>());
+    // Exponential/Gaussian profile events share formResiduals.C phase4 with
+    // the glitch/NUDOT block; they follow it in the reference accumulation.
+    phase_components_.push_back(std::make_unique<ProfileEventComponent>());
     phase_components_.push_back(std::make_unique<WaveComponent>());
     // The clock-offset term shares the reference's phaseW accumulator with
     // the waves (formResiduals.C:1584 follows the fitwaves block).

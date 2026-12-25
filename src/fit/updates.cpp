@@ -4,6 +4,7 @@
 
 #include "phametron/fit/fit_columns.hpp"
 #include "phametron/fit/fitter.hpp"
+#include "phametron/model/event.hpp"
 #include "phametron/model/fd.hpp"
 #include "phametron/model/glitch.hpp"
 #include "phametron/model/gw.hpp"
@@ -152,6 +153,18 @@ void apply_parameter_updates(TimingModel& model,
             parameter.is_set = true;
             if (err >= 0) {
                 parameter.uncertainty = err * factor;
+            }
+            continue;
+        }
+
+        // --- profile events and BRAKE (t2UpdateFunc_simpleMinus) -----------
+        if (name == "BRAKE"
+            || parse_profile_event_parameter(name).kind != ProfileEventKind::None) {
+            ParameterValue& parameter = mutable_parameter(model, name);
+            parameter.value -= val;
+            parameter.is_set = true;
+            if (err >= 0) {
+                parameter.uncertainty = err;
             }
             continue;
         }

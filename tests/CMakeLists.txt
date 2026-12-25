@@ -300,3 +300,13 @@ target_link_libraries(test_miscpars PRIVATE
     phametron_warnings
 )
 add_test(NAME miscpars_golden COMMAND test_miscpars)
+
+add_executable(test_events unit/test_events.cpp)
+target_compile_definitions(test_events PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+target_link_libraries(test_events PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME events_golden COMMAND test_events)

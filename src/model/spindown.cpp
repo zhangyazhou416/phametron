@@ -108,6 +108,25 @@ long_double SpindownComponent::phase(const TimingContext& ctx) const
                                           MJD(pepoch->value),
                                           ctx.cache.binary_delay_seconds);
 
+    // formResiduals.C:582-603: braking-index contribution to phase3. It is
+    // active only when both BRAKE and F1 are set (paramSet[0]/[1]); the
+    // fit-column derivative itself hardcodes bindex = 0 (design matrix).
+    const ParameterValue* brake = ctx.model.find_parameter("BRAKE");
+    const ParameterValue* f1 = ctx.model.find_parameter("F1");
+    if (brake != nullptr && brake->is_set && f1 != nullptr && f1->is_set) {
+        const long_double f0 = ctx.model.numeric_or("F0", 0.0L);
+        const long_double delta_t =
+            (ctx.cache.barycentric_arrival_time.days - pepoch->value) * 86400.0L
+            + ctx.cache.binary_delay_seconds;
+        const long_double arg3 = delta_t * delta_t * delta_t;
+        const long_double arg4 = arg3 * delta_t;
+        const long_double bindex = brake->value;
+        const long_double F2brake = bindex * f1->value * f1->value / f0;
+        const long_double F3brake =
+            bindex * (2.0L * bindex - 1.0L) * f1->value * f1->value * f1->value / f0 / f0;
+        phase += F2brake * arg3 / 6.0L + F3brake * arg4 / 24.0L;
+    }
+
     // TEMPO2 formResiduals.C phaseJ (formResiduals.C:751-760): for each jump
     // matched to this TOA, phaseJ += jumpVal[k] * jumpScale[l] * F0 (cycles;
     // jumpVal is seconds). The sign convention: jumpVal enters phase5.

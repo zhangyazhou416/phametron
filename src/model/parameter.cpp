@@ -81,11 +81,12 @@ const ParameterDescriptor* ParameterRegistry::lookup(const std::string& name) co
 // other translation units (namespace phametron, not anonymous).
 void register_astrometry_descriptors(ParameterRegistry& registry);
 void register_binary_descriptors(ParameterRegistry& registry);
-void register_fd_descriptors(ParameterRegistry& registry);     // fd.cpp
-void register_glitch_descriptors(ParameterRegistry& registry); // glitch.cpp
-void register_nudot_descriptors(ParameterRegistry& registry);  // glitch.cpp
-void register_noise_descriptors(ParameterRegistry& registry);  // noise.cpp
-void register_quad_descriptors(ParameterRegistry& registry);   // quad.cpp
+void register_fd_descriptors(ParameterRegistry& registry);            // fd.cpp
+void register_glitch_descriptors(ParameterRegistry& registry);        // glitch.cpp
+void register_nudot_descriptors(ParameterRegistry& registry);         // glitch.cpp
+void register_profile_event_descriptors(ParameterRegistry& registry); // event.cpp
+void register_noise_descriptors(ParameterRegistry& registry);         // noise.cpp
+void register_quad_descriptors(ParameterRegistry& registry);          // quad.cpp
 
 namespace {
 // Forward declarations of the per-component registration hooks.
@@ -101,6 +102,7 @@ const ParameterRegistry& global_registry()
         register_spindown_descriptors(registry);
         register_glitch_descriptors(registry);
         register_nudot_descriptors(registry);
+        register_profile_event_descriptors(registry);
         register_phase_reference_descriptors(registry);
         // FDDC/FDDI/FD1..FD9 sit next to the TZR parameters in the
         // reference's enum (param_tzrmjd, param_tzrfrq, param_fddc, ...).
@@ -683,19 +685,62 @@ void register_core_descriptors(ParameterRegistry& registry)
     }
     {
         // BRAKE (readParfile.C:1675-1676, readValue into param_brake): the
-        // braking index. Stored and echoed; the reference's residual/fit
-        // formulas multiply it by the hard-coded bindex = 0
-        // (t2fit_stdFitFuncs.C:42-61) — no physical effect, mirrored.
+        // braking index. Used in formResiduals.C:582-603 as an extra phase3
+        // term; its fit column t2FitFunc_stdFreq hard-codes bindex = 0
+        // (t2fit_stdFitFuncs.C:42-61), a reference quirk mirrored in the
+        // design matrix.
         ParameterDescriptor d;
         d.name = "BRAKE";
         d.units = "";
-        d.description = "Pulsar braking index (stored only in the reference: bindex=0)";
+        d.description = "Pulsar braking index";
         d.apply = [](TimingModel& model, const ParsedParLine& line) {
             ParameterValue value;
             value.name = "BRAKE";
             value.value = parse_number_strict(line.value_text, "BRAKE value");
             value.is_set = true;
             value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // IPERHARM (readParfile.C:1073): harmonic folding period used by the
+        // phase wrap in formResiduals.C:2135-2155.
+        ParameterDescriptor d;
+        d.name = "IPERHARM";
+        d.units = "";
+        d.description = "Pulsar period harmonic for phase wrapping";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = "IPERHARM";
+            value.value = parse_number_strict(line.value_text, "IPERHARM value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // TRACK (readParfile.C:189-194): pulse-number tracking mode.
+        // preProcess.C:287-288 refuses to fit TRACK with a warning.
+        ParameterDescriptor d;
+        d.name = "TRACK";
+        d.units = "day";
+        d.description = "Pulse-phase tracking threshold/mode";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = "TRACK";
+            value.value = parse_number_strict(line.value_text, "TRACK value");
+            value.is_set = true;
+            if (line.fit_flag == 1) {
+                PHAMETRON_LOG_WARN("io.parfile", "Warning: Cannot fit for track");
+                value.fit_flag = 0;
+                value.is_fitted = false;
+            } else {
+                value.is_fitted = line.fit_flag == 1;
+            }
             value.is_global_fit = line.fit_flag == 2;
             model.set_parameter(std::move(value));
         };

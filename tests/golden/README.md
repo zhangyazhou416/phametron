@@ -952,3 +952,21 @@ tempo2 -f cm_res.par cm.tim -nofit -residuals && mv residuals.dat ref_cm_res.dat
 tempo2 -f cm_fit.par cm.tim -writeres -outpar ref_cm_fit_out.par
 ctest --preset debug -R miscpars_golden
 ```
+
+## G6-EVENTS — BRAKE / EXPEVENT / GAUSSEVENT / IPERHARM / TRACK / -radd/-padd（M5z，g6_events/）
+
+12 个 `@` TOA（`events.tim`）与多份 par 变体（DEVIATIONS #55）：
+
+- `brake.par`、`exp.par`、`gaus.par`、`iper.par`、`mix.par`（组合）与
+  `ref_*_res.dat`（`-nofit -residuals`）；
+- `radd.par` + `radd.tim`（TOA `-radd 1.0` / `-padd 0.25`）；
+- `track_base.par`（REFPHS MEAN）、`track_pos.par`（TRACK 100）、
+  `track_grad.par`（TRACK -1）、`track_pn.par` + `pn.tim`（TRACK -2 +
+  `-pn/-pnadd`）；
+- `fit.par`：F0 + BRAKE + EXPEP/EXPPH/EXPTAU/EXPINDEX + GAUSEP/GAUSAMP/
+  GAUSSIG/GAUSINDEX 联合拟合，`ref_fit_param.labels`（`param_brake`、
+  `param_expep` … `param_gausindex`）与 `ref_fit_design.matrix`（`%lg`
+  打印，按标签相对比较 1e-5）；`ref_fit_out.par` 存档。
+
+结果：残差逐值一致（max diff 0）；设计矩阵按 (label,counter) 匹配一致。
+CTEST 回归点：tests/unit/test_events.cpp（events_golden）。

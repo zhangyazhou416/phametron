@@ -20,6 +20,7 @@ set(PHAMETRON_MODEL_SOURCES
     binary/t2_pta.cpp
     fd.cpp
     glitch.cpp
+    event.cpp
     shapelet.cpp
     gw.cpp
     jump.cpp

@@ -1,9 +1,9 @@
 // Miscellaneous small par keywords (M5z): IPM (solar-wind switch),
 // WHITE_NOISE_MODEL (JITTER / START_TIME_JITTER / TOAERR_ZERO),
-// AVERAGERES (avg.dat), BRAKE / TNBandDM / TNDMEvent / IBOOT (stored-only
-// parameters), the JUMP TEL not-equal semantics, SWM (current-sheet solar
-// wind), DMASSPLANET (ephemeris reflex) and ROBUST (Huber / Bisquare /
-// Welsch robust least squares).
+// AVERAGERES (avg.dat), BRAKE (residual/fit covered by test_events) /
+// TNBandDM / TNDMEvent / IBOOT (stored-only parameters), the JUMP TEL not-equal
+// semantics, SWM (current-sheet solar wind), DMASSPLANET (ephemeris reflex) and ROBUST
+// (Huber / Bisquare / Welsch robust least squares).
 
 #include "check.hpp"
 

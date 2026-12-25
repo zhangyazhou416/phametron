@@ -1410,6 +1410,30 @@ void stage_residual_formation(const TimingModel& model,
         }
     }
 
+    // formResiduals.C:2375-2392: tempo2 always calls formResiduals with
+    // removeMean=1, subtracting the arithmetic mean of the non-deleted
+    // residuals from every TOA. Under REFPHS TZR the mean cancels between
+    // the real TOAs and the synthetic TZR observation (the subtraction is
+    // done before the TZR residual is removed), so the existing TZR path
+    // already equals the reference; apply it for the MEAN policy here.
+    if (policy == ReferencePolicy::Mean) {
+        long_double sum = 0;
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < toas.size(); ++i) {
+            if (!toas[i].is_deleted) {
+                sum += static_cast<long double>(caches[i].residual.value);
+                ++count;
+            }
+        }
+        if (count > 0) {
+            const long_double mean = sum / static_cast<long double>(count);
+            for (std::size_t i = 0; i < toas.size(); ++i) {
+                caches[i].residual =
+                    Seconds(static_cast<long double>(caches[i].residual.value) - mean);
+            }
+        }
+    }
+
     // AVERAGERES: post-process the residuals into avg.dat (formResiduals.C:
     // 2479-2483 calls averageResiduals at the end of every residual pass).
     if (model.config().average_residuals) {

@@ -25,6 +25,7 @@
 #include "phametron/fit/fitter.hpp"
 #include "phametron/fit/noise_model.hpp"
 #include "phametron/model/astrometry.hpp"
+#include "phametron/model/event.hpp"
 #include "phametron/model/fd.hpp"
 #include "phametron/model/glitch.hpp"
 #include "phametron/model/gw.hpp"
@@ -87,6 +88,22 @@ double fit_column_std_freq(const TimingModel& model, double x_days, int k)
         return static_cast<double>(value);
     }
     }
+}
+
+/// t2FitFunc_stdFreq's `label == param_brake` branch
+/// (t2fit_stdFitFuncs.C:44): the reference keeps bindex hard-coded to 0, so
+/// the brake column is f1^2/f0*t^3/6 - f1^3/f0^2*t^4/24 with t in seconds.
+double fit_column_brake(const TimingModel& model, double x_days)
+{
+    const long_double f0 = model.numeric_or("F0", 0.0L);
+    const long_double f1 = model.numeric_or("F1", 0.0L);
+    const long_double t2 = static_cast<long_double>(x_days) * 86400.0L;
+    const long_double arg3 = t2 * t2 * t2;
+    const long_double arg4 = t2 * t2 * t2 * t2;
+    const long_double bindex = 0.0L;
+    return static_cast<double>(f1 * f1 / f0 * arg3 / 6.0L
+                               + (4.0L * bindex - 1.0L) * f1 * f1 * f1 / f0 / f0 * arg4
+                                     / 24.0L);
 }
 
 double fit_column_std_position(const TimingModel& model,
@@ -1150,6 +1167,12 @@ double fit_column_value(ColumnFamily family, const ColumnContext& ctx)
         if (name == "ZERO") {
             return 1.0;
         }
+        if (name == "BRAKE") {
+            return fit_column_brake(ctx.model, ctx.x_days);
+        }
+        if (parse_profile_event_parameter(name).kind != ProfileEventKind::None) {
+            return profile_event_column_value(ctx.model, ctx.cache, name);
+        }
         if (name.rfind("F", 0) == 0 && name.size() > 1 && all_digits(name.substr(1))) {
             return fit_column_std_freq(ctx.model, ctx.x_days, std::stoi(name.substr(1)));
         }
@@ -2204,6 +2227,27 @@ DesignMatrix build_design_matrix(TimingModel& model,
             && model.jumps()[entry.jump_index].is_sat_jump) {
             continue;
         }
+        // t2fit.C:1712-1725: exponential-dip parameters are only fitted when
+        // the event epoch lies strictly inside the effective START/FINISH
+        // range. Gaussian events have no range gate (t2fit.C:1727).
+        {
+            const ProfileEventRef event_ref = parse_profile_event_parameter(name);
+            if (event_ref.model == ProfileEventModel::Exp
+                && event_ref.kind != ProfileEventKind::None) {
+                const long_double ev_epoch =
+                    model.numeric_or("EXPEP_" + std::to_string(event_ref.index), 0.0L);
+                const long_double start = model.numeric_or("START", 0.0L);
+                const long_double finish = model.numeric_or("FINISH", 0.0L);
+                if (!(ev_epoch > start && ev_epoch < finish)) {
+                    PHAMETRON_LOG_WARN("fit",
+                                       "Refusing to fit for exponential dip {} which is "
+                                       "outside of start/finish range ({:.2f})",
+                                       event_ref.index,
+                                       static_cast<double>(ev_epoch));
+                    continue;
+                }
+            }
+        }
 
         FitColumn column;
         column.parameter_name = name;
@@ -2850,6 +2894,26 @@ DesignMatrix build_design_matrix(TimingModel& model,
                 && model.jumps()[entry.jump_index].is_sat_jump) {
                 continue;
             }
+            {
+                const ProfileEventRef event_ref = parse_profile_event_parameter(name);
+                if (event_ref.model == ProfileEventModel::Exp
+                    && event_ref.kind != ProfileEventKind::None) {
+                    const long_double ev_epoch =
+                        model.numeric_or("EXPEP_" + std::to_string(event_ref.index),
+                                         0.0L);
+                    const long_double start = model.numeric_or("START", 0.0L);
+                    const long_double finish = model.numeric_or("FINISH", 0.0L);
+                    if (!(ev_epoch > start && ev_epoch < finish)) {
+                        PHAMETRON_LOG_WARN(
+                            "fit",
+                            "Refusing to fit for exponential dip {} which is "
+                            "outside of start/finish range ({:.2f})",
+                            event_ref.index,
+                            static_cast<double>(ev_epoch));
+                        continue;
+                    }
+                }
+            }
             FitColumn column;
             column.parameter_name = name;
             column.is_global = true;
@@ -3172,6 +3236,43 @@ FitColumnLabel fit_column_label(const DesignMatrix& design, std::size_t column_i
     const GlitchParamRef glitch = parse_glitch_parameter(name);
     if (glitch.kind != GlitchParamKind::None) {
         return make(glitch_label(glitch), glitch.index - 1);
+    }
+    // Exponential / Gaussian profile events (param_expph etc, 0-based).
+    const ProfileEventRef event_ref = parse_profile_event_parameter(name);
+    if (event_ref.kind != ProfileEventKind::None) {
+        std::string label;
+        if (event_ref.model == ProfileEventModel::Exp) {
+            switch (event_ref.kind) {
+            case ProfileEventKind::Epoch:
+                label = "param_expep";
+                break;
+            case ProfileEventKind::Phase:
+                label = "param_expph";
+                break;
+            case ProfileEventKind::Tau:
+                label = "param_exptau";
+                break;
+            default:
+                label = "param_expindex";
+                break;
+            }
+        } else {
+            switch (event_ref.kind) {
+            case ProfileEventKind::Epoch:
+                label = "param_gausep";
+                break;
+            case ProfileEventKind::Amp:
+                label = "param_gausamp";
+                break;
+            case ProfileEventKind::Sigma:
+                label = "param_gaussig";
+                break;
+            default:
+                label = "param_gausindex";
+                break;
+            }
+        }
+        return make(label, event_ref.index - 1);
     }
     // Orbital-frequency polynomial FB0..FB19.
     if (name.size() > 2 && name.rfind("FB", 0) == 0 && all_digits(name.substr(2))) {

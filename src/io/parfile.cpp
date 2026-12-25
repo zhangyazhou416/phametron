@@ -43,7 +43,8 @@ bool tokenize_par_line(const std::string& raw, ParsedParLine& parsed, int line_n
         // readParfile.C:195-196: NO_SS_SHAPIRO carries no value (the next
         // token starts a new keyword) — a small set of valueless config
         // keywords is accepted bare; anything else still errors.
-        if (normalize_param_name(name_token) == "NO_SS_SHAPIRO") {
+        const std::string bare = normalize_param_name(name_token);
+        if (bare == "NO_SS_SHAPIRO" || bare == "NOTRACK") {
             parsed.value_text.clear();
             return true;
         }
@@ -89,6 +90,13 @@ void apply_par_line_to_model(TimingModel& model,
     // JUMP/SATJUMP carry the rest-of-line as the condition+value spec —
     // tokenize before the registry lookup (TEMPO2 reads the raw line).
     const std::string upper_name = normalize_param_name(parsed.name);
+    if (upper_name == "NOTRACK") {
+        // readParfile.C:189: NOTRACK clears param_track.paramSet[0].
+        if (ParameterValue* track = model.find_parameter("TRACK")) {
+            track->is_set = false;
+        }
+        return;
+    }
     // SIFUNC <mode>: table interpolation selector (1 = sinc, 2 = linear)
     // — readParfile.C:573 stores it in param_ifunc.val[0], which the
     // ELL1 ORBIFUNC block reads to choose its interpolation.

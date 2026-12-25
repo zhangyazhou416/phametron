@@ -1,5 +1,5 @@
 // Pipeline tests: TZR reference makes residual(TZRMJD) zero; MEAN makes the
-// first non-deleted TOA residual ~zero; trace log populated on demand.
+// residuals are mean-subtracted; trace log populated on demand.
 // Analytic spin-only expectations for the '@'-TOA fixture.
 
 #include "check.hpp"
@@ -59,14 +59,26 @@ int main()
     // Deleted TOAs get caches too (residuals computable for reporting).
     CHECK(!caches.empty());
 
-    testkit::section("MEAN policy: first TOA residual ~0");
+    testkit::section("MEAN policy: residuals are mean-subtracted (removeMean=1)");
 
     TimingModel mean_model =
         read_par_file(std::string(PHAMETRON_TEST_DATA) + "/simple.par");
     mean_model.config().reference_policy = ReferencePolicy::Mean;
     const std::vector<ToaCache> mean_caches =
         compute_residuals(mean_model, tim.toas, nullptr);
-    CHECK(std::fabs(mean_caches[0].residual.value) < 1e-27L);
+    // TEMPO2 always calls formResiduals(psr, npsr, 1): non-deleted residuals
+    // are mean-subtracted after folding/phase jumps. The first TOA is
+    // therefore not zero when the residual spread is non-zero.
+    long_double residual_sum = 0;
+    int residual_count = 0;
+    for (std::size_t i = 0; i < tim.toas.size(); ++i) {
+        if (!tim.toas[i].is_deleted) {
+            residual_sum += mean_caches[i].residual.value;
+            ++residual_count;
+        }
+    }
+    CHECK(residual_count > 0);
+    CHECK(std::fabs(residual_sum / residual_count) < 1e-24L);
 
     testkit::section("trace log on demand");
 
