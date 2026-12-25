@@ -112,7 +112,8 @@ int main(int argc, char** argv)
                 phametron::cli::apply_fit_selection(entry.model, options);
                 phametron::cli::apply_model_overrides(entry.model, entry.tim, options);
                 entry.model.config().global_fit = true;
-                entry.model.config().weighted_fit = options.weighted;
+                entry.model.config().weighted_fit =
+                    options.weighted || entry.model.config().weighted_fit;
                 entry.model.config().all_glitch_fit = options.allglitch;
                 if (i == 0) {
                     ephemeris =
@@ -242,7 +243,8 @@ int main(int argc, char** argv)
                 phametron::write_polyco(model, ephemeris.get(), spec);
             }
 
-            model.config().weighted_fit = options.weighted || gls_fit;
+            model.config().weighted_fit =
+                options.weighted || gls_fit || model.config().weighted_fit;
             model.config().all_glitch_fit = options.allglitch;
             const bool do_fit = !options.nofit && phametron::has_fitted_parameters(model);
             std::vector<phametron::ToaCache> caches;

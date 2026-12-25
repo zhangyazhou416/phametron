@@ -30,7 +30,7 @@ int main()
 
     const TimFile tim = read_tim_file(std::string(PHAMETRON_TEST_DATA) + "/simple.tim");
     CHECK(tim.toas.size() == 3);
-    CHECK(tim.header.mode == 1);
+    CHECK(tim.header.mode == 0); // no MODE directive: TEMPO2 default fitMode 0
     CHECK(tim.header.format == 1);
 
     const ToaInput& first = tim.toas[0];

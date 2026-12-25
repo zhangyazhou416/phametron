@@ -13,10 +13,12 @@
 #include "phametron/model/timing_model.hpp"
 #include "phametron/model/toa.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <functional>
+#include <map>
 
 namespace phametron {
 
@@ -70,6 +72,21 @@ double tn_equad_us_squared(double log10_seconds)
     return std::pow(10.0, log10_seconds + 6.0) * std::pow(10.0, log10_seconds + 6.0);
 }
 
+/// tobs for TNSECORR: preProcess.C's TOBS population block defaults to 1.0
+/// (NOT 0 as the TNSQ helper above): a "-tobs" flag value is atof(), and
+/// "UNKNOWN" or a missing flag both leave 1.0. The last flag wins.
+double tns_ecorr_tobs(const ToaInput& toa)
+{
+    double tobs = 1.0;
+    for (const ToaFlag& flag : toa.flags) {
+        if (upper_copy(flag.name) != "TOBS") {
+            continue;
+        }
+        tobs = upper_copy(flag.value) == "UNKNOWN" ? 1.0 : std::atof(flag.value.c_str());
+    }
+    return tobs;
+}
+
 std::vector<NoiseSpec>& t2_efac_pool(TimingModel& m) { return m.noise().t2_efac; }
 std::vector<NoiseSpec>& t2_equad_pool(TimingModel& m) { return m.noise().t2_equad; }
 std::vector<NoiseSpec>& tnef_pool(TimingModel& m) { return m.noise().tnef; }
@@ -115,6 +132,10 @@ void tn_dm_log_freqs_set(TimingModel& m, double v)
 void tn_subtract_dm_set(TimingModel& m, double v)
 {
     m.noise().tn_subtract_dm = static_cast<int>(v);
+}
+void tn_subtract_white_set(TimingModel& m, double v)
+{
+    m.noise().tn_subtract_white = static_cast<int>(v);
 }
 void tn_subtract_poly_set(TimingModel& m, double v)
 {
@@ -222,10 +243,117 @@ void register_noise_descriptors(ParameterRegistry& registry)
     registry.add(make_scalar_noise_descriptor("TNDMFLog", tn_dm_log_freqs_set));
     registry.add(make_scalar_noise_descriptor("TNDMFLog_factor", tn_dm_log_factor_field));
     registry.add(make_scalar_noise_descriptor("TNsubtractDM", tn_subtract_dm_set));
+    registry.add(make_scalar_noise_descriptor("TNsubtractWhite", tn_subtract_white_set));
     registry.add(make_scalar_noise_descriptor("TNsubtractPoly", tn_subtract_poly_set));
     registry.add(
         make_scalar_noise_descriptor("TNRedSubPolyOrd", tn_red_sub_poly_ord_set));
     registry.add(make_scalar_noise_descriptor("TNDMSubPolyOrd", tn_dm_sub_poly_ord_set));
+}
+
+int ecorr_selector(const NoiseParameters& noise, const ToaInput& toa)
+{
+    // t2Fit_nestlike_jitterSelector: count every matching ECORR/TNSECORR
+    // entry (flag ID and value exact string match). More than one match is
+    // an overlap (return -2) — the fit refuses rather than guessing.
+    int selector = -1;
+    int matches = 0;
+    auto scan = [&](const std::vector<NoiseSpec>& specs, int offset) {
+        for (std::size_t entry = 0; entry < specs.size(); ++entry) {
+            for (const ToaFlag& flag : toa.flags) {
+                if (flag_id_matches(flag.name, specs[entry].flag_id)
+                    && flag.value == specs[entry].flag_val) {
+                    selector = offset + static_cast<int>(entry);
+                    ++matches;
+                    break;
+                }
+            }
+        }
+    };
+    scan(noise.ecorr, 0);
+    scan(noise.nsecorr, static_cast<int>(noise.ecorr.size()));
+    if (matches > 1) {
+        return -2;
+    }
+    return selector;
+}
+
+std::vector<int> build_ecorr_jitter_groups(const NoiseParameters& noise,
+                                           const std::vector<ToaInput>& toas)
+{
+    std::vector<int> groups(toas.size(), -1);
+    if (noise.ecorr.empty() && noise.nsecorr.empty()) {
+        return groups;
+    }
+    // t2fit_nestlike_get_jitter_group: per selector, sort the non-deleted
+    // TOAs by SAT and start a new group whenever consecutive TOAs are more
+    // than ECORR_SAME_OBS_TIME_WINDOW_SECONDS (30 s) apart. Groups are
+    // numbered across selectors in ascending selector order.
+    constexpr double kSameObsWindowDays = 30.0 / 86400.0;
+    std::map<int, std::vector<std::size_t>> selector_indices;
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        if (toas[i].is_deleted) {
+            continue;
+        }
+        const int selector = ecorr_selector(noise, toas[i]);
+        if (selector >= 0) {
+            selector_indices[selector].push_back(i);
+        }
+    }
+    int current_group = -1;
+    for (auto& entry : selector_indices) {
+        std::vector<std::size_t>& indices = entry.second;
+        std::sort(indices.begin(), indices.end(), [&](std::size_t a, std::size_t b) {
+            return static_cast<double>(toas[a].site_arrival_time.days)
+                   < static_cast<double>(toas[b].site_arrival_time.days);
+        });
+        double last_sat = 0.0;
+        bool first = true;
+        for (const std::size_t index : indices) {
+            const double current_sat =
+                static_cast<double>(toas[index].site_arrival_time.days);
+            if (first || (current_sat - last_sat) > kSameObsWindowDays) {
+                ++current_group;
+            }
+            first = false;
+            groups[index] = current_group;
+            last_sat = current_sat;
+        }
+    }
+    return groups;
+}
+
+double ecorr_jitter_value_us(const NoiseParameters& noise,
+                             const ToaInput& representative,
+                             int group)
+{
+    const int selector = ecorr_selector(noise, representative);
+    if (selector < 0) {
+        PHAMETRON_THROW(InvalidState,
+                        "No unique TNECORR/TNSECORR selector for jitter group {}",
+                        group);
+    }
+    const int n_ecorr = static_cast<int>(noise.ecorr.size());
+    double ecorrval = 0.0;
+    if (selector < n_ecorr) {
+        ecorrval = noise.ecorr[static_cast<std::size_t>(selector)].value;
+    } else {
+        const std::size_t index = static_cast<std::size_t>(selector - n_ecorr);
+        const double tobsval = tns_ecorr_tobs(representative);
+        if (!std::isfinite(tobsval) || tobsval <= 0.0) {
+            PHAMETRON_THROW(ParFileError,
+                            "Invalid -tobs value for TNSECORR jitter group {}: {}",
+                            group,
+                            tobsval);
+        }
+        ecorrval = noise.nsecorr[index].value / std::sqrt(tobsval / 3600.0);
+    }
+    if (!std::isfinite(ecorrval) || ecorrval <= 0.0) {
+        PHAMETRON_THROW(ParFileError,
+                        "Invalid TNECORR/TNSECORR value for jitter group {}: {}",
+                        group,
+                        ecorrval);
+    }
+    return ecorrval;
 }
 
 void merge_tim_noise(TimingModel& model, const NoiseParameters& tim_noise)

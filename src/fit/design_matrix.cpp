@@ -456,6 +456,75 @@ void append_fourier_family(DesignMatrix& design,
     }
 }
 
+/// Append the ECORR/TNSECORR jitter columns in first-encounter order over the
+/// fit rows (t2fit.C's "ECORR parameters" / "TNSECORR" blocks). Each column
+/// carries 1.0 on the fit rows whose TOA belongs to the group and 0.0
+/// elsewhere (including earlier Fourier-constraint rows). Returns the
+/// (group id, column index) pairs so the constraint rows can be appended
+/// after the DM Fourier family — matching the reference column/constraint
+/// order (param_jitter sits between param_red_cos and param_red_dm_sin).
+std::vector<std::pair<int, int>> append_ecorr_jitter_columns(DesignMatrix& design,
+                                                             const NoiseParameters& noise,
+                                                             std::size_t nfit)
+{
+    std::vector<int> groups;
+    for (std::size_t row = 0; row < nfit; ++row) {
+        const std::size_t obs = design.observation_indices[row];
+        const int group = noise.tn_jitter_group[obs];
+        if (group < 0) {
+            continue;
+        }
+        if (std::find(groups.begin(), groups.end(), group) == groups.end()) {
+            groups.push_back(group);
+        }
+    }
+    std::vector<std::pair<int, int>> columns;
+    const std::size_t existing_rows = design.residuals.size();
+    for (const int group : groups) {
+        FitColumn column;
+        column.parameter_name = "JITTER";
+        column.element = group;
+        column.values.assign(existing_rows, 0.0);
+        for (std::size_t row = 0; row < nfit; ++row) {
+            const std::size_t obs = design.observation_indices[row];
+            if (noise.tn_jitter_group[obs] == group) {
+                column.values[row] = 1.0;
+            }
+        }
+        columns.emplace_back(group, static_cast<int>(design.columns.size()));
+        design.columns.push_back(std::move(column));
+    }
+    return columns;
+}
+
+/// Append the ECORR/TNSECORR prior rows (constraints_nestlike_jitter):
+/// one row per group pinning the jitter parameter to zero with weight
+/// 1e6 / ecorrval (ecorrval in microseconds, so the weight is 1/sigma in
+/// seconds). The representative TOA is the first non-deleted observation
+/// of the group; the TNSECORR scaling reads its -tobs flag.
+void append_ecorr_jitter_constraints(DesignMatrix& design,
+                                     const NoiseParameters& noise,
+                                     const std::vector<ToaInput>& toas,
+                                     const std::vector<std::pair<int, int>>& columns)
+{
+    for (const auto& [group, column_index] : columns) {
+        std::size_t representative = toas.size();
+        for (std::size_t i = 0; i < toas.size(); ++i) {
+            if (!toas[i].is_deleted && noise.tn_jitter_group[i] == group) {
+                representative = i;
+                break;
+            }
+        }
+        if (representative == toas.size()) {
+            PHAMETRON_THROW(InvalidState,
+                            "No unique TNECORR/TNSECORR selector for jitter group {}",
+                            group);
+        }
+        const double ecorrval = ecorr_jitter_value_us(noise, toas[representative], group);
+        append_prior_row(design, column_index, 1.0e6 / ecorrval);
+    }
+}
+
 /// t2FitFunc_nestlike_red verbatim: trig basis (optionally orthogonalised
 /// against the fitted Legendre orders when TNsubtractPoly&2).
 double nestlike_red_column(const TimingModel& model,
@@ -743,6 +812,13 @@ DesignMatrix build_design_matrix(TimingModel& model,
         fit_noise.tn_red_signal.assign(toas.size(), 0.0);
         fit_noise.tn_dm_signal.assign(toas.size(), 0.0);
     }
+    if (!fit_noise.ecorr.empty() || !fit_noise.nsecorr.empty()) {
+        // ECORR jitter groups + accumulated realisation state, rebuilt at
+        // every fit entry (t2fit_prefit resets TNWhiteSignal/TNWhiteErr).
+        fit_noise.tn_jitter_group = build_ecorr_jitter_groups(fit_noise, toas);
+        fit_noise.tn_white_signal.assign(toas.size(), 0.0);
+        fit_noise.tn_white_err_sq.assign(toas.size(), 0.0);
+    }
     const std::size_t ndata = toas.size();
     design.residuals.reserve(ndata);
     design.errors.reserve(ndata);
@@ -962,18 +1038,22 @@ DesignMatrix build_design_matrix(TimingModel& model,
     const NoiseParameters& noise = model.noise();
     const bool red_enabled = noise.tn_red_amp != 0 && noise.tn_red_gam != 0;
     const bool dm_enabled = noise.tn_dm_amp != 0 && noise.tn_dm_gam != 0;
-    // The reference engine adds per-epoch jitter columns + jitter
-    // constraints whenever ECORR is set (constraints_nestlike jitter path);
-    // that machinery is a later milestone — fail loudly rather than
-    // silently dropping the epochs.
-    if (!noise.ecorr.empty()) {
-        PHAMETRON_THROW(NotImplemented,
-                        "ECORR Fourier-jitter fitting arrives with the "
-                        "constraint follow-up milestone; remove the ECORR "
-                        "lines or wait for it");
+    const bool ecorr_enabled = !noise.ecorr.empty() || !noise.nsecorr.empty();
+    if (ecorr_enabled) {
+        // t2fit.C:346-351: an observation matching more than one selector is
+        // fatal before anything is assembled.
+        for (std::size_t row = 0; row < nfit; ++row) {
+            const std::size_t obs = design.observation_indices[row];
+            if (ecorr_selector(noise, toas[obs]) == -2) {
+                PHAMETRON_THROW(ParFileError,
+                                "Overlapping TNECORR/TNSECORR selectors for "
+                                "observation {}",
+                                obs);
+            }
+        }
     }
 
-    if (red_enabled || dm_enabled) {
+    if (red_enabled || dm_enabled || ecorr_enabled) {
         const double maxtspan = static_cast<double>(model.numeric_or("FINISH", 0.0L)
                                                     - model.numeric_or("START", 0.0L));
         design.data_rows = nfit;
@@ -993,6 +1073,12 @@ DesignMatrix build_design_matrix(TimingModel& model,
                                   red_count,
                                   maxtspan);
         }
+        // ECORR/TNSECORR jitter columns sit at param_jitter's enum position:
+        // after the red Fourier columns and before the DM Fourier columns.
+        std::vector<std::pair<int, int>> jitter_columns;
+        if (ecorr_enabled) {
+            jitter_columns = append_ecorr_jitter_columns(design, noise, nfit);
+        }
         if (dm_count > 0) {
             append_fourier_family(design,
                                   FourierKind::Dm,
@@ -1006,6 +1092,9 @@ DesignMatrix build_design_matrix(TimingModel& model,
                                   "TNREDDMCOS",
                                   dm_count,
                                   maxtspan);
+        }
+        if (ecorr_enabled) {
+            append_ecorr_jitter_constraints(design, noise, toas, jitter_columns);
         }
     }
 

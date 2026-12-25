@@ -37,7 +37,7 @@ TEMPO2 乱的部分（上帝对象、全局变量、strcmp 分发、定长数组
 | 计时模型 | ~150 参数、3026 行解析、12 连 strcmp | `ParameterRegistry` + `PhaseComponent` 组合 | 残差逐 TOA 对拍 |
 | 二元模型 | 13 个模型，无接口、复制粘贴参数处理 | `BinaryModel` 注册表 | 每模型残差对拍 |
 | 拟合 | t2fit.C 2277 行 + stdFitFuncs if-else | `fit` 模块：LinearFitter 接口 + 约束表 | 拟合参数/误差对拍 |
-| 噪声 | EFAC/EQUAD/TNEF/TNEQ/ECORR/cholesky 协方差 + WAVE 表格族 | WAVE fitwaves **已落地 M5n**（相位注入 + 2·nWhite 拟合列 + 减法更新 + 输出回写，golden G6-wave 幅度与残差逐位一致）；**IFUNC/DMMODEL 已落地 M5n**（IFUNC 相位插值 [sinc/线性/阶梯] + ifuncN 列、DMMODEL 色散分支 + DM/CM 列 + DMMODEL_MEAN 约束行，golden G6-ifunc 表值逐位一致 / G6-dmmodel F0 逐位一致；IFUNC_F0 简并容差见 #31）；TELX 拟合列待后续（位置残差路径已移植）。`fit/noise_model` 值对象 + `model/noise` 膨胀（preProcess 移植；**已落地 M5j/M5k**：EFAC/EQUAD 家族入 toaErr + `-dcf` GLS 白化拟合 + TNRed\*/TNDM\* 傅里叶 GP 约束拟合，均逐位对拍；ECORR 逐 epoch jitter 显式报错待后续） | 权重与 chisq 对拍（G6n/G6-N ✅） |
+| 噪声 | EFAC/EQUAD/TNEF/TNEQ/ECORR/cholesky 协方差 + WAVE 表格族 | WAVE fitwaves **已落地 M5n**（相位注入 + 2·nWhite 拟合列 + 减法更新 + 输出回写，golden G6-wave 幅度与残差逐位一致）；**IFUNC/DMMODEL 已落地 M5n**（IFUNC 相位插值 [sinc/线性/阶梯] + ifuncN 列、DMMODEL 色散分支 + DM/CM 列 + DMMODEL_MEAN 约束行，golden G6-ifunc 表值逐位一致 / G6-dmmodel F0 逐位一致；IFUNC_F0 简并容差见 #31）；TELX 拟合列待后续（位置残差路径已移植）。`fit/noise_model` 值对象 + `model/noise` 膨胀（preProcess 移植；**已落地 M5j/M5k/M5o**：EFAC/EQUAD 家族入 toaErr + `-dcf` GLS 白化拟合 + TNRed\*/TNDM\* 傅里叶 GP 约束拟合 + ECORR/TNSECORR 逐 epoch jitter 约束拟合（selector 匹配、30 s 同观测分组、1e6/ecorr 先验行、TNsubtractWhite 读写；par `MODE`/`WEIGHT` 与 .tim `MODE` 的加权拟合开关），均逐位对拍） | 权重与 chisq 对拍（G6n/G6-N ✅） |
 | 输出 | 残差/新 par/polyco 等 13 种文件，textOutput.C 2175 行 | `io` 写出器（格式兼容） | 文件逐值对拍 |
 | CLI | ~31 选项（tempo2.C 14 + preProcess.C 17）+ 插件入口 | `pham` 兼容核心集 | 脚本无感迁移 |
 | 多脉冲星全局拟合 | forceGlobalFit 全局变量 | `Session` 多模型 + GlobalFitContext | 全局拟合对拍 |
@@ -128,8 +128,9 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
   → 与参数注册表同构的描述符表。**已落地 M5k**：约束行以增广行形式进入求解器
   （数据行白化、约束行原样附加——TKfit 的 augmented assembly），红噪声/DM 谱的
   高斯先验权重（constraints_nestlike_red/_dm 逐式移植，含 log 频段 df、corner、
-  第二幂律、QP 项）驱动 TNRed\*/TNDM\* 傅里叶列；ifunc/DMMODEL/ECORR-jitter
-  约束待后续里程碑。
+  第二幂律、QP 项）驱动 TNRed\*/TNDM\* 傅里叶列；**已落地 M5o**：ECORR/TNSECORR
+  逐 epoch jitter 列与先验约束行（selector 匹配、30 s 同观测分组、1e6/ecorr 先验权重、
+  重叠 selector 显式报错）；ifunc/DMMODEL 的其余约束待后续里程碑。
 - 噪声：
   - 白噪声：`T2EFAC/T2EQUAD/TNEF/TNEQ/ECORR`（按 flag 匹配）→ `NoiseModel::weight(index)`；
   - 协方差拟合（`-dcf`/cholesky 文件、TNRed/TNDM/TNGroup/TNChrom 谱参数）→
@@ -172,6 +173,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | `-nojump` | 同义：全部跳变移除（nJumps=0；对拍 F0 1.9e-15） | ✅ |
 | `-allglitch` | 同义：绕过 glitch 拟合的 START/FINISH 范围门控（M5d 起落地） | ✅ |
 | `-norescale` | 同义：误差不按 √(chisq/ndof) 重标 | ✅ |
+| par `MODE n` / `WEIGHT n`、`.tim` `MODE n` | 同义：fitMode 0 无权重（默认）/ 1 按 toaErr 加权（readParfile.C:175 / readTimfile.C:593，.tim 覆盖 par）；outpar 加权时写 `MODE 1` | ✅ |
 | `-filter/-pass/-select/-del/-modify` | 同义：flag 过滤/通行、SAT 删除表、PASS/REJECT MJD\|TOAERR\|FREQ 区间与 PASS -flag 列表、flag 重写（`model/toa_selection.cpp`；与参考实现删除行逐行一致）。`-select` 的 PROCESS/LOGIC 子句未做 | ✅ |
 | `-npsr/-nobs` | 接受并忽略（无定长数组，无需预分配——写入文档说明） | ✅ |
 | `-debug` | 同义：全模块 debug 日志 + residuals.dat | ✅ |
@@ -191,7 +193,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | G3 clock | 多观测台、88 钟文件子集、闰秒边界 | ✅ M5h（g3_clocks/：gbt+pks 跨 MJD 57754 闰秒边界，8/8 差 ≤ 4.6e-13 s（打印 0.0000 μs）） |
 | G4 binary | 13 个二元模型各一组文献算例 | M3 |
 | G5 fit | F0/F1/RAJ/DECJ/PX/DM 联合拟合、jump、DMX | M4 |
-| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致） |
+| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致） |
 | G7 global | 双脉冲星全局拟合、台站全局参数 | ✅ M5m（g7_global/：两脉冲星 + 全局 F0，F0 逐位一致、F1 机器精度、误差 10 位一致；CTEST test_global） |
 | G8 output | residuals/new.par/polyco 文件逐值 | ✅（residuals/out.tim M5c；polyco M5l：g8_polyco/ 头字段与 rphase 逐位一致，系数至舍入底） |
 

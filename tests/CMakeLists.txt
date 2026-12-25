@@ -129,3 +129,13 @@ target_link_libraries(test_table PRIVATE
     phametron_warnings
 )
 add_test(NAME table_golden COMMAND test_table)
+
+add_executable(test_ecorr unit/test_ecorr.cpp)
+target_compile_definitions(test_ecorr PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+target_link_libraries(test_ecorr PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME ecorr_golden COMMAND test_ecorr)

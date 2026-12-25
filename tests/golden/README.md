@@ -395,6 +395,33 @@ sinc 子空间与 F0 线性列近共线）；**DMMODEL F0 逐位一致**、表�
 **待后续**：CONSTRAIN IFUNC_COV（协方差文件路径）、IFUNC_1/2 多项式阶、
 TELX 拟合列、QUAD_IFUNC、NE_SW_IFUNC。
 
+## G6-ecorr — ECORR/TNSECORR 逐 epoch jitter（M5o，g6_ecorr/）
+
+数据：`g6_ecorr/ecorr.par`（'@' 最小自转模型 + `MODE 1` + 两条 `TNECORR`
+（`-fe L 2.0`、`-fe S 1.0`）+ 一条 `TNSECORR -tel gbt 0.8`）+
+`ecorr.tim`（5 个观测 epoch：L×2/epoch、S×1/epoch、gbt×2/epoch，epoch 内
+TOA 间隔 <1 s、跨 epoch 按天隔开，`-tobs` 600/1800 秒）。
+
+实现（DEVIATIONS #33）：每个选中的观测 epoch 一个受约束拟合参数——列在组内
+TOA 上为 1；约束行权重 `1e6/ecorrval`（TNSECORR 按代表 TOA 的 `-tobs` 做
+`/sqrt(tobs/3600)` 缩放，缺失 → 1.0）；更新累加 TNWhiteSignal/TNWhiteErr。
+`MODE 1`（par）与 `.tim MODE` 同时补齐 fitMode 语义。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_ecorr/* "$tmp"/ && cd "$tmp"
+tempo2 -f ecorr.par ecorr.tim -residuals -outpar t2.par
+phametron/build/debug/apps/pham -f ecorr.par ecorr.tim -outpar pham.par -residuals
+```
+
+M5o 结果（2026-12-25）：5 个 jitter 组（3 条 TNECORR + 2 条 TNSECORR）列/先验行
+数量一致；F0 相对差 <1e-14（`205.93088860151965`）、F1 机器精度、F0/F1 误差
+10 位一致；postfit 残差与 `t2_residuals.dat` 逐 TOA 一致。CTEST 回归点：
+tests/unit/test_ecorr.cpp（selector/30 s 分组/TNSECORR tobs/重叠报错/MODE 读回）。
+
+注：安装参考二进制（2023.05.1 系）的 jitter 分组是旧算法（相对代表 TOA ±1 s，
+不区分 selector）；本 fixture 的 epoch 布局使其与源码树（2026.10.1）的
+30 s + selector 新算法分组一致，两套参考结果相同。
+
 后续组随里程碑加入，流程相同。
 
 ## G5 — fitting（M4 验收）

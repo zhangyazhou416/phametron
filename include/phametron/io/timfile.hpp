@@ -38,8 +38,12 @@ namespace phametron {
 struct TimFileHeader {
     std::string source_path;
     int format = 1; ///< FORMAT directive (1 or 2); default 1
-    int mode = 1;   ///< MODE 1 = SAT epoch, 2 = EPOCH directive epoch
-    MJD epoch{};    ///< MODE 2 reference epoch
+    /// MODE directive = TEMPO2 fitMode (readTimfile.C:593-596): 0 unweighted
+    /// (default), 1 weighted by the TOA uncertainties. mode_set distinguishes
+    /// an explicit directive from the default so it overrides a par MODE.
+    int mode = 0;
+    bool mode_set = false;
+    MJD epoch{}; ///< EPOCH directive reference epoch (legacy directive)
     /// Noise entries read from directives (readTimfile.C shares psr[]'s
     /// pools with the .par ones; GLOBAL_EFAC overwrites the default 1).
     NoiseParameters noise;

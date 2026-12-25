@@ -349,6 +349,27 @@ void apply_parameter_updates(TimingModel& model,
             continue;
         }
 
+        // --- ECORR/TNSECORR jitter parameters (t2UpdateFunc_nestlike_jitter) -
+        // The solved delta accumulates the fitted realisation on every TOA
+        // of the group: TNWhiteSignal += val, TNWhiteErr += err^2. The
+        // reference's postfit sqrt(TNWhiteErr) only feeds the residualtn
+        // diagnostic path, never mainline residuals/outpar, so the squared
+        // accumulator is kept as-is.
+        if (name == "JITTER") {
+            NoiseParameters& jitter_noise = model.noise();
+            const int group = column.element;
+            const std::size_t n = jitter_noise.tn_jitter_group.size();
+            jitter_noise.tn_white_signal.resize(n, 0.0);
+            jitter_noise.tn_white_err_sq.resize(n, 0.0);
+            for (std::size_t i = 0; i < n; ++i) {
+                if (jitter_noise.tn_jitter_group[i] == group) {
+                    jitter_noise.tn_white_signal[i] += val;
+                    jitter_noise.tn_white_err_sq[i] += err * err;
+                }
+            }
+            continue;
+        }
+
         // --- TempoNest Fourier amplitudes (t2UpdateFunc_nestlike_red) ------
         // The reference engine's update function does not store the
         // amplitude; it accumulates the fitted realisation per observation:

@@ -25,11 +25,12 @@
 // Phametron mirrors this with ONE mutation point — ToaInput::
 // toa_uncertainty_us — so every downstream consumer sees the same value.
 //
-// ECORR/TNECORR (and TNSECORR) are parsed and stored but deliberately not
-// consumed here: in TEMPO2 mainline they never touch the covariance of the
-// standard or -dcf fit (they only feed the nestlike constraint path —
-// DEVIATIONS #17). TNRed*/TNDM* spectral parameters are likewise stored as
-// raw par lines until the Fourier-GP milestone.
+// ECORR/TNECORR (and TNSECORR) are not consumed here: in TEMPO2 mainline
+// they never touch the preProcess covariance of the standard or -dcf fit;
+// they feed the fit's per-epoch jitter constraint path (M5o, see the
+// jitter-prior declarations below and DEVIATIONS #33). TNRed*/TNDM* spectral
+// parameters are likewise stored as raw par lines until the Fourier-GP
+// columns are assembled in fit/design_matrix.
 
 #include "phametron/model/parameter.hpp"
 
@@ -100,6 +101,19 @@ struct NoiseParameters {
     /// default: flags 1, all orders 2.
     std::uint64_t tn_subtract_poly = 1 | (2ULL << 8) | (2ULL << 16) | (2ULL << 24);
 
+    // --- ECORR/TNSECORR jitter-fit state -----------------------------------
+    // Every selected ECORR epoch becomes one constrained fitted parameter
+    // (t2fit.C's "ECORR parameters" block + t2fit_nestlike_get_jitter_group):
+    // observations within the 30 s same-observation window share a group.
+    // The group map is per TOA sequence index (-1 = not selected); the
+    // accumulated signal/uncertainty mirror obsn.TNWhiteSignal/TNWhiteErr
+    // (reset at fit entry, filled by the jitter update handler).
+    std::vector<int> tn_jitter_group;
+    std::vector<double> tn_white_signal; ///< accumulated fitted jitter (s)
+    std::vector<double> tn_white_err_sq; ///< accumulated err^2 (s^2)
+
+    int tn_subtract_white = 0; ///< TNsubtractWhite (stored; residualtn only)
+
     // Fitted-realisation state (obsn.TNRedSignal/TNDMSignal): accumulated by
     // the Fourier update handlers each fit iteration (zeroed at fit entry —
     // t2fit_prefit), parallel to the TOA sequence. Only consumed by
@@ -117,6 +131,26 @@ void register_noise_descriptors(ParameterRegistry& registry);
 /// GLOBAL_EFAC share psr[]'s pools with the .par ones; TEMPO2 reads the
 /// .par first, so tim entries append after par entries).
 void merge_tim_noise(TimingModel& model, const NoiseParameters& tim_noise);
+
+/// ECORR/TNSECORR flag selector for one TOA (t2Fit_nestlike_jitterSelector):
+/// the index of the matching ECORR entry, offset by the ECORR count for
+/// TNSECORR entries; -1 when none matches, -2 when more than one matches
+/// (overlapping selectors — the caller refuses the fit loudly).
+int ecorr_selector(const NoiseParameters& noise, const ToaInput& toa);
+
+/// Build the per-TOA jitter group map (t2fit_nestlike_get_jitter_group):
+/// within each selector, non-deleted TOAs sorted by SAT form one group per
+/// observation, split when consecutive TOAs are more than 30 s apart.
+/// Unselected/deleted TOAs carry -1.
+std::vector<int> build_ecorr_jitter_groups(const NoiseParameters& noise,
+                                           const std::vector<ToaInput>& toas);
+
+/// The prior sigma in microseconds for one jitter group's representative TOA
+/// (constraints_nestlike_jitter): the ECORR value as-is, or the TNSECORR
+/// value scaled by sqrt(tobs/3600). Throws on invalid -tobs or value.
+double ecorr_jitter_value_us(const NoiseParameters& noise,
+                             const ToaInput& representative,
+                             int group);
 
 /// Fold T2/TN EFAC/EQUAD into toa_uncertainty_us (preProcess.C:314-415
 /// port; all TOAs including deleted ones, TEMPO2's obsn loop has no

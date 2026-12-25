@@ -196,6 +196,7 @@ void apply_directive(TimFile& tim,
                             line_number);
         }
         tim.header.mode = std::atoi(tokens[1].c_str());
+        tim.header.mode_set = true;
     } else if (upper == "FORMAT") {
         if (tokens.size() < 2) {
             PHAMETRON_THROW(TimFileError,

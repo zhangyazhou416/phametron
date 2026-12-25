@@ -225,6 +225,23 @@ void register_core_descriptors(ParameterRegistry& registry)
         registry.add(std::move(d));
     }
     {
+        // readParfile.C:175 (MODE or WEIGHT): fitMode — 0 = unweighted
+        // (default), 1 = weighted by the TOA uncertainties. readTimfile.C
+        // reads the same directive from .tim files (overrides the par).
+        ParameterDescriptor d;
+        d.name = "MODE";
+        d.aliases = { "WEIGHT" };
+        d.kind = ParamKind::Config;
+        d.units = "";
+        d.description = "Fitting mode: 0 unweighted (default), 1 weighted by toaErr";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            const long_double value =
+                parse_number_strict(line.value_text, "MODE/WEIGHT value");
+            model.config().weighted_fit = value != 0.0L;
+        };
+        registry.add(std::move(d));
+    }
+    {
         ParameterDescriptor d;
         d.name = "UNITS";
         d.kind = ParamKind::Config;

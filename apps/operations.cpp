@@ -226,6 +226,11 @@ void apply_model_overrides(phametron::TimingModel& model,
                            const phametron::TimFile& tim,
                            const Options& options)
 {
+    // readTimfile.C:593-596: a .tim MODE directive sets fitMode (0/1) and,
+    // read after the par, overrides the par MODE/WEIGHT line.
+    if (tim.header.mode_set) {
+        model.config().weighted_fit = tim.header.mode != 0;
+    }
     if (options.nojump) {
         const std::size_t removed = model.jump_count();
         model.clear_jumps();

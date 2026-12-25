@@ -329,6 +329,9 @@ void write_noise_block(std::ostream& file, const NoiseParameters& noise)
     if (noise.tn_red_flow != 0) {
         file << "TNRedFLow " << noise.tn_red_flow << "\n";
     }
+    if (noise.tn_subtract_white == 1) {
+        file << "TNsubtractWhite 1\n";
+    }
     if (noise.tn_subtract_red == 1) {
         file << "TNsubtractRed 1\n";
     }
@@ -485,6 +488,8 @@ void write_par_file(const TimingModel& model,
         file << "EPHEM " << model.config().ephem << "\n";
     if (!model.config().clk.empty())
         file << "CLK " << model.config().clk << "\n";
+    if (model.config().weighted_fit)
+        file << "MODE 1\n";
     if (!model.config().units.empty())
         file << "UNITS " << model.config().units << "\n";
     if (!model.config().timeeph.empty())
