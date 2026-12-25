@@ -424,6 +424,29 @@ tests/unit/test_ecorr.cpp（selector/30 s 分组/TNSECORR tobs/重叠报错/MODE
 
 后续组随里程碑加入，流程相同。
 
+## G6-constrain — CONSTRAIN PARAM 高斯先验（M5p，g6_constrain/）
+
+数据：`g6_constrain/constrain.par`（'coe' 数据上拟合 F0/F1/RAJ/DECJ/PMRA/PMDEC）
++ 5 条 `CONSTRAIN PARAM`（F0/F1/RAJ/DECJ/PMRA，**target = par 当前值** → RHS=0，
+两语义分叉点之外的区域）+ `minimal.tim`（8 条 coe TOA）；参考 `t2c.par`。
+
+实现（DEVIATIONS #34）：每条先验一行增广约束——匹配列权重 factor/err、RHS
+sign·(target−current)/err（RAJ 以 h:m:s、DECJ 以 d:m:s 解析并换算 err；
+PMRA/PMDEC factor 含 cos(dec)；F_k factor 逐式含 F_k≥10 缺 1e23 的怪癖）。
+**参考的 SVD 分支不应用 RHS**（无 LAPACK 构建下先验目标被静默丢弃，退化为
+钉住当前值）——pham 按 QR 分支语义应用 RHS；RHS=0 的 fixture 两侧一致。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_constrain/* "$tmp"/ && cd "$tmp"
+tempo2 -f constrain.par minimal.tim -outpar t2c.par
+phametron/build/debug/apps/pham -f constrain.par minimal.tim -outpar pham.par
+```
+
+M5p 结果（2026-12-25）：F0/F1 值逐位一致；F0/F1/PMRA/PMDEC 误差 16 位一致
+（RAJ/DECJ 误差按参考的 秒时/角秒 打印换算后一致）；PMDEC（弱数据方向）值
+1e-11 相对。RHS 应用由 test_constraint 的解析断言验证（1e-12 紧先验把 F0
+拉到 target−1e-15 内）。CTEST 回归点：tests/unit/test_constraint.cpp。
+
 ## G5 — fitting（M4 验收）
 
 数据：`g5_fit/fit_f0f1.par`（F0/F1 拟合，BT 固定轨道）+ `g5_fit/injected.tim`

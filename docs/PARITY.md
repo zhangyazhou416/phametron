@@ -110,7 +110,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | 轨道 | PB/T0/A1/ECC/OM 及导数 PBDOT XPBDOT A1DOT A2DOT OMDOT；ELL1 系 EPS1 EPS2 TASC；FB0–FBn | 各 `BinaryModel` 注册 |
 | 跳变 | JUMP FDJUMP TOFFSET BPJ 系、PHASEJUMP | `JumpModel`（值/段/旗标） |
 | 相位参考 | TZRMJD TZRFRQ TZRSITE、REFPHS mean/TZR、START FINISH TRACK | `PhaseReference`（显式策略枚举） |
-| 脉冲星演化 | GLITCH 系 GLEP GLPH GLF0 GLF1 GLF2 GLTD GLF0D（含 2/3 重，**已落地 M5d**：`GlitchComponent`，残差/拟合列逐位对拍，`-allglitch` 绕过数据跨度门控；NUDOT 过渡族未做） | `GlitchComponent` |
+| 脉冲星演化 | GLITCH 系 GLEP GLPH GLF0 GLF1 GLF2 GLTD GLF0D（含 2/3 重，**已落地 M5d**：`GlitchComponent`，残差/拟合列逐位对拍，`-allglitch` 绕过数据跨度门控）+ NUDOT_EPOCH/AMP/TIME 切换族（**已落地 M5p**：相位项逐式、bare NUDOT_AMP 交替填充、无拟合列同参考；无参考二进制可对拍见 #35） | `GlitchComponent` |
 | 波形/插值 | WAVE 系、IFUNC、DMMODEL、TEL_DX/DY/DZ、TELX/Y/Z、QUAD_IFUNC | `TabulatedFunctionComponent` 族 |
 | 引力波 | GWSINGLE CGW H3 H4 NHARM STIG GWM 系 | `GravitationalWaveComponent` 族 |
 | 太阳风 | NE_SW NE_SW_SIN NE_SW_IFUNC SWGP | `SolarWindModel` |
@@ -130,7 +130,9 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
   高斯先验权重（constraints_nestlike_red/_dm 逐式移植，含 log 频段 df、corner、
   第二幂律、QP 项）驱动 TNRed\*/TNDM\* 傅里叶列；**已落地 M5o**：ECORR/TNSECORR
   逐 epoch jitter 列与先验约束行（selector 匹配、30 s 同观测分组、1e6/ecorr 先验权重、
-  重叠 selector 显式报错）；ifunc/DMMODEL 的其余约束待后续里程碑。
+  重叠 selector 显式报错）；**已落地 M5p**：`CONSTRAIN PARAM <name> <value> <error>`
+  高斯先验行（RAJ/DECJ 六十进制解析、PM*/OM/KOM/F_k factor 逐式、RHS 按 QR 分支
+  语义应用——参考 SVD 分支丢弃 RHS 见 #34）；ifunc/DMMODEL 的其余约束待后续里程碑。
 - 噪声：
   - 白噪声：`T2EFAC/T2EQUAD/TNEF/TNEQ/ECORR`（按 flag 匹配）→ `NoiseModel::weight(index)`；
   - 协方差拟合（`-dcf`/cholesky 文件、TNRed/TNDM/TNGroup/TNChrom 谱参数）→
@@ -193,7 +195,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | G3 clock | 多观测台、88 钟文件子集、闰秒边界 | ✅ M5h（g3_clocks/：gbt+pks 跨 MJD 57754 闰秒边界，8/8 差 ≤ 4.6e-13 s（打印 0.0000 μs）） |
 | G4 binary | 13 个二元模型各一组文献算例 | M3 |
 | G5 fit | F0/F1/RAJ/DECJ/PX/DM 联合拟合、jump、DMX | M4 |
-| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致） |
+| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）） |
 | G7 global | 双脉冲星全局拟合、台站全局参数 | ✅ M5m（g7_global/：两脉冲星 + 全局 F0，F0 逐位一致、F1 机器精度、误差 10 位一致；CTEST test_global） |
 | G8 output | residuals/new.par/polyco 文件逐值 | ✅（residuals/out.tim M5c；polyco M5l：g8_polyco/ 头字段与 rphase 逐位一致，系数至舍入底） |
 

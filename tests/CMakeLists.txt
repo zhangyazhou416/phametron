@@ -29,8 +29,10 @@ target_link_libraries(test_spindown PRIVATE
 add_test(NAME spindown_phase COMMAND test_spindown)
 
 add_executable(test_glitch unit/test_glitch.cpp)
+target_compile_definitions(test_glitch PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
 target_link_libraries(test_glitch PRIVATE
     phametron::model
+    phametron::io
     phametron_warnings
 )
 add_test(NAME glitch_phase COMMAND test_glitch)
@@ -139,3 +141,13 @@ target_link_libraries(test_ecorr PRIVATE
     phametron_warnings
 )
 add_test(NAME ecorr_golden COMMAND test_ecorr)
+
+add_executable(test_constraint unit/test_constraint.cpp)
+target_compile_definitions(test_constraint PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_constraint PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME constrain_golden COMMAND test_constraint)

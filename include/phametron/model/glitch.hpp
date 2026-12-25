@@ -39,6 +39,10 @@ namespace phametron {
 /// Maximum glitch index n supported (TEMPO2 initialise.C aSize = 20).
 inline constexpr int kMaxGlitches = 20;
 
+/// Maximum NUDOT switch index (TEMPO2 initialise.C: param_nudot_epoch/_amp/
+/// _transition_time aSize = 32).
+inline constexpr int kMaxNudotSwitches = 32;
+
 /// Which glitch parameter a name is (canonical upper-case, "GLF0_1" form).
 enum class GlitchParamKind {
     None,
@@ -70,6 +74,23 @@ std::string glitch_parameter_name(GlitchParamKind kind, int index, int family = 
 long_double
 glitch_phase_cycles(const TimingModel& model, MJD bbat, long_double torb_seconds);
 
+/// The NUDOT-switch phase contribution (cycles) for one observation —
+/// formResiduals.C:660-678 verbatim (double arithmetic): a smooth spin-
+/// frequency step of NUDOT_AMP_n (Hz/s... the accumulated phase form of a
+/// nudot change) starting at NUDOT_EPOCH_n over the transition window
+/// NUDOT_TIME_n (days):
+///
+///   tp <  tgl                   -> 0
+///   tgl < tp < tgl + w          -> delta * (tp-tgl)^3 / (6 w)
+///   tp >= tgl + w               -> delta*(tp-tgl-w)^2/2
+///                                 + delta*w*(tp-tgl-w)/2 + delta*w^2/6
+///
+/// with tp/tgl in seconds from PEPOCH (the glitch block's tp), w in
+/// seconds (0 when NUDOT_TIME_n unset). No fit columns exist in TEMPO2 —
+/// the switches are residual-only.
+long_double
+nudot_phase_cycles(const TimingModel& model, MJD bbat, long_double torb_seconds);
+
 /// One design-matrix cell of the glitch column family (t2FitFunc_stdGlitch
 /// port): 0 before GLEP_n, otherwise the per-parameter derivative in the
 /// scaled fit units (GLF2 keeps the 1e9 column scaling). `name` is the
@@ -94,5 +115,11 @@ public:
 /// Register the GLEP/GLPH/GLF0/GLF1/GLF2/GLTD(2,3)/GLF0D(2,3) descriptor
 /// families (n = 1..kMaxGlitches) with the parameter registry.
 void register_glitch_descriptors(ParameterRegistry& registry);
+
+/// Register the NUDOT_EPOCH_n/NUDOT_AMP_n/NUDOT_TIME_n descriptor families
+/// (n = 1..kMaxNudotSwitches) plus the bare `NUDOT_AMP` alias whose value
+/// fills every element with alternating signs (readParfile.C:737-746; the
+/// materialised per-element values are hidden from the .par output).
+void register_nudot_descriptors(ParameterRegistry& registry);
 
 } // namespace phametron

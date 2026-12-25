@@ -249,7 +249,128 @@ long_double GlitchComponent::phase(const TimingContext& ctx) const
 {
     return glitch_phase_cycles(ctx.model,
                                ctx.cache.barycentric_arrival_time,
-                               ctx.cache.binary_delay_seconds);
+                               ctx.cache.binary_delay_seconds)
+           + nudot_phase_cycles(ctx.model,
+                                ctx.cache.barycentric_arrival_time,
+                                ctx.cache.binary_delay_seconds);
+}
+
+long_double
+nudot_phase_cycles(const TimingModel& model, MJD bbat, long_double torb_seconds)
+{
+    // Any NUDOT_EPOCH_n set? If not, the block contributes nothing
+    // (formResiduals.C:661 gates on the epoch paramSet per element).
+    bool any_switch = false;
+    for (int n = 1; n <= kMaxNudotSwitches; ++n) {
+        if (const ParameterValue* epoch =
+                model.find_parameter("NUDOT_EPOCH_" + std::to_string(n));
+            epoch != nullptr && epoch->is_set) {
+            any_switch = true;
+            break;
+        }
+    }
+    if (!any_switch) {
+        return 0.0L;
+    }
+
+    const ParameterValue* pepoch = model.find_parameter("PEPOCH");
+    if (pepoch == nullptr || !pepoch->is_set) {
+        PHAMETRON_THROW(ParFileError,
+                        "PEPOCH is required to evaluate NUDOT_EPOCH switches");
+    }
+
+    // formResiduals.C:660-678 verbatim — the whole nudot block runs in
+    // double precision (in contrast to the long-double glitch sum above).
+    const double tp =
+        static_cast<double>((bbat.days - pepoch->value) * 86400.0L + torb_seconds);
+
+    double phase = 0;
+    for (int n = 1; n <= kMaxNudotSwitches; ++n) {
+        const ParameterValue* epoch =
+            model.find_parameter("NUDOT_EPOCH_" + std::to_string(n));
+        if (epoch == nullptr || !epoch->is_set) {
+            continue;
+        }
+        const double w = [&]() {
+            const ParameterValue* time =
+                model.find_parameter("NUDOT_TIME_" + std::to_string(n));
+            return time != nullptr && time->is_set
+                       ? static_cast<double>(time->value) * 86400.0
+                       : 0.0;
+        }();
+        const double tgl = static_cast<double>(epoch->value - pepoch->value) * 86400.0;
+        const double tgl2 = tgl + w;
+        const double delta_nudot = [&]() {
+            const ParameterValue* amp =
+                model.find_parameter("NUDOT_AMP_" + std::to_string(n));
+            return amp != nullptr ? static_cast<double>(amp->value) : 0.0;
+        }();
+        if (tp > tgl && tp < tgl2) {
+            phase += delta_nudot * std::pow(tp - tgl, 3) / 6.0 / w;
+        } else if (tp >= tgl2) {
+            const double c = delta_nudot * w * w / 6.0;
+            phase += delta_nudot * std::pow(tp - tgl2, 2) / 2.0
+                     + delta_nudot * w * (tp - tgl2) / 2.0 + c;
+        }
+    }
+    return static_cast<long_double>(phase);
+}
+
+void register_nudot_descriptors(ParameterRegistry& registry)
+{
+    auto add_numeric =
+        [&](const std::string& name, bool hidden, const std::string& description) {
+            ParameterDescriptor d;
+            d.name = name;
+            d.units = name.rfind("NUDOT_EPOCH", 0) == 0
+                          ? "MJD"
+                          : (name.rfind("NUDOT_TIME", 0) == 0 ? "day" : "Hz/s");
+            d.description = description;
+            d.apply = [name, hidden](TimingModel& model, const ParsedParLine& line) {
+                ParameterValue value;
+                value.name = name;
+                value.value = parse_number_strict(line.value_text, name + " value");
+                value.is_set = true;
+                value.is_fitted = line.fit_flag > 0;
+                value.hide_from_output = hidden;
+                model.set_parameter(std::move(value));
+            };
+            registry.add(std::move(d));
+        };
+
+    for (int n = 1; n <= kMaxNudotSwitches; ++n) {
+        const std::string idx = std::to_string(n);
+        add_numeric("NUDOT_EPOCH_" + idx, false, "NUDOT switch " + idx + " epoch");
+        add_numeric("NUDOT_AMP_" + idx, false, "NUDOT switch " + idx + " amplitude");
+        add_numeric("NUDOT_TIME_" + idx,
+                    false,
+                    "NUDOT switch " + idx + " transition time");
+    }
+
+    // Bare NUDOT_AMP (readParfile.C:737-746): one amplitude for every
+    // switch, alternating sign (+,-,+,-,...) — the epochs read later decide
+    // which elements are active. The per-element values are materialised
+    // but hidden: TEMPO2's outpar prints only paramSet entries, and this
+    // path leaves them unset.
+    ParameterDescriptor bare;
+    bare.name = "NUDOT_AMP";
+    bare.units = "Hz/s";
+    bare.description = "amplitude for all NUDOT switches (alternating signs)";
+    bare.apply = [](TimingModel& model, const ParsedParLine& line) {
+        const long_double value = parse_number_strict(line.value_text, "NUDOT_AMP value");
+        double sign = 1.0;
+        for (int n = 1; n <= kMaxNudotSwitches; ++n) {
+            ParameterValue element;
+            element.name = "NUDOT_AMP_" + std::to_string(n);
+            element.value = static_cast<long_double>(sign) * value;
+            element.is_set = true;
+            element.is_fitted = false;
+            element.hide_from_output = true;
+            model.set_parameter(std::move(element));
+            sign = -sign;
+        }
+    };
+    registry.add(std::move(bare));
 }
 
 void register_glitch_descriptors(ParameterRegistry& registry)

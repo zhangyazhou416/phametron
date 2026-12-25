@@ -91,19 +91,47 @@ void apply_par_line_to_model(TimingModel& model,
         std::string keyword;
         std::string cname;
         stream >> keyword >> cname;
-        if (cname == "AUTO") {
+        const std::string upper_cname = normalize_param_name(cname);
+        if (upper_cname == "AUTO") {
             model.config().constrain_auto = true;
-        } else if (cname == "DMMODEL_MEAN") {
+        } else if (upper_cname == "DMMODEL_MEAN") {
             model.config().constrain_dmmodel_mean = true;
-        } else if (cname == "IFUNC_COV" || cname == "DMMODEL_X"
-                   || cname == "DMMODEL_CMX") {
+        } else if (upper_cname == "PARAM") {
+            // readParfile.C:1270-1278: the rest of the line is
+            // "<name> <value> <error>" (t2fit.C parses it with
+            // sscanf("%s %s %lg")).
+            std::string pname;
+            std::string target;
+            std::string err_text;
+            if (!(stream >> pname >> target >> err_text)) {
+                PHAMETRON_THROW(ParFileError,
+                                "{}:{}: CONSTRAIN PARAM needs '<name> <value> "
+                                "<error>'",
+                                path,
+                                line_number);
+            }
+            double uncertainty = 0.0;
+            try {
+                uncertainty = static_cast<double>(
+                    parse_number_strict(err_text, "CONSTRAIN PARAM error"));
+            } catch (const Error& error) {
+                PHAMETRON_THROW(ParFileError,
+                                "{}:{}: CONSTRAIN PARAM: {}",
+                                path,
+                                line_number,
+                                error.what());
+            }
+            model.config().parameter_priors.push_back(
+                ParameterPrior{ pname, target, uncertainty });
+        } else if (upper_cname == "IFUNC_COV" || upper_cname == "DMMODEL_X"
+                   || upper_cname == "DMMODEL_CMX") {
             PHAMETRON_THROW(NotImplemented,
                             "CONSTRAIN {} arrives with the covariance-constraint "
                             "milestone",
                             cname);
         }
-        // CONSTRAIN PARAM / NE_SW_* / other variants: parsed, ignored for
-        // now (they gate diagnostics and niche fits).
+        // CONSTRAIN NE_SW_* / other variants: parsed, ignored for now
+        // (they gate diagnostics and niche fits).
         return;
     }
     if (phametron::apply_wave_line(upper_name, raw_line, model)) {

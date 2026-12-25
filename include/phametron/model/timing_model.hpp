@@ -54,6 +54,15 @@ struct ParameterValue {
     std::string text;              ///< raw text for Text/Config kinds
 };
 
+/// One `CONSTRAIN PARAM <name> <value> <error>` Gaussian prior line
+/// (readParfile.C:1270-1278; the constraint itself is assembled in
+/// fit/design_matrix — t2fit.C:1003-1084).
+struct ParameterPrior {
+    std::string parameter;  ///< shortlabel as written ("F0", "RAJ", ...)
+    std::string target;     ///< target value text (numeric or hms/dms)
+    double uncertainty = 0; ///< prior sigma in the parameter's units
+};
+
 /// Par-file configuration keywords that describe the pulsar/model setup.
 /// Process-wide choices (search paths, emulation modes) live in
 /// RuntimeConfig instead — a par keyword only lands here if it is per-pulsar.
@@ -75,7 +84,8 @@ struct PulsarParConfig {
     bool global_fit = false;     ///< TEMPO2 -global: fit flag-2 parameters
                                  ///< jointly across the session's pulsars
     bool constrain_auto = false; ///< CONSTRAIN AUTO (autoConstraints)
-    bool constrain_dmmodel_mean = false; ///< CONSTRAIN DMMODEL_MEAN
+    bool constrain_dmmodel_mean = false;          ///< CONSTRAIN DMMODEL_MEAN
+    std::vector<ParameterPrior> parameter_priors; ///< CONSTRAIN PARAM lines
     bool all_glitch_fit = false; ///< TEMPO2 -allglitch (forceAlwaysFitForGlitches):
                                  ///< fit glitch params even outside the data span
     bool ecl_coord = false;      ///< ecliptic coordinate par (ELONG/ELAT family seen)

@@ -5,12 +5,18 @@
 
 #include "check.hpp"
 
+#include "phametron/core/error.hpp"
 #include "phametron/core/time.hpp"
+#include "phametron/io/parfile.hpp"
 #include "phametron/model/glitch.hpp"
 #include "phametron/model/timing_model.hpp"
 #include "phametron/model/toa.hpp"
 
 #include <cmath>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <utility>
 
 namespace {
 
@@ -117,6 +123,130 @@ int main()
     {
         TimingModel model; // no PEPOCH either
         CHECK(glitch_phase_cycles(model, MJD(55270.0L), 0.0L) == 0.0L);
+    }
+
+    // --- NUDOT switches (formResiduals.C:660-678; source-spec port — the
+    // installed reference binary predates the feature, DEVIATIONS #35) -----
+    testkit::section("NUDOT: smooth nudot step over the transition window");
+    auto nudot_model =
+        [](long_double epoch, long_double amp, long_double time, bool with_pepoch) {
+            TimingModel model;
+            if (with_pepoch) {
+                phametron::ParameterValue pepoch;
+                pepoch.name = "PEPOCH";
+                pepoch.value = kPepoch;
+                pepoch.is_set = true;
+                model.set_parameter(pepoch);
+            }
+            const std::initializer_list<std::pair<const char*, long_double>> params = {
+                { "NUDOT_EPOCH_1", epoch },
+                { "NUDOT_AMP_1", amp },
+                { "NUDOT_TIME_1", time },
+            };
+            for (const auto& [name, value] : params) {
+                phametron::ParameterValue p;
+                p.name = name;
+                p.value = value;
+                p.is_set = true;
+                model.set_parameter(p);
+            }
+            return model;
+        };
+    {
+        const long_double amp = 2.0e-6L;
+        const long_double w = 2.0L * 86400.0L; // NUDOT_TIME 2 days, seconds
+        const TimingModel model = nudot_model(55270.0L, amp, 2.0L, true);
+        auto at = [&](long_double bbat) {
+            return phametron::nudot_phase_cycles(model, MJD(bbat), 0.0L);
+        };
+
+        // Before the switch: exactly 0 (tp <= tgl gate — the strict `>`).
+        CHECK(at(55269.0L) == 0.0L);
+        CHECK(at(55270.0L) == 0.0L);
+
+        // Inside the window (0 < tp-tgl < w): delta*(tp-tgl)^3/(6w).
+        const double tp_in = static_cast<double>(1.0L * 86400.0L); // 1 day in
+        const double in_expect = static_cast<double>(amp) * std::pow(tp_in, 3) / 6.0 / w;
+        CHECK(std::fabs(static_cast<double>(at(55271.0L)) - in_expect) < 1e-25);
+
+        // After the window: delta*(tp-tgl-w)^2/2 + delta*w*(tp-tgl-w)/2
+        //                    + delta*w^2/6.
+        const double tp_out = static_cast<double>(4.0L * 86400.0L); // 4 days in
+        const double x = tp_out - w;
+        const double out_expect =
+            static_cast<double>(amp) * (x * x / 2.0 + w * x / 2.0 + w * w / 6.0);
+        CHECK(std::fabs(static_cast<double>(at(55274.0L)) - out_expect) < 1e-20);
+
+        // Zero NUDOT_TIME (w = 0): post-window branch degenerates to
+        // delta*(tp-tgl)^2/2.
+        const TimingModel no_time = nudot_model(55270.0L, amp, 0.0L, true);
+        const double x0 = static_cast<double>(3.0L * 86400.0L);
+        const double zero_expect = static_cast<double>(amp) * x0 * x0 / 2.0;
+        CHECK(std::fabs(static_cast<double>(
+                            phametron::nudot_phase_cycles(no_time, MJD(55273.0L), 0.0L))
+                        - zero_expect)
+              < 1e-20);
+
+        // NUDOT without PEPOCH fails loudly.
+        const TimingModel no_pepoch = nudot_model(55270.0L, amp, 2.0L, false);
+        bool threw = false;
+        try {
+            phametron::nudot_phase_cycles(no_pepoch, MJD(55271.0L), 0.0L);
+        } catch (const phametron::Error&) {
+            threw = true;
+        }
+        CHECK(threw);
+
+        // No NUDOT parameters at all: zero, no PEPOCH requirement.
+        TimingModel empty;
+        CHECK(phametron::nudot_phase_cycles(empty, MJD(55271.0L), 0.0L) == 0.0L);
+    }
+
+    testkit::section("NUDOT parsing: bare NUDOT_AMP alternating fill + round-trip");
+    {
+        // The bare alias (readParfile.C:737-746) fills every element with
+        // alternating signs; the materialised values stay out of the .par.
+        const std::string path = std::string(PHAMETRON_TEST_DATA) + "/tmp_nudot_bare.par";
+        {
+            std::ofstream out(path);
+            out << "PSRJ J0000+0000\n"
+                << "NUDOT_EPOCH_1 55270.0 0\n"
+                << "NUDOT_AMP 1.5e-6\n";
+        }
+        TimingModel model = read_par_file(path);
+        CHECK(
+            std::fabs(static_cast<double>(model.numeric_or("NUDOT_AMP_1", 0.0L)) - 1.5e-6)
+            < 1e-20);
+        CHECK(
+            std::fabs(static_cast<double>(model.numeric_or("NUDOT_AMP_2", 0.0L)) + 1.5e-6)
+            < 1e-20);
+        CHECK(
+            std::fabs(static_cast<double>(model.numeric_or("NUDOT_AMP_3", 0.0L)) - 1.5e-6)
+            < 1e-20);
+        std::remove(path.c_str());
+
+        // Explicit indexed lines round-trip; the bare-AMP elements do not.
+        model = read_par_file(std::string(PHAMETRON_TEST_DATA)
+                              + "/golden/g1_spin/minimal.par");
+        ParsedParLine epoch_line;
+        epoch_line.name = "NUDOT_EPOCH_2";
+        epoch_line.value_text = "55271.5";
+        epoch_line.fit_flag = 0;
+        parameter_registry().lookup("NUDOT_EPOCH_2")->apply(model, epoch_line);
+        ParsedParLine amp_line;
+        amp_line.name = "NUDOT_AMP_2";
+        amp_line.value_text = "-3.0e-7";
+        amp_line.fit_flag = 0;
+        parameter_registry().lookup("NUDOT_AMP_2")->apply(model, amp_line);
+        const std::string out_path =
+            std::string(PHAMETRON_TEST_DATA) + "/tmp_nudot_rt.par";
+        write_par_file(model, out_path);
+        std::ifstream in(out_path);
+        std::ostringstream content;
+        content << in.rdbuf();
+        CHECK(content.str().find("NUDOT_EPOCH_2 55271.5") != std::string::npos);
+        CHECK(content.str().find("NUDOT_AMP_2 -3e-07") != std::string::npos);
+        std::remove(out_path.c_str());
     }
 
     return testkit::report("test_glitch");

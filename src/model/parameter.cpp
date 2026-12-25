@@ -82,6 +82,7 @@ const ParameterDescriptor* ParameterRegistry::lookup(const std::string& name) co
 void register_astrometry_descriptors(ParameterRegistry& registry);
 void register_binary_descriptors(ParameterRegistry& registry);
 void register_glitch_descriptors(ParameterRegistry& registry); // glitch.cpp
+void register_nudot_descriptors(ParameterRegistry& registry);  // glitch.cpp
 void register_noise_descriptors(ParameterRegistry& registry);  // noise.cpp
 
 namespace {
@@ -97,6 +98,7 @@ const ParameterRegistry& global_registry()
         register_core_descriptors(registry);
         register_spindown_descriptors(registry);
         register_glitch_descriptors(registry);
+        register_nudot_descriptors(registry);
         register_phase_reference_descriptors(registry);
         register_astrometry_descriptors(registry);
         register_binary_descriptors(registry);

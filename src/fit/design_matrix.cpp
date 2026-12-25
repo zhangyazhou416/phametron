@@ -23,6 +23,7 @@
 #include "phametron/core/units.hpp"
 #include "phametron/fit/fit_columns.hpp"
 #include "phametron/fit/fitter.hpp"
+#include "phametron/model/astrometry.hpp"
 #include "phametron/model/glitch.hpp"
 #include "phametron/model/ifunc_table.hpp"
 #include "phametron/model/spindown.hpp"
@@ -980,7 +981,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
 
         FitColumn column;
         column.parameter_name = name;
-        column.values.resize(nfit);
+        column.values.assign(design.residuals.size(), 0.0);
         bool nonzero = false;
         for (std::size_t row = 0; row < nfit; ++row) {
             const std::size_t obs = design.observation_indices[row];
@@ -1026,6 +1027,113 @@ DesignMatrix build_design_matrix(TimingModel& model,
             continue; // DMX: empty range skips silently (as before)
         }
         design.columns.push_back(std::move(column));
+    }
+
+    // --- CONSTRAIN PARAM rows (t2fit.C constraint_param + constraints_param.C)
+    // One Gaussian prior per `CONSTRAIN PARAM <name> <value> <error>` line:
+    // the matched fitted column carries 1/err_scaled (err_scaled =
+    // err/factor) and the RHS is sign*(target-current)/err — the factor
+    // cancels there because val and err scale together. The rows precede
+    // every nestlike constraint (fillFitInfo's classical-constraints loop
+    // runs first).
+    if (!model.config().parameter_priors.empty()) {
+        if (design.data_rows == 0) {
+            design.data_rows = nfit;
+        }
+        for (const ParameterPrior& prior : model.config().parameter_priors) {
+            const std::string name = normalize_param_name(prior.parameter);
+            int matched_column = -1;
+            for (std::size_t j = 0; j < design.columns.size(); ++j) {
+                if (design.columns[j].parameter_name == name) {
+                    matched_column = static_cast<int>(j);
+                    break;
+                }
+            }
+            if (matched_column < 0) {
+                PHAMETRON_THROW(ParFileError,
+                                "CONSTRAIN PARAM '{}' does not name a fitted "
+                                "parameter",
+                                prior.parameter);
+            }
+
+            // Target/current/error in physical parameter units (t2fit.C
+            // 1010-1029: RAJ from h:m:s, DECJ from d:m:s, everything else
+            // numeric).
+            double err = prior.uncertainty;
+            double target = 0.0;
+            if (name == "RAJ") {
+                target = parse_hms_turn(prior.target) * 360.0 * M_PI / 180.0;
+                err *= M_PI / 12.0 / 3600.0; // seconds of time -> radians
+            } else if (name == "DECJ") {
+                target = parse_dms_turn(prior.target) * 360.0 * M_PI / 180.0;
+                err *= M_PI / 180.0 / 3600.0; // arcseconds -> radians
+            } else {
+                target = static_cast<double>(
+                    parse_number_strict(prior.target, "CONSTRAIN PARAM value"));
+            }
+            const double current = static_cast<double>(model.numeric_or(name, 0.0L));
+
+            // Scaled-fit-variable conversion (t2fit.C 1036-1074): the same
+            // factors the update functions apply, verbatim — including the
+            // missing 1e23 scale for F10+ (the original's constraint factor
+            // predates the 1e23 column scaling; DEVIATIONS #34).
+            double factor = 1.0;
+            double sign = 1.0;
+            const auto frequency_index = [&name]() -> int {
+                if (name.size() > 1 && name[0] == 'F'
+                    && name.find_first_not_of("0123456789", 1) == std::string::npos) {
+                    return std::stoi(name.substr(1));
+                }
+                return -1;
+            };
+            if (const int k = frequency_index(); k >= 0) {
+                sign = -1.0;
+                if (k == 0) {
+                    factor = 1.0;
+                } else {
+                    double scale = 1.0;
+                    if (k == 2) {
+                        scale = 1e9;
+                    } else if (k > 2 && k < 10) {
+                        scale = 1e18;
+                    }
+                    const double f0 = static_cast<double>(model.numeric_or("F0", 0.0L));
+                    if (f0 == 0.0) {
+                        PHAMETRON_THROW(ParFileError,
+                                        "CONSTRAIN PARAM {} needs F0 set",
+                                        name);
+                    }
+                    factor = f0 / std::pow(24.0 * 3600.0, k + 1) / scale;
+                }
+            } else if (name == "PMRA" || name == "PMDEC" || name == "PMRA2"
+                       || name == "PMDEC2") {
+                // 180/pi*60*60*1000 converts rad -> mas; SECDAY*365.25/24/3600
+                // = 365.25 scales the per-day column to per-year; PMRA keeps
+                // the cos(dec) of the RAJ factor.
+                const long_double dec = model.numeric_or("DECJ", 0.0L);
+                const long_double mas_per_rad = (180.0L / M_PI) * 60.0 * 60.0 * 1000.0;
+                const long_double per_year = 86400.0 * 365.25 / 24.0 / 3600.0;
+                const long_double cos_dec = std::cos(dec);
+                factor = static_cast<double>(
+                    mas_per_rad
+                    * (name == "PMRA" || name == "PMDEC" ? per_year : per_year * per_year)
+                    * (name == "PMRA" || name == "PMRA2" ? cos_dec : 1.0L));
+            } else if (name == "OM" || name == "KOM" || name == "KIN") {
+                factor = 180.0 / M_PI;
+            }
+
+            // The augmented row: matched column at factor/err, RHS at
+            // sign*(target-current)/err.
+            design.residuals.push_back(sign * (target - current) / err);
+            design.errors.push_back(1.0);
+            design.x_days.push_back(0.0);
+            design.observation_indices.push_back(SIZE_MAX);
+            const std::size_t nparams = design.columns.size();
+            for (std::size_t j = 0; j < nparams; ++j) {
+                design.columns[j].values.push_back(
+                    static_cast<int>(j) == matched_column ? factor / err : 0.0);
+            }
+        }
     }
 
     // --- TempoNest Fourier-GP columns + Gaussian-prior constraints ---------
@@ -1117,7 +1225,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
             FitColumn column;
             column.parameter_name = (kk % 2 == 0) ? "WAVECOS" : "WAVESIN";
             column.element = static_cast<int>(kk / 2);
-            column.values.resize(nfit);
+            column.values.assign(design.residuals.size(), 0.0);
             for (std::size_t row = 0; row < nfit; ++row) {
                 const std::size_t obs = design.observation_indices[row];
                 const long double x =
@@ -1152,7 +1260,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
                 FitColumn column;
                 column.parameter_name = "IFUNC";
                 column.element = static_cast<int>(k);
-                column.values.resize(nfit);
+                column.values.assign(design.residuals.size(), 0.0);
                 for (std::size_t row = 0; row < nfit; ++row) {
                     const std::size_t obs = design.observation_indices[row];
                     column.values[row] =
@@ -1183,7 +1291,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
                 FitColumn column;
                 column.parameter_name = "DMMODELDM";
                 column.element = static_cast<int>(k);
-                column.values.resize(nfit);
+                column.values.assign(design.residuals.size(), 0.0);
                 for (std::size_t row = 0; row < nfit; ++row) {
                     const std::size_t obs = design.observation_indices[row];
                     const double freq_mhz = caches[obs].freq_ssb_hz / 1.0e6;
@@ -1202,7 +1310,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
                 FitColumn column;
                 column.parameter_name = "DMMODELCM";
                 column.element = static_cast<int>(k);
-                column.values.resize(nfit);
+                column.values.assign(design.residuals.size(), 0.0);
                 for (std::size_t row = 0; row < nfit; ++row) {
                     const std::size_t obs = design.observation_indices[row];
                     column.values[row] = ifunc_basis(
@@ -1278,7 +1386,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
             FitColumn column;
             column.parameter_name = name;
             column.is_global = true;
-            column.values.resize(nfit);
+            column.values.assign(design.residuals.size(), 0.0);
             for (std::size_t row = 0; row < nfit; ++row) {
                 const std::size_t obs = design.observation_indices[row];
                 const ColumnContext ctx{
