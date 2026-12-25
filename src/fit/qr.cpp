@@ -206,6 +206,15 @@ FitSolution solve_least_squares_qr(const DesignMatrix& design, bool rescale_by_c
         (rescale_by_chisq && nrows > nparams)
             ? std::sqrt(chi_squared / static_cast<long_double>(nrows - nparams))
             : 1.0L;
+    bool full_rank = true;
+    for (std::size_t j = 0; j < nparams; ++j) {
+        full_rank = full_rank && diag[j] != 0.0;
+    }
+    if (full_rank) {
+        // Full unscaled covariance C = R^-1 R^-T: column j of C is
+        // c = R^-1 (R^-T e_j). Uncertainties are sqrt(diag(C)) * rescale.
+        solution.covariance.assign(nparams * nparams, 0.0);
+    }
     for (std::size_t j = 0; j < nparams; ++j) {
         if (diag[j] == 0.0) {
             solution.uncertainties[j] = 0.0;
@@ -215,6 +224,11 @@ FitSolution solve_least_squares_qr(const DesignMatrix& design, bool rescale_by_c
         e_j[j] = 1.0;
         const std::vector<long_double> z = forward_substitute_transposed(r, diag, e_j);
         const std::vector<long_double> c = back_substitute(r, diag, z);
+        if (full_rank) {
+            for (std::size_t k = 0; k < nparams; ++k) {
+                solution.covariance[k * nparams + j] = static_cast<double>(c[k]);
+            }
+        }
         solution.uncertainties[j] =
             static_cast<double>(std::sqrt(std::fabs(c[j])) * rescale);
     }

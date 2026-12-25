@@ -127,11 +127,12 @@ AstrometricDelays compute_astrometric_delays(const PulsarSkyState& sky_state,
                                              MJD posepoch_days,
                                              double tt_correction_seconds,
                                              const double* observatory_earth,
-                                             double pmrv)
+                                             double pmrv,
+                                             bool observatory_to_ssb)
 {
     // Port of calculate_bclt.C (delayCorr==1 branch), with:
-    //   rca = earth_ssb + observatory_earth (the site term is zero for '@';
-    //        real sites pass the SOFA-computed observatory_earth);
+    //   rca = earth_ssb + observatory_earth (STL_FBAT: observatory_earth is
+    //        already observatory->SSB, so rca = observatory_earth);
     //   tdis1/tdis2 = 0 (dispersion chain arrives with the DM work);
     //   planetShapiro = 0 (TEMPO2 default): Sun term only.
     constexpr double kPxConvert = 1.74532925199432958E-2 / 3600.0e3; // mas -> rad
@@ -144,7 +145,7 @@ AstrometricDelays compute_astrometric_delays(const PulsarSkyState& sky_state,
     // Vector from SSB to observatory (light seconds).
     double rca[3];
     for (int j = 0; j < 3; ++j) {
-        rca[j] = earth_ssb.state[j] + site[j];
+        rca[j] = observatory_to_ssb ? site[j] : earth_ssb.state[j] + site[j];
     }
 
     // Radial velocity contribution (calculate_bclt.C:115-117):
@@ -202,9 +203,13 @@ AstrometricDelays compute_astrometric_delays(const PulsarSkyState& sky_state,
         }
 
         // rsa = vector from the Sun to the observatory (light seconds).
+        // STL_FBAT: observatory_earth is already SSB-referenced, so the
+        // Earth position is not added (shapiro_delay.C:70-74).
         double rsa[3];
         for (int j = 0; j < 3; ++j) {
-            rsa[j] = -sun_ssb.state[j] + earth_ssb.state[j] + site[j];
+            rsa[j] = observatory_to_ssb
+                         ? (-sun_ssb.state[j] + site[j])
+                         : (-sun_ssb.state[j] + earth_ssb.state[j] + site[j]);
         }
         const double r = std::sqrt(rsa[0] * rsa[0] + rsa[1] * rsa[1] + rsa[2] * rsa[2]);
         const double ctheta = (out.psr_position[0] * rsa[0] + out.psr_position[1] * rsa[1]

@@ -72,4 +72,20 @@ SiteCoordinates compute_site_coordinates(const Observatory& obs,
                                          long_double utc_mjd,
                                          const std::string& eop_file);
 
+/// Legacy TEMPO T2C method — port of get_obsCoord.C's non-IAU2000B branch
+/// (lmst + get_precessionMatrix + nutation, with correctionUT1 from
+/// tai2ut1.C ut1red). @param mjd_ut1  SAT + correctionUT1/SECDAY (days);
+/// @param nutation_longitude, nutation_obliquity  rad (obsn.nutations[0,1]).
+/// The returned zenith stays zero (only the IAU path fills it).
+SiteCoordinates compute_site_coordinates_tempo(const Observatory& obs,
+                                               double mjd_ut1,
+                                               double nutation_longitude,
+                                               double nutation_obliquity);
+
+/// tai2ut1.C ut1red: UT1-TAI (seconds) from $TEMPO2/clock/ut1.dat —
+/// second-difference interpolation over the 5-day table (linear
+/// extrapolation with the end values outside the table). Exposed for
+/// tests.
+double ut1_red(double mjd);
+
 } // namespace phametron

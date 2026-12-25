@@ -32,7 +32,7 @@ TEMPO2 乱的部分（上帝对象、全局变量、strcmp 分发、定长数组
 |--------|-------------|----------------|----------|
 | 时间/钟改正 | 88 个时钟文件、leap.sec、ut1.dat，clkcorr.C 870 行散链 | `clock` 模块：`ClockChain` 显式改正链（§3） | 钟改正单元值逐段对拍 |
 | 历表 | jpleph.c 自研读取 + calceph 双路径，算两遍 hack | `ephemeris` 模块：`Ephemeris` 接口，DE4xx 直读 | 地球/行星状态向量对拍 |
-| 观测台 | obsys.dat，卫星 TOA、地心/大地坐标混在 get_obsCoord | `observatory` 模块：`Observatory` 表 + 坐标变换；**已落地 M5h**（get_obsCoord_IAU2000B 经 SOFA c2t00b + EOP 序列，observatory_earth/siteVel/zenith 接入 tt_tdb/Roemer/Shapiro/太阳风/行星 Shapiro/对流层；GRS80 大地坐标） | 台站位置/速度对拍：G3 多台站+闰秒边界 **≤ 4.6e-13 s** |
+| 观测台 | obsys.dat，卫星 TOA、地心/大地坐标混在 get_obsCoord | `observatory` 模块：`Observatory` 表 + 坐标变换；**已落地 M5h**（get_obsCoord_IAU2000B 经 SOFA c2t00b + EOP 序列，observatory_earth/siteVel/zenith 接入 tt_tdb/Roemer/Shapiro/太阳风/行星 Shapiro/对流层；GRS80 大地坐标）；**M5v 补 TEMPO T2C 分支与 STL/STL_FBAT 卫星链** | 台站位置/速度对拍：G3 多台站+闰秒边界 **≤ 4.6e-13 s**；STL/STL_FBAT golden 逐位一致 |
 | 传播延迟 | DM、太阳风（91 个模型文件）、对流层散落多处 | `model/dispersion` + `media` 组件 | 各延迟项对拍 |
 | 计时模型 | ~150 参数、3026 行解析、12 连 strcmp | `ParameterRegistry` + `PhaseComponent` 组合 | 残差逐 TOA 对拍 |
 | 二元模型 | 13 个模型，无接口、复制粘贴参数处理 | `BinaryModel` 注册表 | 每模型残差对拍 |
@@ -112,7 +112,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | 相位参考 | TZRMJD TZRFRQ TZRSITE、REFPHS mean/TZR、START FINISH TRACK | `PhaseReference`（显式策略枚举） |
 | 脉冲星演化 | GLITCH 系 GLEP GLPH GLF0 GLF1 GLF2 GLTD GLF0D（含 2/3 重，**已落地 M5d**：`GlitchComponent`，残差/拟合列逐位对拍，`-allglitch` 绕过数据跨度门控）+ NUDOT_EPOCH/AMP/TIME 切换族（**已落地 M5p**：相位项逐式、bare NUDOT_AMP 交替填充、无拟合列同参考；无参考二进制可对拍见 #35） | `GlitchComponent` |
 | 波形/插值 | WAVE 系、IFUNC、DMMODEL、TEL_DX/DY/DZ、TELX/Y/Z、QUAD_IFUNC | `TabulatedFunctionComponent` 族 |
-| 引力波 | GWSINGLE CGW H3 H4 NHARM STIG GWM 系 | `GwComponent`（**已落地 M5t**：GW_SINGLE/CGW_FREQ 连续波+脉冲星项、GWM 单/双幅、GWCS 宇宙弦、GWB 高斯暴——响应矩阵/归一/守卫逐式移植，G6-gw 9 变体残差逐位一致；GWECC 显式报错、GW 拟合列未移植（拟合 GW 参数显式报错）、H3/H4/NHARM/STIG/GWM_OMEGA 族未做） | 残差逐位对拍 ✅（G6-gw） |
+| 引力波 | GWSINGLE CGW H3 H4 NHARM STIG GWM 系 | `GwComponent`（**已落地 M5t**：GW_SINGLE/CGW_FREQ 连续波+脉冲星项、GWM 单/双幅、GWCS 宇宙弦、GWB 高斯暴——响应矩阵/归一/守卫逐式移植，G6-gw 9 变体残差逐位一致；GWECC 偏心双星（M5v；PSRTERM 0/1/2，TZR 合成观测的延续状态未建模见 #41(f)）、GW 拟合列 GWM_AMP/GWM_A1/A2、GWCS_A1/A2、GW_SINGLE（M5v，设计矩阵与参考一致，拟合解可因与 F0/F1 共线发散 #41(b)）、TNShapelet（M5v）） | 残差逐位对拍 ✅（G6-gw） |
 | 太阳风 | NE_SW NE_SW_SIN NE_SW_IFUNC SWGP | `SolarWindModel` |
 | 视线效应 | SHKLOVSKII(派生) DSHK A0 B0 KOM KIN 等 | 归属各组件；**DSHK 已落地 M5e**（`stage_shklovskii` 逐位移植 + stdPosition 列；PX 从 DSHK 链接的扩展随参数链接工作） |
 | 派生量 | SINI M2 MTOT GAMMA（由其他参数导出或拟合） | `ParameterDescriptor::update_after_fit` 链 |
@@ -172,7 +172,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | `-clock c` | 同义：覆盖 par CLK 目标实现 | ✅ |
 | `-clkdir d` | 同义：额外钟表搜索目录（先于 $TEMPO2/clock，badness 0） | ✅ |
 | `-ephemeris e` | 同义（名称或显式路径；注：此版本 tempo2 无该选项，pham 作为等义扩展） | ✅ |
-| `-tempo1` | 同义 + par `EPHVER 2`/`TEMPO1` 触发同一配置（preProcessSimple.C：TDB 单位制 → TT-TB=Teph + 星历 AU 不乘 IFTE_K、无 Einstein 膨胀/行星 Shapiro/对流层、NE_SW=9.961、FB90/T2C TEMPO 仅记录配置）。对拍：'@' 数据逐位一致；'coe' 形状底座级（5.8 ns），常量差 1.54 μs 为 #7 DC 约定 | ✅ |
+| `-tempo1` | 同义 + par `EPHVER 2`/`TEMPO1` 触发同一配置（preProcessSimple.C：TDB 单位制 → TT-TB=Teph + 星历 AU 不乘 IFTE_K、无 Einstein 膨胀/行星 Shapiro/对流层、NE_SW=9.961、FB90/T2C TEMPO 均已实现）。对拍：'@' 数据逐位一致；'coe' 形状底座级（5.8 ns），常量差 1.54 μs 为 #7 DC 约定 | ✅ |
 | `-qrfit` | 同义：Householder QR（默认求解器；注：参考实现无 LAPACK 时此选项回退 SVD） | ✅ |
 | `-svdfit` | 同义：Golub–Reinsch SVD（bidiagonalisation + QR 迭代，long double，T2_SVD_TOL=1e-27 截断，最小范数解）。G5 F0 逐位一致、F1 1.7e-16；病态/奇异系统见 DEVIATIONS #16/#20 | ✅ |
 | `-dcf f` / `-chol f` | 同义（参考实现里两者就是同一变量）；广义最小二乘：协方差描述 → C_ij + 误差入对角 → Cholesky 白化 → SVD 求解（M5j 落地；golden G6n：F0 逐位一致，协方差矩阵 576/576 格逐位一致，EFAC/TNEF/TNEQ/TNGlobalEF/EQ 膨胀链一致，乱序 tim 排序后与有序一致，-norescale 与 NITS=2 一致）。**M5q**：MODEL 关键字脚本全量落地（CLEAR/END/PSR 过滤/MJD 9 分支窗口/INCLUDE 递归/DCF/ECM/MODEL T2PowerLaw 族/SqExp/Matern/DM 族/多行 MODEL 1/2；golden G6-covmodel：脚本 DCF ≡ 纯文件逐位一致，PSR 过滤/INCLUDE/T2PowerLaw/Matern 对拍一致）。注：-dcf 下 GLS 恒走 SVD（参考实现 cholesky 路径无 QR 分支） | ✅ |
@@ -182,14 +182,15 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | `-allglitch` | 同义：绕过 glitch 拟合的 START/FINISH 范围门控（M5d 起落地） | ✅ |
 | `-norescale` | 同义：误差不按 √(chisq/ndof) 重标 | ✅ |
 | par `MODE n` / `WEIGHT n`、`.tim` `MODE n` | 同义：fitMode 0 无权重（默认）/ 1 按 toaErr 加权（readParfile.C:175 / readTimfile.C:593，.tim 覆盖 par）；outpar 加权时写 `MODE 1` | ✅ |
-| `-filter/-pass/-select/-del/-modify` | 同义：flag 过滤/通行、SAT 删除表、PASS/REJECT MJD\|TOAERR\|FREQ 区间与 PASS -flag 列表、flag 重写（`model/toa_selection.cpp`；与参考实现删除行逐行一致）。`-select` 的 PROCESS/LOGIC 子句未做 | ✅ |
+| `-filter/-pass/-select/-del/-modify` | 同义：flag 过滤/通行、SAT 删除表、PASS/REJECT MJD\|TOAERR\|FREQ 区间与 PASS -flag 列表、flag 重写（`model/toa_selection.cpp`；与参考实现删除行逐行一致）。含 PROCESS SIMUL、PROCESS -flag value 与 LOGIC -flag 子句（M5v） | ✅ |
 | `-npsr/-nobs` | 接受并忽略（无定长数组，无需预分配——写入文档说明） | ✅ |
 | `-debug` | 同义：全模块 debug 日志 + residuals.dat | ✅ |
 | `-tcheck` | 同义：打印 per-stage 计时表（clock_corrections/solar_system/shklovskii/binary_delay/match_jumps/spin_phase/residual_formation + total，毫秒与占比） | ✅ |
 | `-reminder` | 同义：追加 `[时间]>> argv...` 到 T2command.input | ✅ |
 | `-name n` | 同义：覆盖所有脉冲星 PSRJ/JNAME | ✅ |
 | `-allParTim` | 同义：当前目录每个 *.par 配同名 *.tim 成对处理（排序后） | ✅ |
-| TEMPO T2C / TIMEEPH FB90 | FB90 已落地（FbTimeEphemeris/TDB.1950.2050，M5u）；T2C TEMPO 仍仅记录（实测 0 差） | FB90 ✅ |
+| TEMPO T2C / TIMEEPH FB90 | FB90 已落地（FbTimeEphemeris/TDB.1950.2050，M5u）；T2C TEMPO 已落地（lmst/岁差章动矩阵/ut1red/EOP nutations，M5v；coe golden 逐位一致） | ✅ |
+| `-writeres` / `-allInfo` / `-list` | `-writeres` 写 param.labels/design.matrix/constraints.matrix/prefit.res/postfit.res/param.vals/cov.matrix（M5v，格式同 TKfit）；`-allInfo` 接受并记录；`-list` 打印 pham 格式参数+观测/延迟表（参考 displayParameters 不含参数值，扩展见 DEVIATIONS #41(d)） | ✅ |
 | `-displayVersion` / `-v` / `-h` | `-v`/`-h` 同义；CVS 版本机制废除（git 记录替代） | ✅ |
 
 **Phametron 扩展**（长选项）：`--log-level`、`--print-pipeline`、`--strict-par`、
@@ -205,7 +206,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | G3 clock | 多观测台、88 钟文件子集、闰秒边界 | ✅ M5h（g3_clocks/：gbt+pks 跨 MJD 57754 闰秒边界，8/8 差 ≤ 4.6e-13 s（打印 0.0000 μs）） |
 | G4 binary | 13 个二元模型各一组文献算例 | M3 |
 | G5 fit | F0/F1/RAJ/DECJ/PX/DM 联合拟合、jump、DMX | M4 |
-| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）；g6_covmodel/：-dcf MODEL 脚本族 + fitted-IFUNC（SIFUNC 门修复）回归；g6_tnfam/：TNBand/TNGroup/TNChrom/SWGP + NE_SW 拟合 golden；g6_tel/：TEL_DX 列与约束 golden；g6_gw/：GW 模型族残差 golden；g6_m5u/：PMRV/NE_SW_IFUNC/FB90/DMMODEL_X golden） |
+| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）；g6_covmodel/：-dcf MODEL 脚本族 + fitted-IFUNC（SIFUNC 门修复）回归；g6_tnfam/：TNBand/TNGroup/TNChrom/SWGP + NE_SW 拟合 golden；g6_tel/：TEL_DX 列与约束 golden；g6_gw/：GW 模型族 + GWECC 残差 golden；g6_m5u/：PMRV/NE_SW_IFUNC/FB90/DMMODEL_X + DMMODEL_PX 约束矩阵 + TNShapelet + T2C TEMPO golden；g6_tel/：TEL_DX + STL/STL_FBAT 卫星链 golden） |
 | G7 global | 双脉冲星全局拟合、台站全局参数 | ✅ M5m（g7_global/：两脉冲星 + 全局 F0，F0 逐位一致、F1 机器精度、误差 10 位一致；CTEST test_global） |
 | G8 output | residuals/new.par/polyco/pred 文件逐值 | ✅（residuals/out.tim M5c；polyco M5l：g8_polyco/ 头字段与 rphase 逐位一致，系数至舍入底；pred M5s：g8_pred/ RMS/MAV 一致，系数段尺度 <1e-17） |
 

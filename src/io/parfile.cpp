@@ -138,7 +138,8 @@ void apply_par_line_to_model(TimingModel& model,
                     { DmmodelConstraintRow::Kind::Year, order });
             }
         } else if (upper_cname == "DMMODEL_PX") {
-            PHAMETRON_THROW(NotImplemented, "CONSTRAIN DMMODEL_PX is not ported");
+            // readParfile.C:1339: constraint_dmmodel_cw_px (annual PX term).
+            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::CwPx, 6 });
         } else if (upper_cname == "NE_SW_IFUNC_SIN"
                    || upper_cname == "NE_SW_IFUNC_SIGMA") {
             // readParfile.C:1277-1291: the rest of the line is parsed with
@@ -218,6 +219,45 @@ void apply_par_line_to_model(TimingModel& model,
         }
         // Other CONSTRAIN variants (ifunc/dmmodel polynomial families,
         // QIFUNC_*, etc.): parsed and ignored for now.
+        return;
+    }
+    if (upper_name == "TNSHAPELETEVENT") {
+        // readParfile.C:1999-2032:
+        //   TNShapeletEvent <N> <pos> <width> <fscale> <c0..cN-1> <fitflag>
+        // (fscanf token stream; a missing coefficient stops the read leaving
+        // the rest zero; fitflag defaults to 0 when absent).
+        std::istringstream stream(raw_line);
+        std::string keyword;
+        ShapeletEvent event;
+        double fscale = 0;
+        stream >> keyword >> event.n >> event.pos >> event.width >> fscale;
+        event.fscale = fscale;
+        if (event.n > kMaxShapeletCoef) {
+            PHAMETRON_LOG_WARN("io.parfile",
+                               "Max number of Shapelet coefs is {}",
+                               kMaxShapeletCoef);
+            event.n = kMaxShapeletCoef;
+        }
+        for (int icoef = 0; icoef < event.n; ++icoef) {
+            if (!(stream >> event.coef[static_cast<std::size_t>(icoef)])) {
+                PHAMETRON_LOG_WARN("io.parfile",
+                                   "Couldn't read Shape coef for shape {} coef={}; "
+                                   "setting coefs to zero.",
+                                   model.shapelets().size(),
+                                   icoef);
+                break;
+            }
+        }
+        int fitflag = 0;
+        if (stream >> fitflag) {
+            event.fitflag = fitflag;
+        }
+        if (!(event.fscale == 0 || event.fscale == 2)) {
+            PHAMETRON_THROW(NotImplemented,
+                            "Currently only can handle shapelets with freq scale "
+                            "2.0 (DM) or 0.0 (red)");
+        }
+        model.shapelets().push_back(event);
         return;
     }
     if (upper_name == "NE_SW_IFUNC") {
@@ -796,6 +836,76 @@ void write_par_file(const TimingModel& model,
         file << (jump.global ? " 2" : (jump.fitted ? " 1" : " 0")) << "\n";
     }
 
+    // GW parameters (textOutput lists the param-array entries; only the
+    // amplitude/omega parameters are stored there, the positions/epochs are
+    // plain psr fields in the reference and are not echo'd).
+    {
+        const GwState& gw = model.gw();
+        auto find_value = [&model](std::initializer_list<const char*> names) {
+            for (const char* n : names) {
+                const ParameterValue* pv = model.find_parameter(n);
+                if (pv != nullptr && pv->is_set) {
+                    return pv;
+                }
+            }
+            return static_cast<const ParameterValue*>(nullptr);
+        };
+        auto write_gw =
+            [&file](const char* label, double value, const ParameterValue* pv) {
+                if (pv != nullptr && pv->is_fitted) {
+                    if (pv->uncertainty > 0) {
+                        char buffer[160];
+                        std::snprintf(buffer,
+                                      sizeof(buffer),
+                                      "%s %.17Lg 1 %.17Lg\n",
+                                      label,
+                                      static_cast<long double>(value),
+                                      pv->uncertainty);
+                        file << buffer;
+                    } else {
+                        file << label << " " << value << " 1\n";
+                    }
+                } else {
+                    file << label << " " << value << "\n";
+                }
+            };
+        if (gw.gwm_amp_set[0]) {
+            write_gw("GWM_AMP", gw.gwm_amp[0], find_value({ "GWM_AMP", "GWM_A1" }));
+        }
+        if (gw.gwm_amp_set[1]) {
+            write_gw("GWM_AMP_2", gw.gwm_amp[1], find_value({ "GWM_A2" }));
+        }
+        if (gw.gwcs_amp_set[0]) {
+            write_gw("GWCS_AMP1", gw.gwcs_amp[0], find_value({ "GWCS_A1" }));
+        }
+        if (gw.gwcs_amp_set[1]) {
+            write_gw("GWCS_AMP2", gw.gwcs_amp[1], find_value({ "GWCS_A2" }));
+        }
+        if (gw.gwb_amp_set[0]) {
+            write_gw("GWB_AMP", gw.gwb_amp[0], find_value({ "GWB_AMP", "GWB_A1" }));
+        }
+        if (gw.gwb_amp_set[1]) {
+            write_gw("GWB_AMP_2", gw.gwb_amp[1], find_value({ "GWB_A2" }));
+        }
+        if (gw.gwsingle_set) {
+            write_gw("GW_OMEGA", gw.gwsingle, find_value({ "GW_SINGLE" }));
+        }
+        // GWECC: the reference's outpar only echoes the param_gwecc array
+        // entry (GWECC_AMP); the other GWECC_* fields are plain psr struct
+        // members and are not written by textOutput.
+        if (gw.gwecc_set) {
+            write_gw("GWECC_AMP", gw.gwecc_amp, find_value({ "GWECC_AMP" }));
+        }
+    }
+    // TNShapeletEvent lines (textOutput.C:1653-1663).
+    for (const ShapeletEvent& event : model.shapelets()) {
+        file << "TNShapeletEvent " << event.n << " " << event.pos << " " << event.width
+             << " " << event.fscale << " ";
+        for (int icoef = 0; icoef < event.n; ++icoef) {
+            file << event.coef[static_cast<std::size_t>(icoef)] << " ";
+        }
+        file << event.fitflag << "\n";
+    }
     write_noise_block(file, model.noise());
     write_table_block(file, model);
     write_wave_block(file, model);

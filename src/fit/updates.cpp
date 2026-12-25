@@ -5,7 +5,9 @@
 #include "phametron/fit/fit_columns.hpp"
 #include "phametron/fit/fitter.hpp"
 #include "phametron/model/glitch.hpp"
+#include "phametron/model/gw.hpp"
 #include "phametron/model/ifunc_table.hpp"
+#include "phametron/model/shapelet.hpp"
 #include "phametron/model/wave.hpp"
 
 #include "internal/log_macros.hpp"
@@ -315,6 +317,69 @@ void apply_parameter_updates(TimingModel& model,
                 if (err >= 0) {
                     table.e[k] = err;
                 }
+            }
+            continue;
+        }
+        // --- TNShapeletEvent coefficient update (t2UpdateFunc_nestlike_shape):
+        // coef[ishape][icoef] += val; err = err --------------------------------
+        if (name == "SHAPEVENT") {
+            const std::size_t ishape =
+                static_cast<std::size_t>(column.element) / kMaxShapeletCoef;
+            const std::size_t icoef =
+                static_cast<std::size_t>(column.element) % kMaxShapeletCoef;
+            std::vector<ShapeletEvent>& events = model.shapelets();
+            if (ishape < events.size() && icoef < kMaxShapeletCoef) {
+                events[ishape].coef[icoef] += val;
+                if (err >= 0) {
+                    events[ishape].err[icoef] = err;
+                }
+            }
+            continue;
+        }
+        // --- GW amplitude updates (t2UpdateFunc_simpleMinus / _gwsingle) -----
+        if (name == "GWM_AMP" || name == "GWM_A1" || name == "GWM_A2") {
+            const int element = name == "GWM_A2" ? 1 : 0;
+            GwState& gw = model.gw();
+            gw.gwm_amp[static_cast<std::size_t>(element)] -= val;
+            ParameterValue& parameter = mutable_parameter(model, name);
+            parameter.value -= val;
+            parameter.is_set = true;
+            if (err >= 0) {
+                parameter.uncertainty = err;
+            }
+            continue;
+        }
+        if (name == "GWCS_A1" || name == "GWCS_A2") {
+            const int element = name == "GWCS_A2" ? 1 : 0;
+            GwState& gw = model.gw();
+            gw.gwcs_amp[static_cast<std::size_t>(element)] -= val;
+            ParameterValue& parameter = mutable_parameter(model, name);
+            parameter.value -= val;
+            parameter.is_set = true;
+            if (err >= 0) {
+                parameter.uncertainty = err;
+            }
+            continue;
+        }
+        if (name == "GW_SINGLE") {
+            // t2UpdateFunc_gwsingle: 4 components on the gwsrc state; the
+            // reference does not touch the parameter value or errors.
+            GwState& gw = model.gw();
+            switch (column.element) {
+            case 0:
+                gw.gwsrc_aplus_r -= val;
+                break;
+            case 1:
+                gw.gwsrc_across_r -= val;
+                break;
+            case 2:
+                gw.gwsrc_aplus_i -= val;
+                break;
+            case 3:
+                gw.gwsrc_across_i -= val;
+                break;
+            default:
+                break;
             }
             continue;
         }

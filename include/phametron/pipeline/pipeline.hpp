@@ -48,14 +48,21 @@ struct StageTiming {
 /// @param traced_index   optional 0-based TOA index to trace; -1 = none.
 /// @param timings        optional output: per-stage elapsed times of this call
 ///                       (nullptr = no timing collection)
+/// @param previous_residuals optional residuals from the previous residual
+///                       pass (seconds, parallel to `toas`). Only the GWECC
+///                       model reads them (its eccRes uses obsn.residual as
+///                       left by the previous formResiduals call — the
+///                       prefit vector on the postfit pass); nullptr = zeros.
 /// @return caches parallel to `toas`
 /// Throws phametron::Error — EphemerisError for missing/unavailable ephemeris,
 /// InvalidState for empty sequences, ParFileError when PEPOCH/TZRMJD missing.
-std::vector<ToaCache> compute_residuals(const TimingModel& model,
-                                        const std::vector<ToaInput>& toas,
-                                        const Ephemeris* ephemeris,
-                                        long long traced_index = -1,
-                                        std::vector<StageTiming>* timings = nullptr);
+std::vector<ToaCache>
+compute_residuals(const TimingModel& model,
+                  const std::vector<ToaInput>& toas,
+                  const Ephemeris* ephemeris,
+                  long long traced_index = -1,
+                  std::vector<StageTiming>* timings = nullptr,
+                  const std::vector<Seconds>* previous_residuals = nullptr);
 
 /// Summary statistics of the residuals of the non-deleted TOAs.
 struct ResidualSummary {

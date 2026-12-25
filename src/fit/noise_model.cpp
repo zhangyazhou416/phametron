@@ -158,6 +158,17 @@ FitSolution solve_least_squares_gls(const DesignMatrix& design,
                                     const std::vector<double>& row_freqs_mhz,
                                     const std::string& pulsar_name)
 {
+    const DesignMatrix whitened =
+        whiten_design_gls(design, covariance_file, row_sats, row_freqs_mhz, pulsar_name);
+    return solve_least_squares_svd(whitened, rescale_by_chisq);
+}
+
+DesignMatrix whiten_design_gls(const DesignMatrix& design,
+                               const std::string& covariance_file,
+                               const std::vector<double>& row_sats,
+                               const std::vector<double>& row_freqs_mhz,
+                               const std::string& pulsar_name)
+{
     const std::size_t nrows = design.residuals.size();
     const std::size_t ndata = design.data_row_count();
     PHAMETRON_LOG_INFO("fit.gls", "Doing a FULL COVARIANCE MATRIX fit");
@@ -208,7 +219,7 @@ FitSolution solve_least_squares_gls(const DesignMatrix& design,
                              source.values.begin() + static_cast<std::ptrdiff_t>(ndata),
                              source.values.end());
     }
-    return solve_least_squares_svd(whitened, rescale_by_chisq);
+    return whitened;
 }
 
 } // namespace phametron

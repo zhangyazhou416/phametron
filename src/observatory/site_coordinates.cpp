@@ -255,4 +255,285 @@ SiteCoordinates compute_site_coordinates(const Observatory& obs,
     return result;
 }
 
+// ---------------------------------------------------------------------------
+// Legacy TEMPO T2C path — get_obsCoord.C (non-IAU2000B branch), tai2ut1.C
+// ut1red, and lmst/get_precessionMatrix. All double arithmetic verbatim.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr double kOblqDeg = 23.4458333333333333; // tempo2.h OBLQ
+
+/// tempo2Util.C fortran_mod: a - (int)(a/p)*p (truncation toward zero).
+double tempo_fortran_mod(double a, double p) { return a - static_cast<int>(a / p) * p; }
+
+/// get_obsCoord.C lmst: local mean sidereal time as a fraction of a day.
+double tempo_lmst(double mjd, double olong, double* tsid_der)
+{
+    const double a = 24110.54841;
+    const double b = 8640184.812866;
+    const double c = 0.093104;
+    const double d = -6.2e-6;
+    const int nmjdu1 = static_cast<int>(mjd);
+    const double fmjdu1 = mjd - nmjdu1;
+    const double tu0 = (static_cast<double>(nmjdu1 - 51545) + 0.5) / 3.6525e4;
+    const double dtu = fmjdu1 / 3.6525e4;
+    const double tu = tu0 + dtu;
+    const double gmst0 = (a + tu0 * (b + tu0 * (c + tu0 * d))) / 86400.0;
+    const double seconds_per_jc = 86400.0 * 36525.0;
+    const double bprime = 1.0 + b / seconds_per_jc;
+    const double cprime = 2.0 * c / seconds_per_jc;
+    const double dprime = 3.0 * d / seconds_per_jc;
+    const double sdd = bprime + tu * (cprime + tu * dprime);
+    const double gst = gmst0
+                       + dtu
+                             * (seconds_per_jc + b + c * (tu + tu0)
+                                + d * (tu * tu + tu * tu0 + tu0 * tu0))
+                             / 86400.0;
+    double xlst = gst - olong / 360.0;
+    xlst = tempo_fortran_mod(xlst, 1.0);
+    if (xlst < 0.0) {
+        xlst = xlst + 1.0;
+    }
+    *tsid_der = sdd;
+    return xlst;
+}
+
+/// get_obsCoord.C get_precessionMatrix: precession + nutation matrix.
+void tempo_precession_matrix(double prn[3][3], double mjd, double delp, double dele)
+{
+    const double par_zeta[3] = { 2306.2181, 0.30188, 0.017998 };
+    const double par_z[3] = { 2306.2181, 1.09468, 0.018203 };
+    const double par_theta[3] = { 2004.3109, -0.42665, -0.041833 };
+    const double seconds_per_rad = 3600.0 * 180.0 / M_PI;
+
+    const double t = (mjd - 51544.5) / 36525.0;
+    const double zeta =
+        t * (par_zeta[0] + t * (par_zeta[1] + t * par_zeta[2])) / seconds_per_rad;
+    const double z = t * (par_z[0] + t * (par_z[1] + t * par_z[2])) / seconds_per_rad;
+    const double theta =
+        t * (par_theta[0] + t * (par_theta[1] + t * par_theta[2])) / seconds_per_rad;
+
+    const double czeta = std::cos(zeta);
+    const double szeta = std::sin(zeta);
+    const double cz = std::cos(z);
+    const double sz = std::sin(z);
+    const double ctheta = std::cos(theta);
+    const double stheta = std::sin(theta);
+
+    double prc[3][3];
+    prc[0][0] = czeta * ctheta * cz - szeta * sz;
+    prc[1][0] = czeta * ctheta * sz + szeta * cz;
+    prc[2][0] = czeta * stheta;
+    prc[0][1] = -szeta * ctheta * cz - czeta * sz;
+    prc[1][1] = -szeta * ctheta * sz + czeta * cz;
+    prc[2][1] = -szeta * stheta;
+    prc[0][2] = -stheta * cz;
+    prc[1][2] = -stheta * sz;
+    prc[2][2] = ctheta;
+
+    const double eps = kOblqDeg * M_PI / 180.0;
+    const double ceps = std::cos(eps);
+    const double seps = std::sin(eps);
+
+    double nut[3][3];
+    nut[0][0] = 1.0;
+    nut[0][1] = -delp * ceps;
+    nut[0][2] = -delp * seps;
+    nut[1][0] = -nut[0][1];
+    nut[1][1] = 1.0;
+    nut[1][2] = -dele;
+    nut[2][0] = -nut[0][2];
+    nut[2][1] = -nut[1][2];
+    nut[2][2] = 1.0;
+
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            prn[j][i] =
+                nut[i][0] * prc[0][j] + nut[i][1] * prc[1][j] + nut[i][2] * prc[2][j];
+        }
+    }
+}
+
+struct Ut1Table {
+    bool loaded = false;
+    double mjd1 = 0;
+    double mjd2 = 0;
+    std::vector<int> mjd_val;
+    std::vector<int> entry;
+    int count = 0;
+    int count2 = 0;
+};
+
+const Ut1Table& ut1_table()
+{
+    static Ut1Table table;
+    static std::mutex mutex;
+    static bool initialized = false;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (initialized) {
+        return table;
+    }
+    const std::string data_root = runtime_data_root();
+    if (data_root.empty()) {
+        PHAMETRON_THROW(FileNotFound,
+                        "PHAMETRON environment path is not set "
+                        "(needed for clock/ut1.dat)");
+    }
+    const std::string path = data_root + "/clock/ut1.dat";
+    std::FILE* file = std::fopen(path.c_str(), "r");
+    if (file == nullptr) {
+        PHAMETRON_THROW(FileNotFound, "Could not open UT1 file: {}", path);
+    }
+    // tai2ut1.C ut1red: two header lines, then 5-day rows of 6 values
+    // (truncated at column 57). Zero entries terminate the row scan.
+    char line[1000];
+    if (std::fgets(line, sizeof(line), file) == nullptr
+        || std::fgets(line, sizeof(line), file) == nullptr) {
+        std::fclose(file);
+        PHAMETRON_THROW(ClockFileError, "UT1 file '{}' has no header", path);
+    }
+    int nread = 1;
+    while (nread == 1 && std::fgets(line, sizeof(line), file) != nullptr) {
+        line[57] = '\0';
+        int mjd_val = 0;
+        int values[6] = { 0, 0, 0, 0, 0, 0 };
+        nread = std::sscanf(line,
+                            "%d %d %d %d %d %d %d",
+                            &mjd_val,
+                            &values[0],
+                            &values[1],
+                            &values[2],
+                            &values[3],
+                            &values[4],
+                            &values[5]);
+        if (nread > 1) {
+            table.mjd_val.push_back(mjd_val);
+            for (int i = 0; i < 6; ++i) {
+                table.entry.push_back(0);
+            }
+            for (int i = 0; i < nread - 1 && i < 6; ++i) {
+                table.entry[static_cast<std::size_t>(table.count2 + i)] = values[i];
+            }
+            table.count++;
+            for (int i = 0; i < nread - 1; ++i) {
+                const std::size_t idx = static_cast<std::size_t>(table.count2);
+                if (idx < table.entry.size() && table.entry[idx] != 0) {
+                    table.count2++;
+                } else {
+                    nread = -1;
+                }
+            }
+            if (nread > 0) {
+                nread = 1;
+            }
+        } else {
+            nread = -1;
+        }
+        if (table.count > 999) {
+            std::fclose(file);
+            PHAMETRON_THROW(ClockFileError,
+                            "ERROR: Too many lines in ut1 file '{}'",
+                            path);
+        }
+    }
+    std::fclose(file);
+    if (table.count < 2) {
+        PHAMETRON_THROW(ClockFileError, "UT1 file '{}' has too few rows", path);
+    }
+    constexpr int kIntervalDays = 5;
+    table.mjd1 = table.mjd_val[0] + kIntervalDays;
+    table.mjd2 = table.mjd_val[static_cast<std::size_t>(table.count) - 1] - kIntervalDays;
+    table.loaded = true;
+    initialized = true;
+    return table;
+}
+
+} // namespace
+
+double ut1_red(double mjd)
+{
+    const Ut1Table& table = ut1_table();
+    constexpr double kUnits = 1.0e-4;
+    constexpr int kIntervalDays = 5;
+    double ut1 = 0.0;
+    if (mjd > table.mjd1 && mjd < table.mjd2) {
+        double t = (mjd - table.mjd1) / kIntervalDays;
+        const int it = static_cast<int>(t);
+        t = t - it;
+        const double s = 1.0 - t;
+        double tab[4];
+        for (int i = 0; i < 4; ++i) {
+            const int j = it + i;
+            tab[i] = static_cast<double>(table.entry[static_cast<std::size_t>(j)]);
+        }
+        double y1[2];
+        double y2[2];
+        for (int i = 0; i < 2; ++i) {
+            const int nr = i + 1;
+            const double f2 = 1.0 / 6.0 * (tab[nr + 1] + tab[nr - 1]);
+            y1[i] = 4.0 / 3.0 * tab[nr] - f2;
+            y2[i] = -1.0 / 3.0 * tab[nr] + f2;
+        }
+        ut1 = (t * (y1[1] + t * t * y2[1]) + s * (y1[0] + s * s * y2[0])) * kUnits;
+    } else {
+        if (mjd <= table.mjd1) {
+            ut1 = table.entry[0] * kUnits;
+        } else {
+            ut1 = table.entry[static_cast<std::size_t>(table.count2 - 1)] * kUnits;
+        }
+    }
+    return -ut1;
+}
+
+SiteCoordinates compute_site_coordinates_tempo(const Observatory& obs,
+                                               double mjd_ut1,
+                                               double nutation_longitude,
+                                               double nutation_obliquity)
+{
+    // get_obsCoord.C:391-448, the else branch of T2C_IAU2000B.
+    const double erad = std::sqrt(obs.x * obs.x + obs.y * obs.y + obs.z * obs.z);
+    const double hlt = std::asin(obs.z / erad);
+    const double alng = std::atan2(-obs.y, obs.x);
+    const double hrd = erad / (2.99792458e8 * 499.004786);
+    const double site_coord0 = hrd * std::cos(hlt) * 499.004786;
+    const double site_coord1 = site_coord0 * std::tan(hlt);
+    const double site_coord2 = alng;
+
+    // Nutation of longitude in the precession/nutation matrix (OBLQ).
+    const double toblq = (mjd_ut1 + 2400000.5 - 2451545.0) / 36525.0;
+    const double oblq =
+        (((1.813e-3 * toblq - 5.9e-4) * toblq - 4.6815e1) * toblq + 84381.448) / 3600.0;
+    const double pc =
+        std::cos(oblq * M_PI / 180.0 + nutation_obliquity) * nutation_longitude;
+
+    double sdd = 0.0;
+    double tsid = tempo_lmst(mjd_ut1, 0.0, &sdd);
+    tsid *= 2.0 * M_PI;
+    const double ph = tsid + pc - site_coord2;
+    const double eeq[3] = { site_coord0 * std::cos(ph),
+                            site_coord0 * std::sin(ph),
+                            site_coord1 };
+
+    double prn[3][3];
+    tempo_precession_matrix(prn, mjd_ut1, nutation_longitude, nutation_obliquity);
+
+    SiteCoordinates result;
+    for (int j = 0; j < 3; ++j) {
+        result.observatory_earth[j] =
+            prn[j][0] * eeq[0] + prn[j][1] * eeq[1] + prn[j][2] * eeq[2];
+    }
+    // Site velocity with respect to the geocentre (1950.0 frame).
+    const double speed = 2.0 * M_PI * site_coord0 / (86400.0 / 1.00273);
+    double sitera = 0.0;
+    if (speed > 1.0e-10) {
+        sitera = std::atan2(result.observatory_earth[1], result.observatory_earth[0]);
+    }
+    result.site_velocity[0] = -std::sin(sitera) * speed;
+    result.site_velocity[1] = std::cos(sitera) * speed;
+    result.site_velocity[2] = 0.0;
+    // zenith stays zero (get_obsCoord.C sets it only in the IAU branch).
+    return result;
+}
+
 } // namespace phametron

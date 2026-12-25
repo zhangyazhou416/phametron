@@ -30,7 +30,7 @@ bool is_known_long_option(const std::string& name)
         "chol",      "allglitch",   "tempo1",    "debug",    "tcheck",    "npsr",
         "nobs",      "filter",      "pass",      "del",      "select",    "modify",
         "polyco",    "polyco_file", "pred",      "global",   "reminder",  "allParTim",
-        "name",      "version",     "help",
+        "writeres",  "allInfo",     "list",      "name",     "version",   "help",
     };
     for (const char* candidate : kNames) {
         if (name == candidate) {
@@ -158,6 +158,16 @@ void configure_cli(CLI::App& app, Options& options)
     app.add_option("--select", options.select_file, "apply a PASS/REJECT selection file");
     app.add_option("--modify", options.modify_file, "rewrite flags from a modify file");
     app.add_flag("--debug", options.debug, "full debug logging + residuals.dat");
+    app.add_flag("--writeres",
+                 options.writeres_flag,
+                 "write fit diagnostics: param.labels, prefit.res, design.matrix, "
+                 "constraints.matrix, postfit.res, param.vals, cov.matrix");
+    app.add_flag("--allInfo",
+                 options.all_info,
+                 "accepted; show all informational messages/warnings");
+    app.add_flag("--list",
+                 options.list_params,
+                 "print the loaded parameters and observations before fitting");
     app.add_flag("--tcheck", options.tcheck, "print the per-stage timing table");
     // Accepted and ignored — no fixed pulsar/observation arrays to size.
     int ignored_alloc = 0;

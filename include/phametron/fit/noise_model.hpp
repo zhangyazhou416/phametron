@@ -72,6 +72,17 @@ std::vector<double> forward_substitute(const CholeskyFactor& l,
 //                                     const std::vector<double>&,
 //                                     const std::string&);
 
+/// Whiten a design matrix with the -dcf covariance Cholesky factor: data
+/// rows are forward-substituted (L^-1 y, L^-1 D) and their errors set to
+/// 1.0; constraint rows pass through unwhitened. Shared by
+/// solve_least_squares_gls and the -writeres diagnostic output (which needs
+/// white_data and white_designMatrix exactly as the solver saw them).
+DesignMatrix whiten_design_gls(const DesignMatrix& design,
+                               const std::string& covariance_file,
+                               const std::vector<double>& row_sats = {},
+                               const std::vector<double>& row_freqs_mhz = {},
+                               const std::string& pulsar_name = {});
+
 /// Read a covariance description (plain DCF when the first line starts with
 /// a digit, MODEL keyword script otherwise — getCholeskyMatrix minus the
 /// reference's detL bookkeeping) and return the Cholesky factor of

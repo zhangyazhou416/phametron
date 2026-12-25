@@ -23,6 +23,7 @@
 #include "phametron/model/noise.hpp"
 #include "phametron/model/parameter.hpp"
 #include "phametron/model/phase_reference.hpp"
+#include "phametron/model/shapelet.hpp"
 #include "phametron/model/toa.hpp"
 #include "phametron/model/wave.hpp"
 
@@ -75,7 +76,7 @@ struct ParameterPrior {
 ///   Year    : CM columns, weight dmoffsCM_weight[k] * f_order(x),
 ///             x = 2 pi (T[k]-PEPOCH)/365.25 (sin/cos/x sin/x cos/sin2/cos2)
 struct DmmodelConstraintRow {
-    enum class Kind { MeanDm, Cw, Dm1, Year };
+    enum class Kind { MeanDm, Cw, Dm1, Year, CwPx };
     Kind kind = Kind::MeanDm;
     int order = 0;
 };
@@ -185,6 +186,9 @@ public:
     /// The NE_SW_IFUNC solar-wind density interpolation table (_NE_SW rows).
     IfuncState& ne_sw_ifunc_table() { return ne_sw_ifunc_; }
     const IfuncState& ne_sw_ifunc_table() const { return ne_sw_ifunc_; }
+    /// The TNShapeletEvent list.
+    std::vector<ShapeletEvent>& shapelets() { return shapelets_; }
+    const std::vector<ShapeletEvent>& shapelets() const { return shapelets_; }
 
     /// Raw lines for parameters the registry does not know. They are warned
     /// about at parse time, kept verbatim, and echoed back on .par output —
@@ -285,6 +289,7 @@ private:
     DmoffsState dmoffs_table_;
     TelOffsetsState tel_offsets_;
     IfuncState ne_sw_ifunc_;
+    std::vector<ShapeletEvent> shapelets_;
     std::vector<JumpSpec> jumps_;
     std::vector<double> orbifunc_times_;
     std::vector<double> orbifunc_values_;

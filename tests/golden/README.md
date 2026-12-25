@@ -602,3 +602,26 @@ writeTim 五列布局。回读验证：pham 写 → tempo2 读 → 残差与原�
 `-set NITS 2` F0 1.8e-15、`-epoch centre` PEPOCH/F0 一致（1.8e-13）、
 `-fit` 未设参数以 0 创建并拟合（弱约束 ~1e-6 = #11 底座投影）、
 多对 `-f` 逐对处理、`-npsr/-nobs` 接受忽略。
+
+## G6-m5v — M5v 补全批次（g6_gw/、g6_tel/、g6_m5u/）
+
+新增/更新的 golden 与 CTEST 回归点：
+
+- **GWECC**（`g6_gw/gwecc*.par` + `ref_gwecc*.dat`，test_gw）：coalescing PSRTERM 0
+  逐位一致；PSRTERM 1/2 与非并合 V 去常量形状一致（TZR 合成观测延续状态未建模，
+  DEVIATIONS #41(f)）。GW 拟合列设计矩阵与参考 `-writeres` 数值一致（gwmfit2/
+  gwcsfit2/gwsfit2），拟合解因与 F0/F1 共线可能发散（#41(b)）。
+- **STL/STL_FBAT 卫星链**（`g6_tel/stl_fbat.*`、`stl_earth.*` + `ref_*.dat`，test_tel）：
+  与参考逐位一致（TELX/TELY/TELZ 与速度项、-telx/-tely/-telz 旗标含负数、TEL_DX/DY
+  表在 get_obsCoord 与 readEphemeris 的双重语义、STL_FBAT SSB 参考与 vobs、TZR）。
+- **DMMODEL_PX**（`g6_m5u/px.par`、`px.tim`、`t2_px_constraints.matrix`、
+  `t2_px_param.labels`，test_extras）：约束矩阵与参数标签对拍（EFACTOR=1e15 下单频
+  小样本增广系统条件数 ~1e20，拟合值对求解器舍入敏感，#41(a)）。
+- **TNShapelet**（`g6_m5u/shp.par`、`t2_shp.par`、`t2_shp.dat`，test_extras）：
+  postfit 残差逐位一致，F0/误差/系数一致（系数打印位 1e-5）。
+- **TEMPO T2C**（`g6_m5u/t2c_tempo.par` + `t2_t2c.dat`，test_extras）：coe 残差逐位一致
+  （lmst/岁差章动/ut1red，TZRFRQ 修复）。
+- **多伴星 T2**（test_binary）：解析/回写与单伴星引擎组合验证（外伴星 Doppler 平移来自
+  2026.10.1 源码；安装二进制无此平移，故无二进制 golden，#41(g)）。
+- **-select PROCESS/LOGIC**（test_toa_selection）、**-writeres**（test_fit）、负数旗标
+  解析（test_timfile）。

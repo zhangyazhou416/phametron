@@ -18,6 +18,7 @@ set(PHAMETRON_MODEL_SOURCES
     binary/mss.cpp
     binary/t2.cpp
     glitch.cpp
+    shapelet.cpp
     gw.cpp
     jump.cpp
     noise.cpp

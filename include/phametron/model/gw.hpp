@@ -25,6 +25,15 @@
 //   GWCS_A1 (+ GWCS_A2): cosmic-string burst over a width GWCS_WIDTH;
 //     piecewise extra1/extra2 polynomials.
 //   GWB_A1 + GWB_A2: Gaussian burst with GWB_WIDTH.
+//   GWECC: eccentric binary black hole (Vikram Ravi's GWsim.C eccRes port).
+//     GWECC_AMP (fit flag stored, residual-only), GWECC_POSITION, GWECC_E,
+//     GWECC_MASS m1 m2, GWECC_INC, GWECC_THETA_NODES, GWECC_NODES_ORIENTATION,
+//     GWECC_THETA_0, GWECC_ORBITAL_PERIOD (yr), GWECC_Z, GWECC_DIST (Mpc),
+//     GWECC_EPOCH (MJD), GWECC_PSR_DIST (kpc), GWECC_PSRTERM (0 Earth only,
+//     1 Earth+pulsar, 2 pulsar only). The eccentric-orbit evolution is a
+//     sequential RK4 integration whose state (prev_p/e/a/epoch/theta for
+//     both the Earth and the pulsar term) carries from TOA to TOA within
+//     one residual pass — see gwecc_phase_cycles().
 //
 // Notes:
 //   * The reference's per-TOA debug printf in the single-amplitude GWM
@@ -32,13 +41,21 @@
 //   * The reference's GWM single-amplitude block prefers RAJ/DECJ element 1
 //     (aSize 2, "GW work") when set; phametron keeps one position per
 //     pulsar and always uses element 0 (DEVIATIONS #39).
-//   * GWECC (eccentric binary) is not ported (needs GWsim.C's eccRes);
-//     GWECC_AMP errors loudly.
+//   * GWECC's own debug printfs (initial angles, coreshift "Have time",
+//     "Have pert", coalescence banner) are not emitted.
+//   * GWECC_AMP has no fit derivative in the reference either (t2fit.C
+//     case param_gwecc only appends a column with a null derivative), so a
+//     fitted GWECC_AMP errors in the design matrix.
+//   * GWECC phase is accumulated in the pipeline (stage_gwecc_phase), not
+//     in GwComponent::phase, because it needs the sequential state and the
+//     previous residual pass's residuals (obsn.residual in eccRes).
 
 #include "phametron/core/long_double.hpp"
+#include "phametron/core/time.hpp"
 #include "phametron/model/component.hpp"
 
 #include <array>
+#include <vector>
 
 namespace phametron {
 
@@ -80,7 +97,47 @@ struct GwState {
     double gwb_raj = 0, gwb_decj = 0; ///< GWB_POSITION
     double gwb_epoch = 0;
     double gwb_width = 0; ///< days
+
+    // --- GWECC (eccentric binary) ---------------------------------------------
+    bool gwecc_set = false;             ///< GWECC_AMP given (param_gwecc paramSet)
+    double gwecc_amp = 0;               ///< GWECC_AMP (phase scale)
+    double gwecc_ra = 0, gwecc_dec = 0; ///< GWECC_POSITION
+    double gwecc_e = 0;                 ///< GWECC_E
+    double gwecc_m1 = 0, gwecc_m2 = 0;  ///< GWECC_MASS (solar masses)
+    double gwecc_inc = 0;               ///< GWECC_INC
+    double gwecc_theta_nodes = 0;       ///< GWECC_THETA_NODES
+    double gwecc_nodes_orientation = 0; ///< GWECC_NODES_ORIENTATION
+    double gwecc_theta_0 = 0;           ///< GWECC_THETA_0
+    double gwecc_orbital_period = 0;    ///< GWECC_ORBITAL_PERIOD (years)
+    double gwecc_redshift = 0;          ///< GWECC_Z
+    double gwecc_distance = 0;          ///< GWECC_DIST (Mpc)
+    double gwecc_epoch = 0;             ///< GWECC_EPOCH (MJD)
+    double gwecc_psrdist = 0;           ///< GWECC_PSR_DIST (kpc)
+    int gwecc_pulsar_term_on = 0;       ///< GWECC_PSRTERM (0/1/2)
 };
+
+/// The GWECC phaseW contribution (cycles) for every TOA, evaluated in TOA
+/// order with the reference's sequential RK4 state (GWsim.C eccRes). The
+/// state starts fresh on each call (i == 0 initialization from the GWECC
+/// parameters), so call this once per residual pass. `previous_residuals`
+/// supplies obsn[].residual as seen by eccRes (the previous pass's residual
+/// in seconds; zeros/null on the first pass). Returns one value per TOA
+/// (zeros when GWECC is not set).
+std::vector<long_double>
+gwecc_phase_cycles(const TimingModel& model,
+                   const std::vector<struct ToaInput>& toas,
+                   const std::vector<struct ToaCache>& caches,
+                   const std::vector<Seconds>* previous_residuals);
+
+/// One design-matrix cell of the GW fit columns (t2fit_gw.C's
+/// t2FitFunc_gwm_amp / _gwcs_amp / _gwsingle): `name` is the parameter
+/// keyword (GWM_AMP/GWM_A1/GWM_A2, GWCS_A1/GWCS_A2, GW_SINGLE with
+/// `element` 0..3 for the four aplus/across components).
+double gw_fit_column(const TimingModel& model,
+                     const struct ToaInput& toa,
+                     const struct ToaCache& cache,
+                     const std::string& name,
+                     int element);
 
 /// The phase component adding all active GW terms to phaseW (cycles).
 class GwComponent final : public PhaseComponent

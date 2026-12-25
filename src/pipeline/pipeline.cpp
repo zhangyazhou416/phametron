@@ -13,8 +13,10 @@
 #include "phametron/core/units.hpp"
 #include "phametron/fit/fitter.hpp"
 #include "phametron/model/astrometry.hpp"
+#include "phametron/model/gw.hpp"
 #include "phametron/model/ifunc_table.hpp"
 #include "phametron/model/phase_reference.hpp"
+#include "phametron/model/shapelet.hpp"
 #include "phametron/model/solar_system.hpp"
 #include "phametron/model/spindown.hpp"
 #include "phametron/model/troposphere.hpp"
@@ -49,6 +51,118 @@ bool is_barycentric_site(const std::string& site)
 /// the site is not a satellite — for '@' TOAs it is identically zero.
 bool needs_tt_tdb(const std::string& site) { return !is_barycentric_site(site); }
 
+/// TEMPO2 readTimfile.C:441-451: STL and STL_FBAT are satellite sites —
+/// clockCorr=0, delayCorr=1 (the full delay chain runs but no clock
+/// corrections). Their position comes from TELX/TELY/TELZ, the
+/// -telx/-tely/-telz flags and the TEL_DX/DY/DZ tables instead of the
+/// observatory catalogue. STL_FBAT carries an SSB-referenced position
+/// (observatory_earth is "observatory to SSB"); STL is Earth-centred.
+bool is_satellite_site(const std::string& site)
+{
+    return site == "STL" || site == "STL_FBAT";
+}
+
+bool is_ssb_satellite(const std::string& site) { return site == "STL_FBAT"; }
+
+/// get_obsCoord.C:146-311 satellite branch: fills observatory_earth for a
+/// STL / STL_FBAT TOA. siteVel and zenith stay zero.
+void satellite_site_coordinates(const TimingModel& model,
+                                const ToaInput& input,
+                                double obs_earth[3])
+{
+    obs_earth[0] = obs_earth[1] = obs_earth[2] = 0.0;
+
+    const auto param = [&model](const char* name) -> const ParameterValue* {
+        const ParameterValue* p = model.find_parameter(name);
+        return (p != nullptr && p->is_set) ? p : nullptr;
+    };
+    const ParameterValue* telepoch = param("TELEPOCH");
+    const long_double t0 = telepoch != nullptr ? telepoch->value : 0.0L;
+    const long_double sat_days = input.site_arrival_time.days;
+
+    // TELX / TELY / TELZ Maclaurin Taylor series (all long double in the
+    // reference, cast to double when stored).
+    const auto axis_maclaurin = [&](const char* name0,
+                                    const char* name1,
+                                    const char* name2,
+                                    const char* name3,
+                                    bool require_telepoch,
+                                    double& out) {
+        const ParameterValue* p0 = param(name0);
+        if (p0 == nullptr) {
+            return;
+        }
+        const ParameterValue* p1 = param(name1);
+        const ParameterValue* p2 = param(name2);
+        const ParameterValue* p3 = param(name3);
+        const long_double delta_t = (sat_days - t0) * 86400.0L;
+        long_double arg = delta_t;
+        long_double pos = p0->value;
+        if (p1 != nullptr) {
+            if (require_telepoch && telepoch == nullptr) {
+                PHAMETRON_THROW(
+                    ParFileError,
+                    "ERROR: Using telescope velocity without setting telEpoch");
+            }
+            pos += p1->value * arg;
+        }
+        arg *= delta_t;
+        if (p2 != nullptr) {
+            pos += 0.5L * p2->value * arg;
+        }
+        arg *= delta_t;
+        if (p3 != nullptr) {
+            pos += (1.0L / 6.0L) * p3->value * arg;
+        }
+        out = static_cast<double>(pos);
+    };
+    // Only the TELX block checks TELEPOCH in the reference; TELY/TELZ
+    // silently use epoch 0 when TELEPOCH is unset (quirk preserved).
+    double xpos = 0.0, ypos = 0.0, zpos = 0.0;
+    axis_maclaurin("TELX", "TELX1", "TELX2", "TELX3", true, xpos);
+    axis_maclaurin("TELY", "TELY1", "TELY2", "TELY3", false, ypos);
+    axis_maclaurin("TELZ", "TELZ1", "TELZ2", "TELZ3", false, zpos);
+    if (param("TELX") != nullptr) {
+        obs_earth[0] = xpos;
+    }
+    if (param("TELY") != nullptr) {
+        obs_earth[1] = ypos;
+    }
+    if (param("TELZ") != nullptr) {
+        obs_earth[2] = zpos;
+    }
+
+    // Per-TOA flags override the axis (get_obsCoord.C:220-239); STL divides
+    // the flag value by SPEED_LIGHT (flag in metres), STL_FBAT keeps it.
+    constexpr double kSpeedLight = 299792458.0;
+    for (const ToaFlag& flag : input.flags) {
+        int axis = -1;
+        if (flag.name == "telx") {
+            axis = 0;
+        } else if (flag.name == "tely") {
+            axis = 1;
+        } else if (flag.name == "telz") {
+            axis = 2;
+        }
+        if (axis < 0) {
+            continue;
+        }
+        char* end = nullptr;
+        const double value = std::strtod(flag.value.c_str(), &end);
+        if (end == flag.value.c_str()) {
+            continue;
+        }
+        obs_earth[axis] = input.observatory_id == "STL" ? value / kSpeedLight : value;
+    }
+
+    // TEL_DX/DY/DZ table offsets: added raw (light seconds) for satellites.
+    double tdx = 0.0, tdy = 0.0, tdz = 0.0;
+    tel_offset_values(model, static_cast<double>(sat_days), tdx, tdy, tdz);
+    obs_earth[0] += tdx;
+    obs_earth[1] += tdy;
+    obs_earth[2] += tdz;
+}
+
 /// TEMPO2 default CLK target when the par file sets none.
 constexpr const char* kDefaultClockTarget = "TT(TAI)";
 
@@ -68,6 +182,16 @@ void stage_clock_corrections(const TimingModel& model,
                 trace_add(caches[i],
                           "clock_corrections",
                           "none — barycentric '@' TOA (SAT already in TT)");
+            }
+            continue;
+        }
+        if (is_satellite_site(toas[i].observatory_id)) {
+            // readTimfile.C:441-451: clockCorr=0 for STL / STL_FBAT.
+            caches[i].clock_correction_seconds = 0.0;
+            if (static_cast<long long>(i) == traced_index) {
+                trace_add(caches[i],
+                          "clock_corrections",
+                          "none — satellite site (clockCorr=0)");
             }
             continue;
         }
@@ -139,68 +263,112 @@ void stage_solar_system(const TimingModel& model,
         }
 
         const double clock_corr = cache.clock_correction_seconds;
+        const bool satellite = is_satellite_site(input.observatory_id);
+        const bool ssb_satellite = is_ssb_satellite(input.observatory_id);
+        // Ephemeris first pass time (TT + clock correction, no Teph yet —
+        // TEMPO2 readEphemeris with the rough pre-tt2tb correction; the
+        // omitted Teph is ~2e-8 days and does not move the nutations).
+        const double jd_first = static_cast<double>(input.site_arrival_time.days
+                                                    + clock_corr / 86400.0L + 2400000.5L);
 
         // Site coordinates in the celestial frame (get_obsCoord.C port):
         // EOP series + SOFA IAU 2000B c2t00b; the geocentre ('coe') is a
-        // ~1 m vector (observatories.dat), '@' never reaches this branch.
-        const Observatory& site = lookup_observatory(input.observatory_id);
-        const ClockCorrectionResult utc_correction =
-            compute_clock_corrections(site.clock_name, "UTC", input.site_arrival_time);
-        const long_double utc_mjd =
-            input.site_arrival_time.days + utc_correction.total_seconds / 86400.0L;
-        const long_double tt_mjd = input.site_arrival_time.days + clock_corr / 86400.0L;
-        SiteCoordinates site_coords =
-            compute_site_coordinates(site, tt_mjd, utc_mjd, model.config().eop_file);
-        // get_obsCoord.C:243-270: TEL_DX/DY/Z table offsets add to the
-        // observatory position (satellite/intermittent telescopes). The
-        // table values are metres; observatory_earth is light seconds.
-        {
-            double tdx = 0, tdy = 0, tdz = 0;
-            tel_offset_values(model,
-                              static_cast<double>(input.site_arrival_time.days),
-                              tdx,
-                              tdy,
-                              tdz);
-            site_coords.observatory_earth[0] += tdx / 1000.0;
-            site_coords.observatory_earth[1] += tdy / 1000.0;
-            site_coords.observatory_earth[2] += tdz / 1000.0;
+        // ~1 m vector (observatories.dat). STL / STL_FBAT use the satellite
+        // branch instead: no observatory lookup, siteVel zero, position from
+        // TELX/TELY/TELZ (Maclaurin), the -telx/-tely/-telz flags and the
+        // TEL_DX/DY/DZ tables (light seconds; STL_FBAT is observatory->SSB).
+        double obs_earth[3] = { 0.0, 0.0, 0.0 };
+        double site_vel[3] = { 0.0, 0.0, 0.0 };
+        double zenith_vec[3] = { 0.0, 0.0, 0.0 };
+        const Observatory* site_ptr = nullptr;
+        long_double utc_mjd = input.site_arrival_time.days;
+        if (satellite) {
+            satellite_site_coordinates(model, input, obs_earth);
+        } else {
+            const Observatory& site = lookup_observatory(input.observatory_id);
+            site_ptr = &site;
+            SiteCoordinates site_coords;
+            if (model.config().t2c == "TEMPO") {
+                // Legacy TEMPO T2C (get_obsCoord.C non-IAU2000B branch):
+                // nutations from the ephemeris, correctionUT1 from
+                // tai2ut1.C (ut1red + clock correction to TAI).
+                double nutations[4] = { 0.0, 0.0, 0.0, 0.0 };
+                ephemeris.nutations(jd_first, nutations);
+                double correction_ut1 = 0.0;
+                if (clock_corr != 0.0) {
+                    correction_ut1 =
+                        ut1_red(static_cast<double>(input.site_arrival_time.days))
+                        + compute_clock_corrections(site.clock_name,
+                                                    "TAI",
+                                                    input.site_arrival_time)
+                              .total_seconds;
+                }
+                const double mjd_ut1 = static_cast<double>(input.site_arrival_time.days)
+                                       + correction_ut1 / 86400.0;
+                site_coords = compute_site_coordinates_tempo(site,
+                                                             mjd_ut1,
+                                                             nutations[0],
+                                                             nutations[1]);
+                utc_mjd = input.site_arrival_time.days;
+            } else {
+                const ClockCorrectionResult utc_correction =
+                    compute_clock_corrections(site.clock_name,
+                                              "UTC",
+                                              input.site_arrival_time);
+                utc_mjd = input.site_arrival_time.days
+                          + utc_correction.total_seconds / 86400.0L;
+                const long_double tt_mjd =
+                    input.site_arrival_time.days + clock_corr / 86400.0L;
+                site_coords = compute_site_coordinates(site,
+                                                       tt_mjd,
+                                                       utc_mjd,
+                                                       model.config().eop_file);
+            }
+            for (int k = 0; k < 3; ++k) {
+                obs_earth[k] = site_coords.observatory_earth[k];
+                site_vel[k] = site_coords.site_velocity[k];
+                zenith_vec[k] = site_coords.zenith[k];
+            }
         }
         for (int k = 0; k < 3; ++k) {
-            cache.observatory_earth[k] = site_coords.observatory_earth[k];
-            cache.site_velocity[k] = site_coords.site_velocity[k];
-            cache.zenith[k] = site_coords.zenith[k];
+            cache.observatory_earth[k] = obs_earth[k];
+            cache.site_velocity[k] = site_vel[k];
+            cache.zenith[k] = zenith_vec[k];
         }
 
         // Ephemeris first pass: TT-TDB needs the Earth velocity (readEphemeris
         // runs with correctionTT_Teph still zero at this point in TEMPO2).
-        const double jd_first = static_cast<double>(input.site_arrival_time.days
-                                                    + clock_corr / 86400.0L + 2400000.5L);
         const EphemerisState earth_first =
             ephemeris.state(EphemerisBody::Earth,
                             EphemerisBody::SolarSystemBarycentre,
                             jd_first);
 
-        // tt2tdb (tt2tdb.C port; this branch is real-site only).
-        const MJD mjd_tt = input.site_arrival_time + Seconds(clock_corr);
-        const TimeEphemeris::EarthVelocity te_vel = time_ephemeris.earth_velocity_dot(
-            2400000.0 + static_cast<int>(mjd_tt.days),
-            0.5 + static_cast<double>(mjd_tt.days - static_cast<int>(mjd_tt.days)));
-        const double delta_t_dot = time_ephemeris.delta_t_dot_seconds_per_day(
-            2400000.0 + static_cast<int>(mjd_tt.days),
-            0.5 + static_cast<double>(mjd_tt.days - static_cast<int>(mjd_tt.days)));
-        const TtTdbInput tt_input{ mjd_tt,
-                                   earth_first.state + 3,
-                                   site_coords.observatory_earth,
-                                   site_coords.site_velocity,
-                                   te_vel.v_dot,
-                                   model.config().dilate_freq,
-                                   delta_t_dot,
-                                   model.config().units == "TDB",
-                                   fb_ephemeris };
-        const TtTdbResult tt = compute_tt_tdb(tt_input, time_ephemeris);
-        cache.teph_correction_seconds = tt.teph_correction_seconds;
-        cache.tt_tb_correction_seconds = tt.tb_correction_seconds;
-        cache.einstein_rate = tt.einstein_rate;
+        // tt2tdb (tt2tdb.C port). STL_FBAT (clockCorr==0 and telID != STL)
+        // skips the whole block: correctionTT_TB/Teph and einsteinRate stay
+        // zero. STL runs the normal calculation with mjd_tt = SAT (no clock
+        // correction).
+        if (ssb_satellite) {
+            cache.teph_correction_seconds = 0.0L;
+            cache.tt_tb_correction_seconds = 0.0L;
+            cache.einstein_rate = 0.0;
+        } else {
+            const MJD mjd_tt = input.site_arrival_time + Seconds(clock_corr);
+            const TimeEphemeris::EarthVelocity te_vel = time_ephemeris.earth_velocity_dot(
+                2400000.0 + static_cast<int>(mjd_tt.days),
+                0.5 + static_cast<double>(mjd_tt.days - static_cast<int>(mjd_tt.days)));
+            const double delta_t_dot = time_ephemeris.delta_t_dot_seconds_per_day(
+                2400000.0 + static_cast<int>(mjd_tt.days),
+                0.5 + static_cast<double>(mjd_tt.days - static_cast<int>(mjd_tt.days)));
+            const TtTdbInput tt_input{ mjd_tt,       earth_first.state + 3,
+                                       obs_earth,    site_vel,
+                                       te_vel.v_dot, model.config().dilate_freq,
+                                       delta_t_dot,  model.config().units == "TDB",
+                                       fb_ephemeris };
+            const TtTdbResult tt = compute_tt_tdb(tt_input, time_ephemeris);
+            cache.teph_correction_seconds = tt.teph_correction_seconds;
+            cache.tt_tb_correction_seconds = tt.tb_correction_seconds;
+            cache.einstein_rate = tt.einstein_rate;
+        }
 
         // Ephemeris second pass: with the settled Teph (readEphemeris re-run).
         const double jd_final = static_cast<double>(
@@ -217,6 +385,21 @@ void stage_solar_system(const TimingModel& model,
                                           EphemerisBody::SolarSystemBarycentre,
                                           jd_final)
                                    .state[k];
+        }
+        // readEphemeris.C:402-450: TEL_DX/DY/DZ tables also add their
+        // linear offset to earth_ssb for every observation (in addition to
+        // the satellite-branch observatory_earth offset, so satellites get
+        // it twice through rca = earth_ssb + observatory_earth).
+        {
+            double tdx = 0.0, tdy = 0.0, tdz = 0.0;
+            tel_offset_earth_ssb(model,
+                                 static_cast<double>(input.site_arrival_time.days),
+                                 tdx,
+                                 tdy,
+                                 tdz);
+            cache.earth_ssb[0] += tdx;
+            cache.earth_ssb[1] += tdy;
+            cache.earth_ssb[2] += tdz;
         }
         cache.ephemeris_ready = true;
 
@@ -269,20 +452,20 @@ void stage_solar_system(const TimingModel& model,
             input.site_arrival_time,
             model.position_reference_epoch(),
             clock_corr + static_cast<double>(cache.tt_tb_correction_seconds),
-            site_coords.observatory_earth,
-            static_cast<double>(model.numeric_or("PMRV", 0.0L)));
+            obs_earth,
+            static_cast<double>(model.numeric_or("PMRV", 0.0L)),
+            ssb_satellite);
         cache.roemer_seconds = delays.roemer_seconds;
         cache.shapiro_sun_seconds = delays.shapiro_sun_seconds;
         for (int k = 0; k < 3; ++k) {
             cache.psr_position[k] = delays.psr_position[k];
         }
 
-        // Planet Shapiro (shapiro_delay.C planet loop; PLANET_SHAPIRO Y default).
+        // Planet Shapiro (shapiro_delay.C planet loop; PLANET_SHAPIRO Y
+        // default). Skipped for STL_FBAT (shapiro_delay.C:86 guard).
         cache.shapiro_planets_seconds =
-            model.config().planet_shapiro
-                ? compute_planet_shapiro_delay(cache.psr_position,
-                                               planet_ptrs,
-                                               site_coords.observatory_earth)
+            (model.config().planet_shapiro && !ssb_satellite)
+                ? compute_planet_shapiro_delay(cache.psr_position, planet_ptrs, obs_earth)
                 : 0.0;
 
         // Solar wind (dm_delays.C tdis2, spherical model with NE_SW default 4).
@@ -305,13 +488,33 @@ void stage_solar_system(const TimingModel& model,
                               n_sw);
             }
         }
+        // Solar wind input. STL_FBAT (dm_delays.C:71-99): rsa uses the
+        // SSB-referenced observatory_earth without earth_ssb, and vobs is the
+        // telescope velocity TELX1/TELY1/TELZ1 (light s/s) when all three are
+        // set, else zero.
+        const double zero3[3] = { 0.0, 0.0, 0.0 };
+        double fbat_vobs[3] = { 0.0, 0.0, 0.0 };
+        if (ssb_satellite) {
+            const ParameterValue* tx1 = model.find_parameter("TELX1");
+            const ParameterValue* ty1 = model.find_parameter("TELY1");
+            const ParameterValue* tz1 = model.find_parameter("TELZ1");
+            if (tx1 != nullptr && tx1->is_set && ty1 != nullptr && ty1->is_set
+                && tz1 != nullptr && tz1->is_set) {
+                fbat_vobs[0] = static_cast<double>(tx1->value);
+                fbat_vobs[1] = static_cast<double>(ty1->value);
+                fbat_vobs[2] = static_cast<double>(tz1->value);
+            } else {
+                PHAMETRON_LOG_ERROR(
+                    "pipeline",
+                    "STL_FBAT: setting vobs = 0 (TELX1/TELY1/TELZ1 not all set)");
+            }
+        }
         const SolarWindInput sw_input{ cache.psr_position,
                                        cache.sun_ssb,
-                                       cache.earth_ssb,
-                                       earth_state.state
-                                           + 3, // earth velocity (second pass)
-                                       site_coords.observatory_earth,
-                                       site_coords.site_velocity,
+                                       ssb_satellite ? zero3 : cache.earth_ssb,
+                                       ssb_satellite ? fbat_vobs : earth_state.state + 3,
+                                       obs_earth,
+                                       site_vel,
                                        input.observing_frequency_mhz * 1.0e6,
                                        model.config().dilate_freq,
                                        cache.einstein_rate,
@@ -335,15 +538,19 @@ void stage_solar_system(const TimingModel& model,
             dmmodel != nullptr && dmmodel->is_set
                 ? model.numeric_or("DM", 0.0L) + dmmodel_offset_value(model, sat_days)
                 : model.numeric_or("DM", 0.0L) + dmx_step_value(model, sat_days);
+        // dm_delays.C:238-249: DM shapelet events add S(t) to dmval.
+        const double dm_with_shapelets = dm_total + shapelet_dm_at(model, sat_days);
         cache.tdis1_seconds =
-            compute_dispersion_delay(dm_total, sw.observing_frequency_hz);
+            compute_dispersion_delay(dm_with_shapelets, sw.observing_frequency_hz);
 
-        // Tropospheric delay (tropo.C; 0 for the geocentre COE).
-        if (model.config().troposphere) {
-            const TroposphereInput tropo_input{ site.name,
-                                                site.code,
-                                                site.latitude_grs80,
-                                                site.height_grs80,
+        // Tropospheric delay (tropo.C; 0 for the geocentre COE and for
+        // satellite sites: STL_FBAT is skipped explicitly at tropo.C:411,
+        // STL has no zenith vector / observatory entry).
+        if (model.config().troposphere && site_ptr != nullptr) {
+            const TroposphereInput tropo_input{ site_ptr->name,
+                                                site_ptr->code,
+                                                site_ptr->latitude_grs80,
+                                                site_ptr->height_grs80,
                                                 static_cast<double>(
                                                     input.site_arrival_time.days),
                                                 static_cast<double>(utc_mjd),
@@ -569,6 +776,38 @@ void stage_spin_phase(const TimingModel& model,
                         elapsed_ms_since(start));
 }
 
+// --- stage: GWECC phase (sequential eccentric-binary state) ----------------
+//
+// The eccentric-binary GW term (GWsim.C eccRes) maintains a per-pass RK4
+// state that advances TOA by TOA in the order the observations appear in
+// the .tim file (TEMPO2 formResiduals' i loop). It also reads each TOA's
+// residual from the PREVIOUS residual pass, so it cannot live in a stateless
+// PhaseComponent. Called after stage_spin_phase and before residual folding.
+void stage_gwecc_phase(const TimingModel& model,
+                       const std::vector<ToaInput>& toas,
+                       std::vector<ToaCache>& caches,
+                       const std::vector<Seconds>* previous_residuals,
+                       long long traced_index)
+{
+    if (!model.gw().gwecc_set) {
+        return;
+    }
+    const Clock::time_point start = Clock::now();
+    const std::vector<long_double> phase =
+        gwecc_phase_cycles(model, toas, caches, previous_residuals);
+    for (std::size_t i = 0; i < caches.size(); ++i) {
+        caches[i].model_phase_cycles += phase[i];
+        if (static_cast<long long>(i) == traced_index) {
+            char buffer[96];
+            std::snprintf(buffer, sizeof(buffer), "%.17Lg cycles", phase[i]);
+            trace_add(caches[i], "gwecc_phase", std::string("GWECC phaseW = ") + buffer);
+        }
+    }
+    PHAMETRON_LOG_DEBUG("pipeline",
+                        "gwecc_phase completed ({:.2f} ms)",
+                        elapsed_ms_since(start));
+}
+
 // --- stage: residual formation
 // -------------------------------------------------
 
@@ -623,23 +862,32 @@ void stage_residual_formation(const TimingModel& model,
             ToaInput tzr_input;
             tzr_input.site_arrival_time = MJD(tzrmjd->value);
             tzr_input.observatory_id = tzr_site;
+            // refphs.C: obs->freq = TZRFRQ (dispersive/solar-wind terms of
+            // the synthetic observation depend on it).
+            tzr_input.observing_frequency_mhz =
+                static_cast<double>(model.numeric_or("TZRFRQ", 0.0L));
             ToaCache tzr_cache;
             // The TZR synthetic observation runs the SAME stages as a real
             // one — clock corrections first (TEMPO2's TZR obs participates
-            // in clock_corrections exactly like a real TOA).
-            const Observatory& tzr_obs = lookup_observatory(tzr_site);
-            const std::string target_clock = model.config().clk.empty()
-                                                 ? std::string(kDefaultClockTarget)
-                                                 : model.config().clk;
-            const ClockCorrectionResult tzr_corr =
-                compute_clock_corrections(tzr_obs.clock_name,
-                                          target_clock,
-                                          tzr_input.site_arrival_time);
-            tzr_cache.clock_correction_seconds = tzr_corr.total_seconds;
+            // in clock_corrections exactly like a real TOA; STL/STL_FBAT
+            // have clockCorr=0, refphs.C:27-37).
+            double tzr_clock = 0.0;
+            if (!is_satellite_site(tzr_site)) {
+                const Observatory& tzr_obs = lookup_observatory(tzr_site);
+                const std::string target_clock = model.config().clk.empty()
+                                                     ? std::string(kDefaultClockTarget)
+                                                     : model.config().clk;
+                const ClockCorrectionResult tzr_corr =
+                    compute_clock_corrections(tzr_obs.clock_name,
+                                              target_clock,
+                                              tzr_input.site_arrival_time);
+                tzr_clock = tzr_corr.total_seconds;
+            }
+            tzr_cache.clock_correction_seconds = tzr_clock;
 
             std::vector<ToaInput> tzr_toas(1, tzr_input);
             std::vector<ToaCache> tzr_caches(1);
-            tzr_caches[0].clock_correction_seconds = tzr_corr.total_seconds;
+            tzr_caches[0].clock_correction_seconds = tzr_clock;
             stage_solar_system(model,
                                *ephemeris,
                                *te,
@@ -678,7 +926,8 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
                                         const std::vector<ToaInput>& toas,
                                         const Ephemeris* ephemeris,
                                         long long traced_index,
-                                        std::vector<StageTiming>* timings)
+                                        std::vector<StageTiming>* timings,
+                                        const std::vector<Seconds>* previous_residuals)
 {
     if (toas.empty()) {
         PHAMETRON_THROW(InvalidState, "no TOAs to process");
@@ -784,6 +1033,11 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
     // does this in preProcessSimple.C "CHECK JUMPS", before any residuals.
     timed("match_jumps", [&]() { match_jumps(model, toas, caches); });
     timed("spin_phase", [&]() { stage_spin_phase(model, caches, traced_index); });
+    if (model.gw().gwecc_set) {
+        timed("gwecc_phase", [&]() {
+            stage_gwecc_phase(model, toas, caches, previous_residuals, traced_index);
+        });
+    }
     timed("residual_formation", [&]() {
         stage_residual_formation(model,
                                  ephem,

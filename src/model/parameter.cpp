@@ -263,6 +263,7 @@ void register_core_descriptors(ParameterRegistry& registry)
     {
         ParameterDescriptor d;
         d.name = "T2C";
+        d.aliases = { "T2CMETHOD" }; // TEMPO2 readParfile spelling
         d.kind = ParamKind::Config;
         d.description = "Terrestrial-to-celestial transformation: IAU2000B or TEMPO";
         d.apply = &apply_t2c;

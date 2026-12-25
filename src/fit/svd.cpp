@@ -552,23 +552,41 @@ FitSolution solve_least_squares_svd(const DesignMatrix& design, bool rescale_by_
     solution.chi_squared = static_cast<double>(chi_squared);
 
     // Covariance = V diag(1/values^2) V^T; errors = sqrt(diagonal), rescaled by
-    // sqrt(reduced chi-squared) when requested.
+    // sqrt(reduced chi-squared) when requested. The full unscaled matrix is
+    // kept in solution.covariance (TKfit's cvm, written by -writeres).
     const long_double rescale =
         (rescale_by_chisq && nrows > nparams)
             ? std::sqrt(chi_squared / static_cast<long_double>(nrows - nparams))
             : 1.0L;
+    solution.covariance.assign(static_cast<std::size_t>(nparams)
+                                   * static_cast<std::size_t>(nparams),
+                               0.0);
     for (int i = 0; i < nparams; ++i) {
         long_double diagonal = 0.0L;
-        for (int k = 0; k < nparams; ++k) {
-            if (values[static_cast<std::size_t>(k)] == 0.0L) {
-                continue;
-            }
-            const long_double weight = 1.0L
+        for (int j = 0; j <= i; ++j) {
+            long_double sum = 0.0L;
+            for (int k = 0; k < nparams; ++k) {
+                if (values[static_cast<std::size_t>(k)] == 0.0L) {
+                    continue;
+                }
+                const long_double wt = 1.0L
                                        / (values[static_cast<std::size_t>(k)]
                                           * values[static_cast<std::size_t>(k)]);
-            const long_double vi =
-                v_matrix[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)];
-            diagonal += vi * vi * weight;
+                sum +=
+                    v_matrix[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)]
+                    * v_matrix[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)]
+                    * wt;
+            }
+            if (i == j) {
+                diagonal = sum;
+            }
+            const double value = static_cast<double>(sum);
+            solution.covariance[static_cast<std::size_t>(i)
+                                    * static_cast<std::size_t>(nparams)
+                                + static_cast<std::size_t>(j)] = value;
+            solution.covariance[static_cast<std::size_t>(j)
+                                    * static_cast<std::size_t>(nparams)
+                                + static_cast<std::size_t>(i)] = value;
         }
         solution.uncertainties[static_cast<std::size_t>(i)] =
             static_cast<double>(std::sqrt(std::fabs(diagonal)) * rescale);

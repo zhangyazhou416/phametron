@@ -91,6 +91,14 @@ void print_trace(long long trace_index,
                  const std::vector<ToaInput>& toas,
                  const std::vector<ToaCache>& caches);
 
+/// Print the --list report: loaded parameters plus an observation /
+/// ephemeris / extra-delay table (pham-format counterpart of the
+/// reference's displayParameters; see docs/DEVIATIONS.md). `caches` may be
+/// empty, in which case the per-TOA tables are omitted.
+void print_parameter_listing(const TimingModel& model,
+                             const std::vector<ToaInput>& toas,
+                             const std::vector<ToaCache>& caches);
+
 /// Log the prefit/postfit residual summary line (mean and rms, us).
 void log_residual_summary(const std::vector<ToaInput>& toas,
                           const std::vector<ToaCache>& caches,

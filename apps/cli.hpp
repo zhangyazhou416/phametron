@@ -50,6 +50,9 @@ struct Options {
     std::string select_file;               // --select
     std::string modify_file;               // --modify
     bool debug = false;                    // --debug
+    bool writeres_flag = false;            // --writeres (fit diagnostics)
+    bool all_info = false;                 // --allInfo (warnings verbosity)
+    bool list_params = false;              // --list (parameter/observation dump)
     bool tcheck = false;                   // --tcheck (stage timing table)
     bool reminder = false;                 // --reminder (append T2command.input)
     bool all_par_tim = false;              // --allParTim (pair every par with its tim)

@@ -111,13 +111,23 @@ long_double ifunc_component_phase(const TimingModel& model,
 /// (dm_delays.C:198), or NaN-equivalent 0 when the table is absent.
 double dmmodel_offset_value(const TimingModel& model, double sat_days);
 
-/// The TEL_DX/DY/Z interpolated offsets (get_obsCoord.C:243-310): fills
-/// dx/dy/dz with the values to ADD to the observatory position (metres).
+/// The TEL_DX/DY/Z interpolated offsets (get_obsCoord.C:243-310, satellite
+/// branch): fills dx/dy/dz with the values to ADD to the observatory
+/// position in light seconds (raw table values, no unit conversion).
 void tel_offset_values(const TimingModel& model,
                        double sat_days,
                        double& dx,
                        double& dy,
                        double& dz);
+
+/// readEphemeris.C:402-450: the TEL_DX/DY/DZ tables' linear interpolation
+/// (selector mode ignored in this second application) added to earth_ssb
+/// for every observation, satellites included.
+void tel_offset_earth_ssb(const TimingModel& model,
+                          double sat_days,
+                          double& dx,
+                          double& dy,
+                          double& dz);
 
 /// The phase component for the IFUNC table.
 class IfuncComponent final : public PhaseComponent

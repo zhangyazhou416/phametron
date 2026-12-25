@@ -28,6 +28,8 @@
 #include "phametron/predict/chebyshev.hpp"
 #include "phametron/predict/polyco.hpp"
 
+#include "internal/log_macros.hpp"
+
 #include <CLI/CLI.hpp>
 
 #include <algorithm>
@@ -174,6 +176,13 @@ int main(int argc, char** argv)
             for (SessionModel& entry : session) {
                 phametron::cli::merge_global_par(entry.model, options.global_par);
             }
+            if (options.list_params) {
+                for (SessionModel& entry : session) {
+                    phametron::cli::print_parameter_listing(entry.model,
+                                                            entry.tim.toas,
+                                                            entry.caches);
+                }
+            }
 
             const bool do_fit =
                 !options.nofit && phametron::has_fitted_parameters(session[0].model);
@@ -181,12 +190,29 @@ int main(int argc, char** argv)
                 for (long long iteration = 0; iteration < nits; ++iteration) {
                     std::vector<phametron::DesignMatrix> designs;
                     for (SessionModel& entry : session) {
-                        entry.caches = phametron::compute_residuals(entry.model,
-                                                                    entry.tim.toas,
-                                                                    ephemeris.get());
+                        std::vector<phametron::Seconds> previous(entry.tim.toas.size());
+                        if (entry.caches.size() == entry.tim.toas.size()) {
+                            for (std::size_t i = 0; i < entry.tim.toas.size(); ++i) {
+                                previous[i] = entry.caches[i].residual;
+                            }
+                        }
+                        entry.caches = phametron::compute_residuals(
+                            entry.model,
+                            entry.tim.toas,
+                            ephemeris.get(),
+                            -1,
+                            nullptr,
+                            entry.caches.empty() ? nullptr : &previous);
                         designs.push_back(phametron::build_design_matrix(entry.model,
                                                                          entry.tim.toas,
                                                                          entry.caches));
+                    }
+                    if (options.writeres_flag) {
+                        // t2Fit writes param.labels for each pulsar before
+                        // the global solve; no per-pulsar diagnostics exist.
+                        for (const phametron::DesignMatrix& design : designs) {
+                            phametron::write_param_labels_file(design, "param.labels");
+                        }
                     }
                     const phametron::GlobalFitSolution global =
                         phametron::solve_global_fit(std::move(designs),
@@ -216,12 +242,20 @@ int main(int argc, char** argv)
             }
             for (std::size_t m = 0; m < session.size(); ++m) {
                 SessionModel& entry = session[m];
+                std::vector<phametron::Seconds> previous(entry.tim.toas.size());
+                if (do_fit && entry.caches.size() == entry.tim.toas.size()) {
+                    for (std::size_t i = 0; i < entry.tim.toas.size(); ++i) {
+                        previous[i] = entry.caches[i].residual;
+                    }
+                }
                 entry.caches = phametron::compute_residuals(
                     entry.model,
                     entry.tim.toas,
                     ephemeris.get(),
                     options.trace_index,
-                    options.tcheck ? &entry.timings : nullptr);
+                    options.tcheck ? &entry.timings : nullptr,
+                    (do_fit && previous.size() == entry.tim.toas.size()) ? &previous
+                                                                         : nullptr);
                 if (options.tcheck) {
                     phametron::cli::print_stage_timings(entry.timings);
                 }
@@ -309,13 +343,26 @@ int main(int argc, char** argv)
             const bool do_fit = !options.nofit && phametron::has_fitted_parameters(model);
             std::vector<phametron::ToaCache> caches;
             std::vector<phametron::StageTiming> timings; // filled when -tcheck
+            std::vector<phametron::Seconds> previous_residuals;
             if (do_fit) {
                 for (long long iteration = 0; iteration < nits; ++iteration) {
                     // residuals at the current model
-                    caches = phametron::compute_residuals(model,
-                                                          tim.toas,
-                                                          ephemeris.get(),
-                                                          options.trace_index);
+                    caches = phametron::compute_residuals(
+                        model,
+                        tim.toas,
+                        ephemeris.get(),
+                        options.trace_index,
+                        nullptr,
+                        previous_residuals.empty() ? nullptr : &previous_residuals);
+                    previous_residuals.resize(caches.size());
+                    for (std::size_t k = 0; k < caches.size(); ++k) {
+                        previous_residuals[k] = caches[k].residual;
+                    }
+                    if (options.list_params && iteration == 0) {
+                        // tempo2.C:559: displayParameters(13, ...) runs once,
+                        // after the initial residuals and before the fit.
+                        phametron::cli::print_parameter_listing(model, tim.toas, caches);
+                    }
                     // linearised design matrix (derivatives wrt each fit parameter)
                     const phametron::DesignMatrix design =
                         phametron::build_design_matrix(model, tim.toas, caches);
@@ -346,17 +393,36 @@ int main(int argc, char** argv)
                             row_freqs.push_back(tim.toas[obs].observing_frequency_mhz);
                         }
                     }
+                    // The whitened system: the -dcf path forward-substitutes
+                    // through the Cholesky factor (and feeds the solver);
+                    // the plain path divides by the diagonal errors. -writeres
+                    // also dumps this boxed form as white_data/white_designMatrix.
+                    phametron::DesignMatrix whitened;
+                    if (gls_fit) {
+                        whitened =
+                            phametron::whiten_design_gls(design,
+                                                         options.covariance_file,
+                                                         row_sats,
+                                                         row_freqs,
+                                                         model.config().pulsar_name);
+                    } else if (options.writeres_flag) {
+                        whitened = phametron::whiten_design_diagonal(design);
+                    }
                     const phametron::FitSolution solution =
-                        gls_fit ? phametron::solve_least_squares_gls(
-                            design,
-                            options.covariance_file,
-                            !options.norescale,
-                            row_sats,
-                            row_freqs,
-                            model.config().pulsar_name)
+                        gls_fit ? phametron::solve_least_squares_svd(whitened,
+                                                                     !options.norescale)
                                 : phametron::solve_least_squares(design,
                                                                  !options.norescale,
                                                                  solver);
+                    if (options.writeres_flag) {
+                        // TKfit.C's writeResiduals block: param.labels,
+                        // prefit.res, design.matrix, constraints.matrix,
+                        // postfit.res, param.vals, cov.matrix.
+                        phametron::write_fit_diagnostic_files(design, whitened, solution);
+                        PHAMETRON_LOG_INFO("cli",
+                                           "wrote -writeres diagnostics to the "
+                                           "current directory");
+                    }
                     phametron::apply_parameter_updates(model, design, solution);
                     // t2fit_postfit: the Fourier-GP realisation's polynomial
                     // projection leaves F0/F1/DM before the next iteration's
@@ -364,12 +430,13 @@ int main(int argc, char** argv)
                     phametron::subtract_tn_poly(model, tim.toas, caches);
                 }
                 // post-fit residuals at the updated parameters
-                caches =
-                    phametron::compute_residuals(model,
-                                                 tim.toas,
-                                                 ephemeris.get(),
-                                                 options.trace_index,
-                                                 options.tcheck ? &timings : nullptr);
+                caches = phametron::compute_residuals(
+                    model,
+                    tim.toas,
+                    ephemeris.get(),
+                    options.trace_index,
+                    options.tcheck ? &timings : nullptr,
+                    previous_residuals.empty() ? nullptr : &previous_residuals);
                 phametron::cli::log_fit_result(tim.toas, caches, nits);
             } else {
                 // prefit residuals only (-nofit or nothing to fit)
@@ -379,6 +446,26 @@ int main(int argc, char** argv)
                                                  ephemeris.get(),
                                                  options.trace_index,
                                                  options.tcheck ? &timings : nullptr);
+                if (model.gw().gwecc_set) {
+                    // TEMPO2's main loop always calls formResiduals twice;
+                    // the second pass's GWECC eccRes reads obsn.residual from
+                    // the first pass. Re-run with those residuals so the
+                    // reported prefit residuals match the reference.
+                    std::vector<phametron::Seconds> first_pass(caches.size());
+                    for (std::size_t k = 0; k < caches.size(); ++k) {
+                        first_pass[k] = caches[k].residual;
+                    }
+                    caches =
+                        phametron::compute_residuals(model,
+                                                     tim.toas,
+                                                     ephemeris.get(),
+                                                     options.trace_index,
+                                                     options.tcheck ? &timings : nullptr,
+                                                     &first_pass);
+                }
+                if (options.list_params) {
+                    phametron::cli::print_parameter_listing(model, tim.toas, caches);
+                }
             }
 
             // --- 5. report + outputs ---------------------------------------

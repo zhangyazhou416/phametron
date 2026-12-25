@@ -75,6 +75,27 @@ int main()
     CHECK(tim3.toas[0].flags[1].name == "fe" && tim3.toas[0].flags[1].value == "L-wide");
     std::remove(path3.c_str());
 
+    testkit::section("negative numeric flag values are values, not flags");
+    {
+        // TEMPO2 readTimfile.C treats '-' as a flag start only when the next
+        // character is not a digit; -tely -2000000 keeps its negative value.
+        const std::string path4 =
+            write_temp_tim("FORMAT 1\n"
+                           "a.rf 1400.000 55264.371234567891 13.48 STL "
+                           "-telx 1000000 -tely -2000000 -telz 500000\n",
+                           "fmt1negflags");
+        const TimFile tim4 = read_tim_file(path4);
+        CHECK(tim4.toas.size() == 1);
+        CHECK(tim4.toas[0].flags.size() == 3);
+        CHECK(tim4.toas[0].flags[0].name == "telx"
+              && tim4.toas[0].flags[0].value == "1000000");
+        CHECK(tim4.toas[0].flags[1].name == "tely"
+              && tim4.toas[0].flags[1].value == "-2000000");
+        CHECK(tim4.toas[0].flags[2].name == "telz"
+              && tim4.toas[0].flags[2].value == "500000");
+        std::remove(path4.c_str());
+    }
+
     testkit::section("error paths");
 
     // Unknown directive is a warning, not an error; unimplemented ones throw.

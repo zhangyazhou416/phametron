@@ -85,51 +85,110 @@ double t2_calc_dh(double ae, double h3, double h4, int nharm)
 
 } // namespace
 
-long_double T2Model::delay_seconds(const TimingContext& ctx) const
+namespace {
+
+/// Companion-indexed parameter access (T2model.C getParameter(psr,param,com)):
+/// companion 0 uses the plain parameter name, companion k>=1 the `_<k+1>`
+/// suffixed parameters (PB_2, T0_2, A1_2, ECC_2, OM_2, PBDOT_2, XDOT_2,
+/// X2DOT_2 — the only ones readParfile indexes by companion).
+const ParameterValue*
+t2_companion_parameter(const TimingModel& model, const std::string& base, int com)
 {
-    const TimingModel& model = ctx.model;
-    const MJD bbat = ctx.cache.barycentric_arrival_time;
+    if (com == 0) {
+        return model.find_parameter(base);
+    }
+    std::string name = base;
+    if (base == "A1DOT") {
+        name = "XDOT";
+    } else if (base == "A2DOT") {
+        name = "X2DOT";
+    }
+    name += "_" + std::to_string(com + 1);
+    return model.find_parameter(name);
+}
+
+double t2_companion_value(const TimingModel& model, const std::string& base, int com)
+{
+    const ParameterValue* p = t2_companion_parameter(model, base, com);
+    return (p != nullptr && p->is_set) ? static_cast<double>(p->value) : 0.0;
+}
+
+bool t2_companion_set(const TimingModel& model, const std::string& base, int com)
+{
+    const ParameterValue* p = t2_companion_parameter(model, base, com);
+    return p != nullptr && p->is_set;
+}
+
+/// Reference nCompanion: PB sets 1, PB_n raises it to n (n = 2..4).
+int t2_companion_count(const TimingModel& model)
+{
+    int n = 0;
+    if (t2_companion_set(model, "PB", 0)) {
+        n = 1;
+    }
+    for (int k = 2; k <= 4; ++k) {
+        if (t2_companion_set(model, "PB", k - 1) && k > n) {
+            n = k;
+        }
+    }
+    return n;
+}
+
+} // namespace
+
+namespace {
+
+double t2_companion_d2bar(const TimingModel& model,
+                          const TimingContext& ctx,
+                          int com,
+                          long_double ct_days)
+{
 
     // --- getPostKeplerian: parameter read-out with unit conversions --------
-    const double pbdot = static_cast<double>(model.numeric_or("PBDOT", 0.0L));
-    const double xpbdot = static_cast<double>(model.numeric_or("XPBDOT", 0.0L));
-    const double pb2dot = static_cast<double>(model.numeric_or("PB2DOT", 0.0L));
-    const double edot = static_cast<double>(model.numeric_or("EDOT", 0.0L));
-    const double xdot = static_cast<double>(model.numeric_or("A1DOT", 0.0L));
-    const double x2dot = static_cast<double>(model.numeric_or("A2DOT", 0.0L));
-    const double dr = static_cast<double>(model.numeric_or("DR", 0.0L));
-    const double dth = static_cast<double>(model.numeric_or("DTH", 0.0L));
-    const double gamma = static_cast<double>(model.numeric_or("GAMMA", 0.0L));
-    const double a0 = static_cast<double>(model.numeric_or("A0", 0.0L));
-    const double b0 = static_cast<double>(model.numeric_or("B0", 0.0L));
-    const double shapmax = static_cast<double>(model.numeric_or("SHAPMAX", 0.0L));
-    const double kom_deg = static_cast<double>(model.numeric_or("KOM", 0.0L));
-    const double kin_deg = static_cast<double>(model.numeric_or("KIN", 0.0L));
-    const double pmra = static_cast<double>(model.numeric_or("PMRA", 0.0L));
-    const double pmdec = static_cast<double>(model.numeric_or("PMDEC", 0.0L));
-    const double px_mas = static_cast<double>(model.numeric_or("PX", 0.0L));
-    const double mtot_sun = static_cast<double>(model.numeric_or("MTOT", 0.0L));
-    const double m2_sun = static_cast<double>(model.numeric_or("M2", 0.0L));
-    const double omdot_deg = static_cast<double>(model.numeric_or("OMDOT", 0.0L));
-    const double eps1dot = static_cast<double>(model.numeric_or("EPS1DOT", 0.0L));
-    const double eps2dot = static_cast<double>(model.numeric_or("EPS2DOT", 0.0L));
+    const double pbdot = static_cast<double>(t2_companion_value(model, "PBDOT", com));
+    const double xpbdot = static_cast<double>(t2_companion_value(model, "XPBDOT", com));
+    const double pb2dot = static_cast<double>(t2_companion_value(model, "PB2DOT", com));
+    const double edot = static_cast<double>(t2_companion_value(model, "EDOT", com));
+    const double xdot = static_cast<double>(t2_companion_value(model, "A1DOT", com));
+    const double x2dot = static_cast<double>(t2_companion_value(model, "A2DOT", com));
+    const double dr = static_cast<double>(t2_companion_value(model, "DR", com));
+    const double dth = static_cast<double>(t2_companion_value(model, "DTH", com));
+    const double gamma = static_cast<double>(t2_companion_value(model, "GAMMA", com));
+    const double a0 = static_cast<double>(t2_companion_value(model, "A0", com));
+    const double b0 = static_cast<double>(t2_companion_value(model, "B0", com));
+    const double shapmax = static_cast<double>(t2_companion_value(model, "SHAPMAX", com));
+    const double kom_deg = static_cast<double>(t2_companion_value(model, "KOM", com));
+    const double kin_deg = static_cast<double>(t2_companion_value(model, "KIN", com));
+    const double pmra = static_cast<double>(t2_companion_value(model, "PMRA", com));
+    const double pmdec = static_cast<double>(t2_companion_value(model, "PMDEC", com));
+    const double px_mas = static_cast<double>(t2_companion_value(model, "PX", com));
+    const double mtot_sun = static_cast<double>(t2_companion_value(model, "MTOT", com));
+    const double m2_sun = static_cast<double>(t2_companion_value(model, "M2", com));
+    const double omdot_deg = static_cast<double>(t2_companion_value(model, "OMDOT", com));
+    const double eps1dot = static_cast<double>(t2_companion_value(model, "EPS1DOT", com));
+    const double eps2dot = static_cast<double>(t2_companion_value(model, "EPS2DOT", com));
 
-    const bool have_ecc =
-        model.find_parameter("ECC") != nullptr && model.find_parameter("ECC")->is_set;
-    const bool have_eps1 =
-        model.find_parameter("EPS1") != nullptr && model.find_parameter("EPS1")->is_set;
+    const bool have_ecc = t2_companion_set(model, "ECC", com);
+    const bool have_eps1 = t2_companion_set(model, "EPS1", com);
     if (!have_ecc && !have_eps1) {
-        PHAMETRON_THROW(ParFileError, "T2 model requires ECC or EPS1 in the .par file");
+        if (com == 0) {
+            PHAMETRON_THROW(ParFileError,
+                            "T2 model requires ECC or EPS1 in the .par file");
+        }
+        PHAMETRON_THROW(
+            ParFileError,
+            "Require eccentricity set or EPS1/EPS2 parameters for companion {}",
+            com + 1);
     }
 
-    const long_double pb_ld = model.numeric_or("PB", 0.0L);
+    const double pb_ld = t2_companion_value(model, "PB", com);
     if (!(pb_ld > 0.0L)) {
         PHAMETRON_THROW(ParFileError, "T2 model requires PB > 0 (got {})", pb_ld);
     }
     const double pb = static_cast<double>(pb_ld * 86400.0L);
     const double an = 2.0 * M_PI / pb;
 
-    double si = static_cast<double>(model.numeric_or("SINI", 0.0L));
+    double si = static_cast<double>(t2_companion_value(model, "SINI", com));
     if (si > 1.0)
         si = 1.0;
     if (si < -1.0)
@@ -142,30 +201,31 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const
     (void)m1;
 
     // Epoch selection: T0 preferred when both set (T2model.C).
-    const bool have_t0 =
-        model.find_parameter("T0") != nullptr && model.find_parameter("T0")->is_set;
+    const bool have_t0 = t2_companion_set(model, "T0", com);
     if (!have_t0 && !have_eps1) {
         // TEMPO2 requires T0 or TASC when ECC is set; EPS1 implies TASC.
-        const ParameterValue* tasc = model.find_parameter("TASC");
+        const ParameterValue* tasc = t2_companion_parameter(model, "TASC", com);
         if (have_ecc || tasc == nullptr || !tasc->is_set) {
             PHAMETRON_THROW(ParFileError,
                             "[T2] T0 or TASC needs to be set in the parameter file");
         }
     }
-    const double t0_or_tasc = have_t0
-                                  ? static_cast<double>(model.numeric_or("T0", 0.0L))
-                                  : static_cast<double>(model.numeric_or("TASC", 0.0L));
+    const double t0_or_tasc =
+        have_t0 ? static_cast<double>(t2_companion_value(model, "T0", com))
+                : static_cast<double>(t2_companion_value(model, "TASC", com));
 
-    const double ct = static_cast<double>(bbat.days);
+    const double ct = static_cast<double>(ct_days);
     double tt0 = (ct - t0_or_tasc) * 86400.0;
 
     // updateParameters: shape-parameter time derivatives.
-    const ParameterValue* ecc_param = model.find_parameter("ECC");
+    const ParameterValue* ecc_param = t2_companion_parameter(model, "ECC", com);
     double ecc = (have_ecc ? ecc_param->value : 0.0L) + edot * tt0;
-    double x = static_cast<double>(model.numeric_or("A1", 0.0L)) + xdot * tt0
+    double x = static_cast<double>(t2_companion_value(model, "A1", com)) + xdot * tt0
                + 0.5 * x2dot * tt0 * tt0;
-    double eps1 = static_cast<double>(model.numeric_or("EPS1", 0.0L)) + eps1dot * tt0;
-    double eps2 = static_cast<double>(model.numeric_or("EPS2", 0.0L)) + eps2dot * tt0;
+    double eps1 =
+        static_cast<double>(t2_companion_value(model, "EPS1", com)) + eps1dot * tt0;
+    double eps2 =
+        static_cast<double>(t2_companion_value(model, "EPS2", com)) + eps2dot * tt0;
 
     if (ecc < 0.0) {
         PHAMETRON_LOG_WARN("model.binary", "T2: eccentricity < 0, setting to 0");
@@ -180,19 +240,16 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const
     }
     const double phase = 2.0 * M_PI * (orbits - norbits);
 
-    const bool kopeikin_active =
-        model.find_parameter("KIN") != nullptr && model.find_parameter("KIN")->is_set
-        && model.find_parameter("KOM") != nullptr && model.find_parameter("KOM")->is_set
-        && ((model.find_parameter("PMRA") != nullptr
-             && model.find_parameter("PMRA")->is_set)
-            || (model.find_parameter("PMDEC") != nullptr
-                && model.find_parameter("PMDEC")->is_set));
+    const bool kopeikin_active = t2_companion_set(model, "KIN", com)
+                                 && t2_companion_set(model, "KOM", com)
+                                 && (t2_companion_set(model, "PMRA", com)
+                                     || t2_companion_set(model, "PMDEC", com));
 
     // KOM-based (epoch-constant) omega basis vectors for the Kopeikin block
     // (T2model.C: sin_omega/cos_omega derive from param_kom, never evolve).
     const double sin_omega_kom = std::sin(kom_deg);
     const double cos_omega_kom = std::cos(kom_deg);
-    double omz = static_cast<double>(model.numeric_or("OM", 0.0L));
+    double omz = static_cast<double>(t2_companion_value(model, "OM", com));
 
     double DAOP = 0.0;
     double DSR = 0.0;
@@ -324,8 +381,7 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const
 
     // --- shape dispatch: brace / Shapiro -------------------------------------
     if (have_ecc) {
-        if (model.find_parameter("SHAPMAX") != nullptr
-            && model.find_parameter("SHAPMAX")->is_set) {
+        if (t2_companion_set(model, "SHAPMAX", com)) {
             // DDS branch inline (T2model.C).
             const double sdds = 1.0 - std::exp(-1.0 * shapmax);
             brace = onemecu - sdds * (sw * cume + sqr1me2 * cw * su);
@@ -435,7 +491,31 @@ long_double T2Model::delay_seconds(const TimingContext& ctx) const
                    + 1.0 * std::pow(anhat, 2) * (std::pow(drep, 2) + 0.5 * dre * drepp))
             + 1.0 * (ds + da + DAOP + DSR + DOP);
     }
-    const double torb = -d2bar;
+    return d2bar;
+}
+
+} // namespace
+
+long_double T2Model::delay_seconds(const TimingContext& ctx) const
+{
+    const TimingModel& model = ctx.model;
+    int companion_count = t2_companion_count(model);
+    if (companion_count <= 0) {
+        companion_count = 1; // keep the single-companion PB error message
+    }
+    const long_double bbat_days = ctx.cache.barycentric_arrival_time.days;
+    double outer_delay = 0.0;
+    double torb = 0.0;
+    // T2model.C param==-1 loop: outer companions first (com = n-1 .. 0).
+    // Each outer companion's d2bar is accumulated in seconds (outer_delay)
+    // and subtracted from bbat as days before the inner companion's epoch.
+    for (int com = companion_count - 1; com >= 0; --com) {
+        const long_double ct_days =
+            bbat_days - static_cast<long_double>(outer_delay / 86400.0);
+        const double d2bar = t2_companion_d2bar(model, ctx, com, ct_days);
+        torb -= d2bar;
+        outer_delay += d2bar;
+    }
     return static_cast<long_double>(torb);
 }
 

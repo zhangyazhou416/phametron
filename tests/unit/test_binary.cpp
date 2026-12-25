@@ -217,6 +217,74 @@ int main()
         }
     }
 
+    testkit::section("T2 multi-companion: PB_2/T0_2 parse + outer delay shift");
+
+    // T2model.C param==-1 loop (2026.10.1 source): companions are processed
+    // outer-first, each outer companion's d2bar (seconds) is subtracted from
+    // bbat as days before the inner companion's epoch. Companion 2 uses the
+    // `_2` suffixed parameters (PB_2, T0_2, A1_2, ECC_2, OM_2).
+    {
+        const std::string multi_path =
+            write_temp_par("PSRJ J0000+0000\nRAJ 00:00:00.0000 0\nDECJ +00:00:00.0000 0\n"
+                           "BINARY T2\n"
+                           "PB 5.74104\nT0 55264.5\nA1 12.5\nECC 0.01\nOM 145.0\n"
+                           "PB_2 200.0\nT0_2 55260.0\nA1_2 5.0\nECC_2 0.05\nOM_2 100.0\n",
+                           "t2_multi");
+        const std::string inner_path =
+            write_temp_par("PSRJ J0000+0000\nRAJ 00:00:00.0000 0\nDECJ +00:00:00.0000 0\n"
+                           "BINARY T2\n"
+                           "PB 5.74104\nT0 55264.5\nA1 12.5\nECC 0.01\nOM 145.0\n",
+                           "t2_multi_inner");
+        const std::string outer_path =
+            write_temp_par("PSRJ J0000+0000\nRAJ 00:00:00.0000 0\nDECJ +00:00:00.0000 0\n"
+                           "BINARY T2\n"
+                           "PB 200.0\nT0 55260.0\nA1 5.0\nECC 0.05\nOM 100.0\n",
+                           "t2_multi_outer");
+        const TimingModel multi = read_par_file(multi_path);
+        CHECK(multi.find_parameter("PB_2") != nullptr
+              && multi.find_parameter("PB_2")->is_set);
+        CHECK(
+            std::fabs(static_cast<double>(multi.find_parameter("T0_2")->value) - 55260.0)
+            < 1e-12);
+        const TimingModel inner_only = read_par_file(inner_path);
+        const TimingModel outer_only = read_par_file(outer_path);
+
+        ToaInput probe;
+        probe.site_arrival_time = MJD(55265.0L);
+        ToaCache cache;
+        cache.barycentric_arrival_time = MJD(55265.0L);
+        cache.barycentric_time_ready = true;
+
+        TimingContext ctx_multi{ multi, probe, cache, 0 };
+        const double multi_delay =
+            static_cast<double>(multi.binary_delay_seconds(ctx_multi));
+
+        TimingContext ctx_outer{ outer_only, probe, cache, 0 };
+        const double outer_delay =
+            static_cast<double>(outer_only.binary_delay_seconds(ctx_outer));
+        // outer_delay passed into the inner companion = d2bar_outer =
+        // -torb_outer; ct = bbat - outer_delay/86400 = bbat + torb_outer/86400.
+        ToaCache shifted_cache = cache;
+        shifted_cache.barycentric_arrival_time =
+            MJD(cache.barycentric_arrival_time.days
+                + static_cast<long_double>(outer_delay) / 86400.0L);
+        TimingContext ctx_inner{ inner_only, probe, shifted_cache, 0 };
+        const double inner_shifted =
+            static_cast<double>(inner_only.binary_delay_seconds(ctx_inner));
+        const double expected = outer_delay + inner_shifted;
+        CHECK(std::fabs(multi_delay - expected) < 1.0e-12);
+
+        // The Doppler shift matters: an unshifted inner orbit would differ.
+        TimingContext ctx_inner_unshifted{ inner_only, probe, cache, 0 };
+        const double inner_unshifted =
+            static_cast<double>(inner_only.binary_delay_seconds(ctx_inner_unshifted));
+        CHECK(std::fabs(inner_shifted - inner_unshifted) > 1.0e-4);
+
+        std::remove(multi_path.c_str());
+        std::remove(inner_path.c_str());
+        std::remove(outer_path.c_str());
+    }
+
     testkit::section("ELL1: small-eccentricity limit");
 
     // ELL1 with EPS1=EPS2=0, M2=0, SINI=0 reduces to dre = x*sin(phase),

@@ -133,6 +133,21 @@ public:
         return out;
     }
 
+    void nutations(double jd_teph, double out[4]) const override
+    {
+        for (int k = 0; k < 4; ++k) {
+            out[k] = 0.0;
+        }
+        // readEphemeris.C:407: jpl_pleph(ephem, jd, 14, 3, nutations, 1).
+        const int rc = jpl_pleph(ephemeris_, jd_teph, 14, 3, out, 1 /* calc_velocity */);
+        if (rc != 0) {
+            PHAMETRON_THROW(EphemerisError,
+                            "ephemeris nutations at JD {} unavailable (rc={})",
+                            jd_teph,
+                            rc);
+        }
+    }
+
     double astronomical_unit_metres_si() const override
     {
         return astronomical_unit_metres_;

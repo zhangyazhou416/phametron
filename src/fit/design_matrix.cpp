@@ -26,7 +26,9 @@
 #include "phametron/fit/noise_model.hpp"
 #include "phametron/model/astrometry.hpp"
 #include "phametron/model/glitch.hpp"
+#include "phametron/model/gw.hpp"
 #include "phametron/model/ifunc_table.hpp"
+#include "phametron/model/shapelet.hpp"
 #include "phametron/model/spindown.hpp"
 #include "phametron/model/timing_model.hpp"
 #include "phametron/model/wave.hpp"
@@ -922,9 +924,9 @@ ColumnFamily fit_column_family(const std::string& name)
     // fitwaves / table columns (dedicated blocks below), never columns of
     // their own.
     if (name == "WAVE_OM" || name == "DMMODEL" || name == "IFUNC" || name == "NE_SW_IFUNC"
-        || name == "TEL_DX" || name == "TEL_DY" || name == "TEL_DZ" || name == "START"
-        || name == "FINISH" || name == "ELONG" || name == "ELAT" || name == "PMELONG"
-        || name == "PMELAT") {
+        || name == "GW_SINGLE" || name == "TEL_DX" || name == "TEL_DY" || name == "TEL_DZ"
+        || name == "START" || name == "FINISH" || name == "ELONG" || name == "ELAT"
+        || name == "PMELONG" || name == "PMELAT") {
         // Range markers / read-time-converted values: no columns (START/
         // FINISH are "not actually fitted for", t2fit.C; ELONG family is
         // converted to RAJ/DECJ at read time).
@@ -1129,6 +1131,11 @@ double fit_column_value(ColumnFamily family, const ColumnContext& ctx)
                 static_cast<double>(ctx.model.position_reference_epoch().days);
             const double delt = (sat - posepoch + (etat + 0.0) / 86400.0) / 36525.0;
             return delt * delt * pmtrans_rcos2;
+        }
+        // GW amplitude columns (t2fit_gw.C): GWM_AMP/A1/A2, GWCS_A1/A2.
+        if (name == "GWM_AMP" || name == "GWM_A1" || name == "GWM_A2" || name == "GWCS_A1"
+            || name == "GWCS_A2") {
+            return gw_fit_column(ctx.model, ctx.toa, ctx.cache, name, 0);
         }
         // Binary parameters dispatch to the model's derivative branch
         // (t2FitFunc_binaryModels).
@@ -1924,10 +1931,43 @@ DesignMatrix build_design_matrix(TimingModel& model,
                                 }
                                 weight = w_cm * static_cast<double>(w);
                             }
+                        } else if (r.kind == DmmodelConstraintRow::Kind::CwPx) {
+                            if (column.parameter_name == "DMMODELCM" && el < n_cm) {
+                                // consFunc_dmmodel_cw_year case 6: solar
+                                // apex direction model relative to 52995.0.
+                                // LD_PI is M_PIq in the reference (quad/80-bit
+                                // constant) — use the full-precision literal.
+                                constexpr long_double kPiLd =
+                                    3.14159265358979323846264338327950288L;
+                                // dmoffsCM_mjd is a double array in the
+                                // reference: the epoch subtraction is double
+                                // arithmetic before promotion to longdouble.
+                                const long_double t =
+                                    static_cast<double>(table.cm_mjd[el]) - 52995.0;
+                                const long_double x = 2.0L * kPiLd * t / 365.25L;
+                                const double s[3] = {
+                                    static_cast<double>(-500.0L * std::sin(x)),
+                                    static_cast<double>(450.0L * std::cos(x)),
+                                    static_cast<double>(200.0L * std::cos(x))
+                                };
+                                const PulsarSkyState sky = compute_sky_state(model);
+                                const double dot_ps = sky.position[0] * s[0]
+                                                      + sky.position[1] * s[1]
+                                                      + sky.position[2] * s[2];
+                                const double ps_sq = sky.position[0] * sky.position[0]
+                                                     + sky.position[1] * sky.position[1]
+                                                     + sky.position[2] * sky.position[2];
+                                const double s_sq =
+                                    s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
+                                const double rc = dot_ps / std::sqrt(ps_sq * s_sq);
+                                weight = w_cm * rc;
+                            }
                         } else { // Year
                             if (column.parameter_name == "DMMODELCM" && el < n_cm) {
+                                constexpr long_double kPiLd =
+                                    3.14159265358979323846264338327950288L;
                                 const long_double t = table.cm_mjd[el] - pepoch_dm;
-                                const long_double x = 2.0L * M_PI * t / 365.25L;
+                                const long_double x = 2.0L * kPiLd * t / 365.25L;
                                 long_double f = 0.0L;
                                 switch (r.order) {
                                 case 0:
@@ -2035,6 +2075,59 @@ DesignMatrix build_design_matrix(TimingModel& model,
                         design.columns[j].values.push_back(weight);
                     }
                 }
+            }
+        }
+    }
+
+    // --- TNShapeletEvent columns (t2fit.C param_shapevent) -------------------
+    // One column per coefficient of every event whose fit flag is 1; the
+    // element counter is ishape * 10 + icoef (MAX_TNShapeCoef).
+    for (std::size_t ishape = 0; ishape < model.shapelets().size(); ++ishape) {
+        const ShapeletEvent& event = model.shapelets()[ishape];
+        if (event.fitflag != 1) {
+            continue;
+        }
+        if (design.data_rows == 0) {
+            design.data_rows = nfit;
+        }
+        for (int icoef = 0; icoef < event.n; ++icoef) {
+            FitColumn column;
+            column.parameter_name = "SHAPEVENT";
+            column.element = static_cast<int>(ishape) * kMaxShapeletCoef + icoef;
+            column.values.assign(design.residuals.size(), 0.0);
+            for (std::size_t row = 0; row < nfit; ++row) {
+                const std::size_t obs = design.observation_indices[row];
+                column.values[row] = shapelet_column_value(
+                    event,
+                    icoef,
+                    static_cast<double>(caches[obs].barycentric_arrival_time.days),
+                    caches[obs].freq_ssb_hz);
+            }
+            design.columns.push_back(std::move(column));
+        }
+    }
+
+    // --- GW_SINGLE columns (t2fit.C param_gwsingle: 4 columns) ---------------
+    // The four aplus/across real/imaginary components riding on one fitted
+    // GW_SINGLE gate parameter.
+    {
+        const ParameterValue* gate = model.find_parameter("GW_SINGLE");
+        const bool fitted = gate != nullptr && gate->is_set && gate->is_fitted;
+        if (fitted && model.gw().gwsingle_set) {
+            if (design.data_rows == 0) {
+                design.data_rows = nfit;
+            }
+            for (int k = 0; k < 4; ++k) {
+                FitColumn column;
+                column.parameter_name = "GW_SINGLE";
+                column.element = k;
+                column.values.assign(design.residuals.size(), 0.0);
+                for (std::size_t row = 0; row < nfit; ++row) {
+                    const std::size_t obs = design.observation_indices[row];
+                    column.values[row] =
+                        gw_fit_column(model, toas[obs], caches[obs], "GW_SINGLE", k);
+                }
+                design.columns.push_back(std::move(column));
             }
         }
     }
@@ -2202,6 +2295,319 @@ void write_design_matrix(const DesignMatrix& design, const std::string& path)
         std::fprintf(out, "\n");
     }
     std::fclose(out);
+}
+
+namespace {
+
+std::string lower_ascii(std::string text)
+{
+    for (char& c : text) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return text;
+}
+
+std::string glitch_label(const GlitchParamRef& ref)
+{
+    switch (ref.kind) {
+    case GlitchParamKind::Epoch:
+        return "param_glep";
+    case GlitchParamKind::Phase:
+        return "param_glph";
+    case GlitchParamKind::Freq:
+        return "param_glf0";
+    case GlitchParamKind::FreqDot:
+        return "param_glf1";
+    case GlitchParamKind::FreqDot2:
+        return "param_glf2";
+    case GlitchParamKind::Tau:
+        return ref.family == 0   ? "param_gltd"
+               : ref.family == 1 ? "param_gltd2"
+                                 : "param_gltd3";
+    case GlitchParamKind::Decay:
+        return ref.family == 0   ? "param_glf0d"
+               : ref.family == 1 ? "param_glf0d2"
+                                 : "param_glf0d3";
+    case GlitchParamKind::None:
+        break;
+    }
+    return "param_glf0";
+}
+
+} // namespace
+
+FitColumnLabel fit_column_label(const DesignMatrix& design, std::size_t column_index)
+{
+    const FitColumn& column = design.columns[column_index];
+    const std::string& name = column.parameter_name;
+    const int element = column.element;
+    auto make = [](std::string label, int counter) {
+        return FitColumnLabel{ std::move(label), counter };
+    };
+
+    // Virtual / marker parameters.
+    if (name == "ZERO") {
+        return make("param_ZERO", 0);
+    }
+    // Spin-frequency derivatives F0, F1, ...
+    if (name.size() > 1 && name[0] == 'F' && all_digits(name.substr(1))) {
+        return make("param_f", std::stoi(name.substr(1)));
+    }
+    // Jumps (param_JUMP, 1-based jump number as the counter).
+    if (name.rfind("JUMP", 0) == 0 && name.size() > 4 && all_digits(name.substr(4))) {
+        return make("param_JUMP", std::stoi(name.substr(4)));
+    }
+    // DMX steps DMX_0001 ... (0-based array index).
+    if (name.rfind("DMX_", 0) == 0 && name.size() == 8 && all_digits(name.substr(4))) {
+        return make("param_dmx", std::stoi(name.substr(4)) - 1);
+    }
+    // Glitch parameters GLF0_n, GLPH_n, ... (0-based array index).
+    const GlitchParamRef glitch = parse_glitch_parameter(name);
+    if (glitch.kind != GlitchParamKind::None) {
+        return make(glitch_label(glitch), glitch.index - 1);
+    }
+    // Orbital-frequency polynomial FB0..FB19.
+    if (name.size() > 2 && name.rfind("FB", 0) == 0 && all_digits(name.substr(2))) {
+        return make("param_fb", std::stoi(name.substr(2)));
+    }
+    // BTJ orbital jumps BPJEP_1 ... (0-based).
+    if (name.rfind("BPJ", 0) == 0) {
+        const std::size_t underscore = name.find('_');
+        if (underscore != std::string::npos && all_digits(name.substr(underscore + 1))) {
+            return make("param_" + lower_ascii(name.substr(0, underscore)),
+                        std::stoi(name.substr(underscore + 1)) - 1);
+        }
+    }
+    // Telescope-position Maclaurin parameters TELX/TELX1/TELX2/TELX3.
+    if (name.rfind("TELX", 0) == 0 || name.rfind("TELY", 0) == 0
+        || name.rfind("TELZ", 0) == 0) {
+        const int axis = name[3] == 'X' ? 0 : (name[3] == 'Y' ? 1 : 2);
+        const std::string label =
+            axis == 0 ? "param_telx" : (axis == 1 ? "param_tely" : "param_telz");
+        const int counter = name.size() == 4 ? 0 : std::stoi(name.substr(4));
+        return make(label, counter);
+    }
+    // Telescope-position offsets TEL_DX/DY/DZ.
+    if (name == "TEL_DX" || name == "TEL_DY" || name == "TEL_DZ") {
+        return make("param_" + lower_ascii(name), element);
+    }
+    // DMMODEL table entries: DM entries k, then CM entries (dm_count + k).
+    if (name == "DMMODELDM") {
+        return make("param_dmmodel", element);
+    }
+    if (name == "DMMODELCM") {
+        int dm_count = 0;
+        for (const FitColumn& other : design.columns) {
+            if (other.parameter_name == "DMMODELDM") {
+                ++dm_count;
+            }
+        }
+        return make("param_dmmodel", dm_count + element);
+    }
+    if (name == "IFUNC") {
+        return make("param_ifunc", element);
+    }
+    if (name == "NE_SW_IFUNC") {
+        return make("param_ne_sw_ifunc", element);
+    }
+    if (name == "SHAPEVENT") {
+        return make("param_shapevent", element);
+    }
+    if (name == "GW_SINGLE") {
+        return make("param_gwsingle", element);
+    }
+    // GW amplitude families: A1 and AMP are element 0, A2 element 1.
+    if (name == "GWM_AMP" || name == "GWM_A1") {
+        return make("param_gwm_amp", 0);
+    }
+    if (name == "GWM_A2") {
+        return make("param_gwm_amp", 1);
+    }
+    if (name == "GWCS_A1") {
+        return make("param_gwcs_amp", 0);
+    }
+    if (name == "GWCS_A2") {
+        return make("param_gwcs_amp", 1);
+    }
+    if (name == "GWB_AMP" || name == "GWB_A1") {
+        return make("param_gwb_amp", 0);
+    }
+    if (name == "GWB_A2") {
+        return make("param_gwb_amp", 1);
+    }
+    // fitwaves columns: counter kk, even = cos, odd = sin.
+    if (name == "WAVECOS") {
+        return make("param_wave_om", 2 * element);
+    }
+    if (name == "WAVESIN") {
+        return make("param_wave_om", 2 * element + 1);
+    }
+    // TempoNest / noise families.
+    if (name == "JITTER") {
+        return make("param_jitter", element);
+    }
+    if (name == "TNREDSIN") {
+        return make("param_red_sin", element);
+    }
+    if (name == "TNREDCOS") {
+        return make("param_red_cos", element);
+    }
+    if (name == "TNREDDMSIN") {
+        return make("param_red_dm_sin", element);
+    }
+    if (name == "TNREDDMCOS") {
+        return make("param_red_dm_cos", element);
+    }
+    if (name == "TNCHROMSIN") {
+        return make("param_red_chrom_sin", element);
+    }
+    if (name == "TNCHROMCOS") {
+        return make("param_red_chrom_cos", element);
+    }
+    if (name == "SWGPSIN") {
+        return make("param_swgp_sin", element);
+    }
+    if (name == "SWGPCOS") {
+        return make("param_swgp_cos", element);
+    }
+    if (name == "TNBANDSIN") {
+        return make("param_band_red_sin", element);
+    }
+    if (name == "TNBANDCOS") {
+        return make("param_band_red_cos", element);
+    }
+    if (name == "TNGROUPSIN") {
+        return make("param_group_red_sin", element);
+    }
+    if (name == "TNGROUPCOS") {
+        return make("param_group_red_cos", element);
+    }
+    // Dispersion-frequency parameters FD<k> (param_fd, element k-1).
+    if (name.size() > 2 && name.rfind("FD", 0) == 0 && all_digits(name.substr(2))) {
+        return make("param_fd", std::stoi(name.substr(2)) - 1);
+    }
+    // Everything else (astrometry, DM, binary models, ...) is the lowercase
+    // parameter name after the "param_" prefix.
+    return make("param_" + lower_ascii(name), element);
+}
+
+DesignMatrix whiten_design_diagonal(const DesignMatrix& design)
+{
+    DesignMatrix whitened = design;
+    const std::size_t ndata = design.data_row_count();
+    for (std::size_t i = 0; i < ndata; ++i) {
+        const double error_i = design.errors[i];
+        whitened.residuals[i] = design.residuals[i] / error_i;
+    }
+    for (FitColumn& column : whitened.columns) {
+        for (std::size_t i = 0; i < ndata; ++i) {
+            column.values[i] = column.values[i] / design.errors[i];
+        }
+    }
+    for (std::size_t i = 0; i < ndata; ++i) {
+        whitened.errors[i] = 1.0;
+    }
+    return whitened;
+}
+
+void write_param_labels_file(const DesignMatrix& design, const std::string& path)
+{
+    std::FILE* out = std::fopen(path.c_str(), "w");
+    if (out == nullptr) {
+        PHAMETRON_THROW(IoError, "cannot open param.labels file '{}'", path);
+    }
+    for (std::size_t ip = 0; ip < design.columns.size(); ++ip) {
+        const FitColumnLabel label = fit_column_label(design, ip);
+        std::fprintf(out, "%zu %s %d\n", ip, label.label.c_str(), label.counter);
+    }
+    std::fclose(out);
+}
+
+void write_fit_diagnostic_files(const DesignMatrix& design,
+                                const DesignMatrix& whitened,
+                                const FitSolution& solution)
+{
+    const std::size_t nrows = design.residuals.size();
+    const std::size_t ndata = design.data_row_count();
+    const std::size_t nparams = design.columns.size();
+    const std::size_t nconstraints = nrows - ndata;
+
+    // --- prefit.res / design.matrix / constraints.matrix (TKfit.C, before
+    // the solve; identical content once the solution is known). ---
+    if (std::FILE* out = std::fopen("prefit.res", "w")) {
+        for (std::size_t i = 0; i < ndata; ++i) {
+            std::fprintf(out,
+                         "%zu %lg %lg\n",
+                         i,
+                         design.residuals[i],
+                         whitened.residuals[i]);
+        }
+        std::fclose(out);
+    }
+    if (std::FILE* out = std::fopen("design.matrix", "w")) {
+        for (std::size_t i = 0; i < ndata; ++i) {
+            for (std::size_t j = 0; j < nparams; ++j) {
+                std::fprintf(out,
+                             "%zu %zu %lg %lg\n",
+                             i,
+                             j,
+                             design.columns[j].values[i],
+                             whitened.columns[j].values[i]);
+            }
+            std::fprintf(out, "\n");
+        }
+        std::fclose(out);
+    }
+    if (std::FILE* out = std::fopen("constraints.matrix", "w")) {
+        for (std::size_t ic = 0; ic < nconstraints; ++ic) {
+            const std::size_t row = ndata + ic;
+            for (std::size_t j = 0; j < nparams; ++j) {
+                std::fprintf(out, "%zu %zu %lg\n", ic, j, design.columns[j].values[row]);
+            }
+            std::fprintf(out, "\n");
+        }
+        std::fclose(out);
+    }
+    write_param_labels_file(design, "param.labels");
+
+    // --- postfit.res (data - design * outP, raw and whitened) ---
+    if (std::FILE* out = std::fopen("postfit.res", "w")) {
+        for (std::size_t i = 0; i < ndata; ++i) {
+            double sum = 0.0;
+            double sum_w = 0.0;
+            for (std::size_t j = 0; j < nparams && j < solution.updates.size(); ++j) {
+                sum += design.columns[j].values[i] * solution.updates[j];
+                sum_w += whitened.columns[j].values[i] * solution.updates[j];
+            }
+            std::fprintf(out,
+                         "%zu %lg %lg\n",
+                         i,
+                         design.residuals[i] - sum,
+                         whitened.residuals[i] - sum_w);
+        }
+        std::fclose(out);
+    }
+    // --- param.vals: the solved scaled updates ---
+    if (std::FILE* out = std::fopen("param.vals", "w")) {
+        for (double value : solution.updates) {
+            std::fprintf(out, "%g\n", value);
+        }
+        std::fclose(out);
+    }
+    // --- cov.matrix: unscaled covariance (TKfit.C writes cvm before the
+    // error rescale). Skipped when the solver did not expose one. ---
+    if (!solution.covariance.empty() && solution.nparams > 0) {
+        if (std::FILE* out = std::fopen("cov.matrix", "w")) {
+            const std::size_t n = solution.nparams;
+            for (std::size_t i = 0; i < n; ++i) {
+                for (std::size_t j = 0; j < n; ++j) {
+                    std::fprintf(out, "%g ", solution.covariance[i * n + j]);
+                }
+                std::fprintf(out, "\n");
+            }
+            std::fclose(out);
+        }
+    }
 }
 
 bool has_fitted_parameters(const TimingModel& model)

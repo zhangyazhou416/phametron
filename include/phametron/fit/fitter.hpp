@@ -69,6 +69,11 @@ struct FitSolution {
     double chi_squared = 0;            ///< post-fit chi-squared
     unsigned int ndata = 0;
     unsigned int nparams = 0;
+    /// Unscaled covariance matrix, row-major nparams x nparams (the
+    /// reference's cvm before the sqrt(reduced chisq) rescale — TKfit.C
+    /// writes it raw in -writeres cov.matrix). Empty when not available
+    /// (e.g. the detangled per-model solution of a -global fit).
+    std::vector<double> covariance;
 };
 
 /// Which least-squares solver to use (`-qrfit` vs `-svdfit`).
@@ -163,6 +168,41 @@ void subtract_tn_poly(TimingModel& model,
 /// Dump the design matrix to a text file: one `i j value white` line per
 /// cell, rows separated by blank lines (the `--dump-design` format).
 void write_design_matrix(const DesignMatrix& design, const std::string& path);
+
+/// Reference fit-variable label for one design-matrix column: the enum name
+/// from tempo2.h's `enum label` (rendered with "param_" prefix, e.g.
+/// "param_f") plus the element counter (t2fit.C fillFitInfo's
+/// paramIndex/paramCounters, written by -writeres param.labels).
+struct FitColumnLabel {
+    std::string label; ///< e.g. "param_ZERO", "param_f", "param_JUMP"
+    int counter = 0;   ///< element index / jump number / table entry
+};
+FitColumnLabel fit_column_label(const DesignMatrix& design, std::size_t column_index);
+
+/// The diagonal-whitened form of a design matrix (the non-GLS path):
+/// data rows divided by `errors`, constraint rows passed through raw.
+DesignMatrix whiten_design_diagonal(const DesignMatrix& design);
+
+/// Write the -writeres diagnostic files for one pulsar's fit (TKfit.C's
+/// writeResiduals block + t2fit.C's param.labels):
+///   param.labels       `ip param_<enum> counter`
+///   prefit.res         `i data white_data`
+///   design.matrix      `i j raw_value white_value` (blank line per row)
+///   constraints.matrix `ic j value` (blank line per row)
+///   postfit.res        `i data-sum white_data-sum_w`
+///   param.vals         `outP[i]` (%g)
+///   cov.matrix         unscaled covariance (%g), when solution.covariance
+///                      is populated
+/// `design` is the unwhitened system and `whitened` its whitened copy
+/// (diagonal errors or the -dcf Cholesky factor). Files are written into
+/// the current working directory, matching the reference.
+void write_fit_diagnostic_files(const DesignMatrix& design,
+                                const DesignMatrix& whitened,
+                                const FitSolution& solution);
+
+/// Write only param.labels (t2fit.C writes it before whitening; used by the
+/// -global path where no per-pulsar diagnostic solve exists).
+void write_param_labels_file(const DesignMatrix& design, const std::string& path);
 
 /// Was anything fitted? (fitFlag parameters besides the implicit DC offset.)
 bool has_fitted_parameters(const TimingModel& model);

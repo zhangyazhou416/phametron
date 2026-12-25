@@ -4,8 +4,13 @@
 // that dispatches internally to the DD or ELL1 delay shape depending on
 // whether ECC or EPS1 is set, with the Kopeikin apparent-parameter block,
 // the FW10 harmonic Shapiro (H3/H4/STIG/NHARM) and the DDS SHAPMAX branch
-// all inline. Single-companion support (TEMPO2's multi-companion PB_2/T0_2
-// arrays are out of scope — see docs/DEVIATIONS.md).
+// all inline. Multi-companion support (PB_2..PB_4, T0_2, A1_2, ECC_2/E_2,
+// OM_2, PBDOT_2, XDOT_2, X2DOT_2): companions are evaluated outer-first with
+// each outer companion's d2bar accumulated in outer_delay and subtracted
+// from bbat (as days) before the inner companion's epoch — T2model.C's
+// param==-1 loop (2026.10.1 source; the 2023.05.1 reference binary predates
+// the outer-delay Doppler shift). Derivative columns remain unimplemented
+// for T2 (as for the single-companion path).
 //
 // Key behaviours replicated:
 //   - T0 or TASC selects the epoch (T0 preferred when both set);

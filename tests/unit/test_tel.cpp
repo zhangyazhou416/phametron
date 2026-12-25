@@ -6,15 +6,18 @@
 #include "check.hpp"
 
 #include "phametron/core/error.hpp"
+#include "phametron/ephemeris/ephemeris.hpp"
 #include "phametron/fit/fitter.hpp"
 #include "phametron/io/parfile.hpp"
 #include "phametron/io/timfile.hpp"
+#include "phametron/model/ifunc_table.hpp"
 #include "phametron/model/timing_model.hpp"
 #include "phametron/pipeline/pipeline.hpp"
 
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -54,11 +57,84 @@ double tel_dx_boundary(std::size_t k)
     return 55264.0 + (k == 0 ? 0.0 : (k == 1 ? 12.0 : 27.0));
 }
 
+std::unique_ptr<phametron::Ephemeris> open_ephemeris(const phametron::TimingModel& model)
+{
+    const std::string name =
+        model.config().ephem.empty() ? std::string("DE405") : model.config().ephem;
+    return phametron::Ephemeris::open(phametron::resolve_ephemeris_path(name),
+                                      model.config().units != "TDB");
+}
+
+std::vector<double> read_ref_residuals(const std::string& path)
+{
+    std::vector<double> values;
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) {
+        std::istringstream stream(line);
+        double x = 0, r = 0, e = 0;
+        if (stream >> x >> r >> e) {
+            values.push_back(r);
+        }
+    }
+    return values;
+}
+
+void check_satellite_golden(const std::string& par_name, const std::string& tim_name)
+{
+    using namespace phametron;
+    const TimingModel model =
+        read_par_file(std::string(PHAMETRON_TEST_DATA) + "/golden/g6_tel/" + par_name);
+    const TimFile tim =
+        read_tim_file(std::string(PHAMETRON_TEST_DATA) + "/golden/g6_tel/" + tim_name);
+    const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+    const std::vector<ToaCache> caches =
+        compute_residuals(model, tim.toas, ephemeris.get());
+    const std::vector<double> ref =
+        read_ref_residuals(std::string(PHAMETRON_TEST_DATA) + "/golden/g6_tel/ref_"
+                           + par_name.substr(0, par_name.size() - 4) + ".dat");
+    CHECK(ref.size() == tim.toas.size());
+    double worst = 0.0;
+    for (std::size_t i = 0; i < tim.toas.size() && i < ref.size(); ++i) {
+        const double diff = std::fabs(caches[i].residual.value - ref[i]);
+        if (diff > worst) {
+            worst = diff;
+        }
+    }
+    CHECK(worst < 1.0e-11);
+}
+
 } // namespace
 
 int main()
 {
     using namespace phametron;
+#ifdef _WIN32
+    _putenv_s("PHAMETRON", PHAMETRON_SOURCE_CONFIG);
+#else
+    setenv("PHAMETRON", PHAMETRON_SOURCE_CONFIG, 1);
+#endif
+
+    testkit::section("G6-tel golden: STL_FBAT satellite residual chain");
+    check_satellite_golden("stl_fbat.par", "stl_fbat.tim");
+
+    testkit::section("G6-tel golden: STL (Earth-centred) satellite chain");
+    check_satellite_golden("stl_earth.par", "stl_earth.tim");
+
+    testkit::section("TEL_DX tables: readEphemeris earth_ssb linear copy");
+    {
+        const TimingModel model = read_par_file(std::string(PHAMETRON_TEST_DATA)
+                                                + "/golden/g6_tel/stl_earth.par");
+        double dx = 0, dy = 0, dz = 0;
+        // Linear interpolation ignoring the selector mode (TEL_DY selector is
+        // 2 = left-value in get_obsCoord, but readEphemeris always uses the
+        // linear value).
+        tel_offset_earth_ssb(model, 55270.0, dx, dy, dz);
+        CHECK(std::fabs(dx - 1.0e-4) < 1e-12);
+        const double dy_linear = 1.0e-5 * (55270.0 - 55264.0) / 12.0;
+        CHECK(std::fabs(dy - dy_linear) < 1e-12);
+        CHECK(dz == 0.0);
+    }
 
     testkit::section("G6-tel golden: CONSTRAIN TEL_DX fit vs committed reference");
     {

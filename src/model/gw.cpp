@@ -12,7 +12,10 @@
 //   * the reference's GWM single-amplitude block prefers RAJ/DECJ element
 //     1 when set (the "GW position slot"); phametron has one position per
 //     pulsar and uses element 0;
-//   * GWECC is not ported and errors loudly (needs GWsim.C's eccRes).
+//   * GWECC is a sequential RK4 integration (GWsim.C eccRes + Rs/dadt/dedt/
+//     dtdt/Fe) ported verbatim in double arithmetic; its state carries from
+//     TOA to TOA inside one residual pass (gwecc_phase_cycles), so the
+//     pipeline calls it outside the stateless component chain.
 
 #include "phametron/model/gw.hpp"
 
@@ -377,8 +380,391 @@ long_double GwComponent::phase(const TimingContext& ctx) const
     return phase_w;
 }
 
+double gw_fit_column(const TimingModel& model,
+                     const ToaInput& toa,
+                     const ToaCache& cache,
+                     const std::string& name,
+                     int element)
+{
+    const GwState& gw = model.gw();
+    const long_double bat = cache.barycentric_arrival_time.days;
+    const long_double sat = toa.site_arrival_time.days;
+
+    if (name == "GWM_AMP" || name == "GWM_A1" || name == "GWM_A2") {
+        // t2FitFunc_gwm_amp.
+        const int k = (name == "GWM_A2") ? 1 : 0;
+        if (gw.gwm_amp_set[1]) {
+            const long_double dt = (bat - gw.gwm_epoch) * 86400.0L;
+            if (dt > 0) {
+                GwRawResponse raw = gw_raw_response(model, gw.gwm_raj, gw.gwm_decj);
+                gw_normalise(raw.resp, raw.resc, raw.cosTheta);
+                if (k == 0) {
+                    return static_cast<double>(raw.resp * dt);
+                }
+                if (k == 1) {
+                    return static_cast<double>(raw.resc * dt);
+                }
+                return 0.0;
+            }
+            return 0.0;
+        }
+        if (sat >= gw.gwm_epoch) {
+            const GwmSingleAmpGeometry geometry = gwm_single_amp_geometry(model, gw);
+            const long_double dt = (sat - gw.gwm_epoch) * 86400.0L;
+            return static_cast<double>(geometry.scale * dt);
+        }
+        return 0.0;
+    }
+    if (name == "GWCS_A1" || name == "GWCS_A2") {
+        // t2FitFunc_gwcs_amp: note the reference's dt uses bbat here while
+        // the residual block's dt uses sat — preserved verbatim.
+        const int k = (name == "GWCS_A2") ? 1 : 0;
+        double extra = 0.0;
+        if (gw.gwcs_amp_set[0]) {
+            const long double dt = (bat - gw.gwcs_epoch) * 86400.0L;
+            const double width = gw.gwcs_width * 86400.0;
+            const double width_day = gw.gwcs_width;
+            if (sat < gw.gwcs_epoch - width_day / 2.0) {
+                return 0.0;
+            }
+            if (sat < gw.gwcs_epoch) {
+                extra = (3.0 / 4.0
+                             * (std::pow(0.5 * width, 4.0 / 3.0)
+                                - std::pow(std::fabs(static_cast<double>(dt)), 4.0 / 3.0))
+                         - std::pow(0.5 * width, 1.0 / 3.0)
+                               * (static_cast<double>(dt) + 0.5 * width));
+            } else if (sat < gw.gwcs_epoch + width_day / 2.0) {
+                extra = (3.0 / 4.0
+                             * (std::pow(0.5 * width, 4.0 / 3.0)
+                                + std::pow(std::fabs(static_cast<double>(dt)), 4.0 / 3.0))
+                         - std::pow(0.5 * width, 1.0 / 3.0)
+                               * (static_cast<double>(dt) + 0.5 * width));
+            } else {
+                extra = -0.25 * (std::pow(0.5, 1.0 / 3.0) * std::pow(width, 4.0 / 3.0));
+            }
+        }
+        GwRawResponse raw = gw_raw_response(model, gw.gwcs_raj, gw.gwcs_decj);
+        gw_normalise(raw.resp, raw.resc, raw.cosTheta);
+        if (k == 0) {
+            return static_cast<double>(raw.resp) * extra;
+        }
+        if (k == 1) {
+            return static_cast<double>(raw.resc) * extra;
+        }
+        return 0.0;
+    }
+    if (name == "GW_SINGLE") {
+        // t2FitFunc_gwsingle: 4 columns; no pulsar-distance term here (unlike
+        // the residual block — preserved verbatim).
+        if (!gw.gwsingle_set) {
+            return 0.0;
+        }
+        const long_double time = (bat - gw.gwsrc_epoch) * 86400.0L;
+        const GwRawResponse raw = gw_raw_response(model, gw.gwsrc_ra, gw.gwsrc_dec);
+        const double omega_g = gw.gwsingle;
+        const double cosTheta = raw.cosTheta;
+        if ((1.0L - cosTheta) == 0.0L) {
+            return 0.0;
+        }
+        const long_double resp = raw.resp;
+        const long_double resc = raw.resc;
+        double afunc = 0.0;
+        const long_double denom = 2.0L * omega_g * (1.0L - cosTheta);
+        if (element == 0) {
+            afunc = static_cast<double>(resp * sinl(omega_g * time) / denom);
+        } else if (element == 1) {
+            afunc = static_cast<double>(resc * sinl(omega_g * time) / denom);
+        } else if (element == 2) {
+            afunc = static_cast<double>(resp * cos(omega_g * time) / denom);
+        } else if (element == 3) {
+            afunc = static_cast<double>(resc * cos(omega_g * time) / denom);
+        }
+        return afunc;
+    }
+    return 0.0;
+}
+
 GwState& gw_state(TimingModel& model) { return model.gw(); }
 const GwState& gw_state(const TimingModel& model) { return model.gw(); }
+
+namespace {
+
+// ---------------------------------------------------------------------------
+// GWECC (eccentric binary) — GWsim.C's eccRes and helpers, verbatim.
+// All arithmetic is double, with the exact operation order and literals of
+// the reference (the RK4 sequence and coalescence checks are sensitive).
+// ---------------------------------------------------------------------------
+
+constexpr double kEccG = 6.67e-11;        // m^3/kg/s^2
+constexpr double kEccC = 2.998e8;         // m/s
+constexpr double kEccMsun = 1.9891e30;    // kg
+constexpr double kEccMpcToM = 3.08568e22; // m
+
+double ecc_rs(double m1) { return 2.0 * kEccG * m1 / (kEccC * kEccC); }
+
+double ecc_fe(double ec)
+{
+    return std::pow(1.0 - ec * ec, -7.0 / 2.0)
+           * (1.0 + 73.0 * std::pow(ec, 2.0) / 24.0 + 37.0 * std::pow(ec, 4.0) / 96.0);
+}
+
+double ecc_dadt(double ec, double a, double m1, double m2)
+{
+    return (-64.0 / 5.0) * std::pow(kEccG / a, 3.0) * m1 * m2 * (m1 + m2)
+           * std::pow(kEccC, -5.0) * ecc_fe(ec);
+}
+
+double ecc_dedt(double ec, double a, double m1, double m2)
+{
+    return (-304.0 / 15.0) * std::pow(kEccG, 3.0) * m1 * m2 * (m1 + m2)
+           * std::pow(kEccC, -5.0) * std::pow(a, -4.0)
+           * std::pow(1.0 - ec * ec, -5.0 / 2.0) * ec * (1.0 + 121.0 * ec * ec / 304.0);
+}
+
+double ecc_dtdt(double /*ec*/, double /*t*/, double p) { return (2.0 * M_PI / p); }
+
+/// Sequential eccentric-binary orbit state (the reference locals prev_* and
+/// coalesceFlag inside formResiduals.C).
+struct GwEccState {
+    int coalesce_flag = 0;
+    double prev_p = 0;
+    double prev_e = 0;
+    double prev_a = 0;
+    double prev_epoch = 0;
+    double prev_theta = 0;
+};
+
+/// GWsim.C eccRes, verbatim (including the long-double cast of the arrival
+/// time and the pert = 1e9 * (rplus*gplus + rcross*gcross) scaling).
+/// `sat_days` = obsn.sat, `residual_seconds` = obsn.residual (seconds, from
+/// the previous residual pass). Debug printfs omitted.
+long_double ecc_res(const TimingModel& model,
+                    const GwState& gw,
+                    double sat_days,
+                    long_double residual_seconds,
+                    GwEccState& state)
+{
+    if (state.coalesce_flag == 1) {
+        return 0.0L;
+    }
+
+    const double ra_p = static_cast<double>(model.numeric_or("RAJ", 0.0L));
+    const double dec_p = static_cast<double>(model.numeric_or("DECJ", 0.0L));
+    const double ra_g = gw.gwecc_ra;
+    const double dec_g = gw.gwecc_dec;
+    const double m1 = gw.gwecc_m1 * kEccMsun;
+    const double m2 = gw.gwecc_m2 * kEccMsun;
+    const double inc = gw.gwecc_inc;
+    const double theta_n = gw.gwecc_theta_nodes;
+    const double phi = gw.gwecc_nodes_orientation;
+    const double z = gw.gwecc_redshift;
+    const double D = gw.gwecc_distance * kEccMpcToM;
+    const double t_0 = gw.gwecc_epoch;
+
+    const double rs_m1 = ecc_rs(m1);
+
+    // current time (assuming gwecc_epoch defined in earth frame)
+    const double time = (static_cast<double>(static_cast<long_double>(sat_days)
+                                             - residual_seconds / 86400.0L)
+                         - state.prev_epoch)
+                        / (1.0 + z);
+
+    // integration interval (roughly less than 0.01 days)
+    double tint = 86400.0 * (time) / std::fabs(100.0 * std::floor(time));
+    int nt = static_cast<int>(std::fabs(100.0 * std::floor(time)));
+    if (nt > 1000000) {
+        tint = 86400.0 * (time) / 1000000.0;
+        nt = 1000000;
+    }
+
+    // find theta and ecc using 4th order Runge-Kutta
+    double theta = state.prev_theta;
+    double ec = state.prev_e;
+    double ax = state.prev_a;
+    double k1, k2, k3, k4;
+    double l1, l2, l3, l4;
+    double o1, o2, o3, o4;
+
+    int ih = 0;
+    while (ih < nt && state.coalesce_flag == 0) {
+        k1 = tint * ecc_dadt(ec, ax, m1, m2);
+        l1 = tint * ecc_dedt(ec, ax, m1, m2);
+        o1 = tint * ecc_dtdt(ec, theta, state.prev_p);
+
+        if (ax + k1 / 2.0 < 1.5 * rs_m1) {
+            state.coalesce_flag = 1;
+        }
+
+        k2 = tint * ecc_dadt(ec + l1 / 2.0, ax + k1 / 2.0, m1, m2);
+        l2 = tint * ecc_dedt(ec + l1 / 2.0, ax + k1 / 2.0, m1, m2);
+        o2 = tint * ecc_dtdt(ec + l1 / 2.0, theta + o1 / 2.0, state.prev_p);
+
+        if (ax + k2 / 2.0 < 1.5 * rs_m1) {
+            state.coalesce_flag = 1;
+        }
+
+        k3 = tint * ecc_dadt(ec + l2 / 2.0, ax + k2 / 2.0, m1, m2);
+        l3 = tint * ecc_dedt(ec + l2 / 2.0, ax + k2 / 2.0, m1, m2);
+        o3 = tint * ecc_dtdt(ec + l2 / 2.0, theta + o2 / 2.0, state.prev_p);
+
+        if (ax + k3 < 1.5 * rs_m1) {
+            state.coalesce_flag = 1;
+        }
+
+        k4 = tint * ecc_dadt(ec + l3, ax + k3, m1, m2);
+        l4 = tint * ecc_dedt(ec + l3, ax + k3, m1, m2);
+        o4 = tint * ecc_dtdt(ec + l3, theta + o3, state.prev_p);
+
+        ax += (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0;
+        ec += (l1 + 2.0 * l2 + 2.0 * l3 + l4) / 6.0;
+        theta += (o1 + 2.0 * o2 + 2.0 * o3 + o4) / 6.0;
+
+        if (ax < 1.5 * rs_m1) {
+            state.coalesce_flag = 1;
+        }
+
+        state.prev_p =
+            (1.0 / (std::sqrt(kEccG * (m1 + m2) * std::pow(ax, -3.0)) / (2.0 * M_PI)));
+
+        ++ih;
+    }
+
+    // printf("Have time %g theta %g\n", ...) omitted.
+    if (state.coalesce_flag == 1) {
+        return 0.0L;
+    }
+
+    state.prev_e = ec;
+    state.prev_epoch = static_cast<double>(static_cast<long_double>(sat_days)
+                                           - residual_seconds / 86400.0L);
+    state.prev_theta = theta;
+    state.prev_a = ax;
+
+    // Now put in the residuals
+    const double Ag = 4.0 * std::pow(kEccG, 2.0) * m1 * m2
+                      / (std::pow(kEccC, 4.0) * D * (1.0 - ec * ec) * ax);
+    const double frontTerm = -Ag * std::pow(1.0 - ec * ec, 3.0 / 2.0) * (state.prev_p)
+                             * std::sin(theta)
+                             / (32.0 * M_PI * (1.0 + ec * std::cos(theta)));
+    const double rplus =
+        frontTerm
+        * (ec * std::cos(2.0 * (inc - phi)) + ec * std::cos(2.0 * (inc + phi))
+           - 16.0 * std::cos(inc) * std::sin(2.0 * phi) * std::sin(theta - 2.0 * theta_n)
+           + 8.0 * ec * std::cos(inc) * std::sin(2.0 * phi) * std::sin(2.0 * theta_n)
+           + 2.0 * std::cos(2.0 * phi)
+                 * (-ec
+                    + (3.0 + std::cos(2.0 * inc)) * (ec + 2.0 * std::cos(theta))
+                          * std::cos(2.0 * theta_n)
+                    + 2.0 * (3.0 + std::cos(2.0 * inc)) * std::sin(theta)
+                          * std::sin(2.0 * theta_n)));
+    const double rcross =
+        frontTerm
+        * (ec * std::sin(2.0 * (inc - phi)) - ec * std::sin(2.0 * (inc + phi))
+           + 8.0 * std::cos(inc) * std::cos(2.0 * phi)
+                 * (-2.0 * std::sin(theta - 2.0 * theta_n) + ec * std::sin(2.0 * theta_n))
+           - 2.0 * std::sin(2.0 * phi)
+                 * (-ec
+                    + (3.0 + std::cos(2.0 * inc)) * (ec + 2.0 * std::cos(theta))
+                          * std::cos(2.0 * theta_n)
+                    + 2.0 * (3.0 + std::cos(2.0 * inc)) * std::sin(theta)
+                          * std::sin(2.0 * theta_n)));
+
+    const double dalpha = ra_g - ra_p;
+    const double gplus =
+        (-(1.0 + 3.0 * std::cos(2.0 * dec_p)) * std::pow(std::cos(dec_g), 2.0)
+         + std::cos(2.0 * dalpha) * (-3.0 + std::cos(2.0 * dec_g))
+               * std::pow(std::sin(dec_p), 2.0)
+         + 2.0 * std::cos(dalpha) * std::sin(2.0 * dec_g) * std::sin(2.0 * dec_p))
+        / (8.0
+           * (-1.0 + std::cos(dec_p) * std::sin(dec_g)
+              + std::cos(dalpha) * std::cos(dec_g) * std::sin(dec_p)));
+    const double gcross = ((-std::cos(dec_g) * std::cos(dec_p)
+                            + std::cos(dalpha) * std::sin(dec_g) * std::sin(dec_p))
+                           * std::sin(dalpha) * std::sin(dec_p))
+                          / (-1.0 + std::cos(dec_p) * std::sin(dec_g)
+                             + std::cos(dalpha) * std::cos(dec_g) * std::sin(dec_p));
+
+    const double pert = 1e9 * (rplus * gplus + rcross * gcross);
+    (void)t_0;
+    return static_cast<long_double>(pert);
+}
+
+} // namespace
+
+std::vector<long_double>
+gwecc_phase_cycles(const TimingModel& model,
+                   const std::vector<ToaInput>& toas,
+                   const std::vector<ToaCache>& caches,
+                   const std::vector<Seconds>* previous_residuals)
+{
+    const std::size_t n = toas.size();
+    std::vector<long_double> phase_w(n, 0.0L);
+    (void)caches; // signature parity with the pipeline stage
+    const GwState& gw = model.gw();
+    if (!gw.gwecc_set) {
+        return phase_w;
+    }
+
+    // Reference locals (formResiduals.C:426-440): Earth and pulsar-term
+    // states, each with its own coalescence flag; the initial values are set
+    // at i == 0 from the GWECC parameters.
+    GwEccState earth;
+    GwEccState pulsar;
+    const long_double f0 = model.numeric_or("F0", 0.0L);
+    const long_double amp = static_cast<long_double>(gw.gwecc_amp);
+    if (n == 0) {
+        return phase_w;
+    }
+
+    // i == 0 initialization (formResiduals.C:1002-1027).
+    {
+        const double ra_p = static_cast<double>(model.numeric_or("RAJ", 0.0L));
+        const double dec_p =
+            -static_cast<double>(model.numeric_or("DECJ", 0.0L)) + M_PI / 2.0;
+        const double ra_g = gw.gwecc_ra;
+        const double dec_g = gw.gwecc_dec;
+        // cos(separation) between source and pulsar vectors
+        const double cosMu = static_cast<double>(
+            cosl(dec_g) * cosl(dec_p) * cosl(ra_g - ra_p) + sinl(dec_g) * sinl(dec_p));
+
+        earth.prev_p = (gw.gwecc_orbital_period) * 365.25 * 86400.0;
+        earth.prev_e = gw.gwecc_e;
+        earth.prev_epoch = gw.gwecc_epoch; // MJD
+        earth.prev_theta = gw.gwecc_theta_0;
+        earth.prev_a = std::pow(6.67e-11 * (gw.gwecc_m1 + gw.gwecc_m2) * 1.9891e30
+                                    * std::pow(2.0 * M_PI / earth.prev_p, -2.0),
+                                1.0 / 3.0);
+
+        pulsar.prev_p = (gw.gwecc_orbital_period) * 365.25 * 86400.0;
+        pulsar.prev_e = gw.gwecc_e;
+        pulsar.prev_epoch = gw.gwecc_epoch
+                            + (1.0 / 86400.0) * (gw.gwecc_psrdist * 3.08568e19 / 2.998e8)
+                                  * (1.0 - cosMu); // MJD (kpc)
+        pulsar.prev_theta = gw.gwecc_theta_0;
+        pulsar.prev_a = std::pow(6.67e-11 * (gw.gwecc_m1 + gw.gwecc_m2) * 1.9891e30
+                                     * std::pow(2.0 * M_PI / earth.prev_p, -2.0),
+                                 1.0 / 3.0);
+    }
+
+    for (std::size_t i = 0; i < n; ++i) {
+        const double sat = static_cast<double>(toas[i].site_arrival_time.days);
+        const long_double residual =
+            (previous_residuals != nullptr && i < previous_residuals->size())
+                ? (*previous_residuals)[i].value
+                : 0.0L;
+        if (gw.gwecc_pulsar_term_on == 0) {
+            phase_w[i] += amp * ecc_res(model, gw, sat, residual, earth) * f0;
+        } else if (gw.gwecc_pulsar_term_on == 1) {
+            phase_w[i] += amp
+                          * (ecc_res(model, gw, sat, residual, earth)
+                             - ecc_res(model, gw, sat, residual, pulsar))
+                          * f0;
+        } else if (gw.gwecc_pulsar_term_on == 2) {
+            phase_w[i] += amp * (-ecc_res(model, gw, sat, residual, pulsar)) * f0;
+        }
+    }
+    return phase_w;
+}
 
 namespace {
 
@@ -417,12 +803,6 @@ bool apply_gw_line(const std::string& upper_name,
 {
     GwState& gw = gw_state(model);
     const std::vector<std::string> tokens = par_tokens(raw_line);
-    if (upper_name.rfind("GWECC", 0) == 0) {
-        PHAMETRON_THROW(NotImplemented,
-                        "{}: the eccentric-binary GW model (GWECC_*) is not "
-                        "ported",
-                        upper_name);
-    }
     if (tokens.size() < 2) {
         return false;
     }
@@ -447,6 +827,74 @@ bool apply_gw_line(const std::string& upper_name,
         }
         model.set_parameter(std::move(pv));
     };
+
+    // --- GWECC (eccentric binary, readParfile.C:1476-1503) --------------------
+    if (upper_name == "GWECC_AMP") {
+        gw.gwecc_amp = value();
+        gw.gwecc_set = true;
+        store_scalar("GWECC_AMP", gw.gwecc_amp);
+        return true;
+    }
+    if (upper_name == "GWECC_POSITION") {
+        if (tokens.size() < 3) {
+            PHAMETRON_THROW(ParFileError, "GWECC_POSITION needs '<ra> <dec>'");
+        }
+        gw.gwecc_ra = gw_number(tokens[1], "GWECC_POSITION ra");
+        gw.gwecc_dec = gw_number(tokens[2], "GWECC_POSITION dec");
+        return true;
+    }
+    if (upper_name == "GWECC_E") {
+        gw.gwecc_e = value();
+        return true;
+    }
+    if (upper_name == "GWECC_MASS") {
+        if (tokens.size() < 3) {
+            PHAMETRON_THROW(ParFileError, "GWECC_MASS needs '<m1> <m2>'");
+        }
+        gw.gwecc_m1 = gw_number(tokens[1], "GWECC_MASS m1");
+        gw.gwecc_m2 = gw_number(tokens[2], "GWECC_MASS m2");
+        return true;
+    }
+    if (upper_name == "GWECC_INC") {
+        gw.gwecc_inc = value();
+        return true;
+    }
+    if (upper_name == "GWECC_THETA_NODES") {
+        gw.gwecc_theta_nodes = value();
+        return true;
+    }
+    if (upper_name == "GWECC_NODES_ORIENTATION") {
+        gw.gwecc_nodes_orientation = value();
+        return true;
+    }
+    if (upper_name == "GWECC_THETA_0") {
+        gw.gwecc_theta_0 = value();
+        return true;
+    }
+    if (upper_name == "GWECC_ORBITAL_PERIOD") {
+        gw.gwecc_orbital_period = value();
+        return true;
+    }
+    if (upper_name == "GWECC_Z") {
+        gw.gwecc_redshift = value();
+        return true;
+    }
+    if (upper_name == "GWECC_DIST") {
+        gw.gwecc_distance = value();
+        return true;
+    }
+    if (upper_name == "GWECC_EPOCH") {
+        gw.gwecc_epoch = value();
+        return true;
+    }
+    if (upper_name == "GWECC_PSR_DIST") {
+        gw.gwecc_psrdist = value();
+        return true;
+    }
+    if (upper_name == "GWECC_PSRTERM") {
+        gw.gwecc_pulsar_term_on = static_cast<int>(value());
+        return true;
+    }
 
     if (upper_name == "GW_SINGLE") {
         gw.gwsingle = value();

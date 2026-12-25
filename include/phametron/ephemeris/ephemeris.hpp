@@ -66,6 +66,12 @@ public:
     virtual EphemerisState
     state(EphemerisBody target, EphemerisBody center, double jd_teph) const = 0;
 
+    /// Earth nutation angles (radians) at `jd_teph` — readEphemeris.C's
+    /// jpl_pleph target 14 (ntarg=14, ncent=3): out[0] = nutation in
+    /// longitude, out[1] = nutation in obliquity, out[2..3] their rates.
+    /// Used by the legacy TEMPO T2C path (get_obsCoord.C).
+    virtual void nutations(double jd_teph, double out[4]) const = 0;
+
     /// The file's nominal AU in metres, scaled as TEMPO2 readEphemeris.C
     /// does: au_km * 1000 * IFTE_K (SI_UNITS) or au_km * 1000 (TDB units).
     virtual double astronomical_unit_metres_si() const = 0;

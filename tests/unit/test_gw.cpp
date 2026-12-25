@@ -69,6 +69,40 @@ void check_golden(const std::string& name)
     CHECK(worst < 1.0e-11);
 }
 
+/// Two-pass GWECC comparison (the reference formResiduals runs twice; the
+/// second pass feeds the first pass's residuals into GWECC's eccRes).
+/// With `exact` false, a constant residual offset is allowed — the
+/// reference's REFPHS TZR synthetic observation continues the GWECC RK4
+/// state, which pham does not model (DEVIATIONS #41); the shape still has
+/// to match.
+void check_golden_shape(const std::string& name, bool exact = false)
+{
+    const phametron::TimingModel model = phametron::read_par_file(fixture(name + ".par"));
+    const phametron::TimFile tim = phametron::read_tim_file(fixture("minimal.tim"));
+    // The reference runs formResiduals twice; its second pass feeds the
+    // first pass's residuals into GWECC's eccRes. Mirror that here.
+    std::vector<phametron::ToaCache> caches =
+        phametron::compute_residuals(model, tim.toas, nullptr);
+    std::vector<phametron::Seconds> first_pass(caches.size());
+    for (std::size_t i = 0; i < caches.size(); ++i) {
+        first_pass[i] = caches[i].residual;
+    }
+    caches =
+        phametron::compute_residuals(model, tim.toas, nullptr, -1, nullptr, &first_pass);
+    const std::vector<double> ref =
+        read_reference_residuals(fixture("ref_" + name + ".dat"));
+    CHECK(ref.size() == tim.toas.size());
+    const double offset = exact ? 0.0 : (caches[0].residual.value - ref[0]);
+    double worst = 0;
+    for (std::size_t i = 0; i < tim.toas.size() && i < ref.size(); ++i) {
+        const double diff = std::fabs((caches[i].residual.value - offset) - ref[i]);
+        if (diff > worst) {
+            worst = diff;
+        }
+    }
+    CHECK(worst < 1.0e-11);
+}
+
 } // namespace
 
 int main()
@@ -130,6 +164,12 @@ int main()
     testkit::section("G6-gw golden: CGW circular binary");
     check_golden("cgw");
 
+    testkit::section("G6-gw golden: GWECC eccentric binary (coalescing)");
+    check_golden_shape("gwecc", true);  // PSRTERM 0, source coalesces at last TOA
+    check_golden_shape("gwecc1");       // PSRTERM 1, Earth - pulsar
+    check_golden_shape("gwecc2");       // PSRTERM 2, pulsar only
+    check_golden_shape("gwecc_nocoal"); // no coalescence over the span
+
     // --- parameter state ------------------------------------------------------
     testkit::section("GW par keyword state");
     {
@@ -166,51 +206,75 @@ int main()
         CHECK(cgw.gw().cgw_h0 == 1.0e-14);
         CHECK(cgw.gw().cgw_cosinc == 0.5);
         CHECK(cgw.gw().cgw_angpol == 0.3);
+
+        TimingModel ecc = read_par_file(fixture("gwecc1.par"));
+        CHECK(ecc.gw().gwecc_set);
+        CHECK(ecc.gw().gwecc_amp == 1.0);
+        CHECK(ecc.gw().gwecc_ra == 1.0 && ecc.gw().gwecc_dec == 0.5);
+        CHECK(ecc.gw().gwecc_e == 0.3);
+        CHECK(ecc.gw().gwecc_m1 == 1.0e8 && ecc.gw().gwecc_m2 == 1.0e8);
+        CHECK(ecc.gw().gwecc_inc == 1.0);
+        CHECK(ecc.gw().gwecc_theta_nodes == 0.3);
+        CHECK(ecc.gw().gwecc_nodes_orientation == 0.2);
+        CHECK(ecc.gw().gwecc_theta_0 == 0.5);
+        CHECK(ecc.gw().gwecc_orbital_period == 0.01);
+        CHECK(ecc.gw().gwecc_redshift == 0.01);
+        CHECK(ecc.gw().gwecc_distance == 100.0);
+        CHECK(ecc.gw().gwecc_epoch == 55264.0);
+        CHECK(ecc.gw().gwecc_psrdist == 1.0);
+        CHECK(ecc.gw().gwecc_pulsar_term_on == 1);
     }
 
-    // --- GWECC loudly unsupported; fitted GW parameter loudly unsupported ----
-    testkit::section("GWECC and fitted GW parameters fail loudly");
+    // --- fitted GW columns and GWECC fit refusal -----------------------------
+    testkit::section("GW fit columns; fitted GWECC_AMP fails loudly");
     {
-        const std::string par_path = temp_path("gw_ecc.par");
-        {
-            std::ofstream out(par_path);
-            out << "PSRJ J0000+0000\nF0 205.9 0\nGWECC_AMP 1.0e-8\n";
-        }
-        bool threw = false;
-        try {
-            read_par_file(par_path);
-        } catch (const Error& error) {
-            threw = std::string(error.what()).find("GWECC") != std::string::npos;
-        }
-        CHECK(threw);
-        std::remove(par_path.c_str());
-
-        // A fitted GW amplitude reaches the design matrix and errors (the
-        // GW fit columns of t2fit_gw.C are not ported).
+        // Fitted GWM amplitudes produce non-zero design columns
+        // (t2FitFunc_gwm_amp / _gwcs_amp / _gwsingle).
         const std::string fit_path = temp_path("gw_fit.par");
         {
             std::ofstream out(fit_path);
             out << "PSRJ J0000+0000\nRAJ 00:00:00.0000 0\nDECJ +00:00:00.0000 0\n"
                 << "F0 205.93089372975930 0\nPEPOCH 55264.0\nTZRMJD 55264.5\n"
                 << "TZRSITE @\nTZRFREQ 1400\nREFPHS TZR\nUNITS SI\n"
-                << "GWM_A1 1.0e-8 1\nGWM_A2 1.0e-8\nGWM_POSITION 0.5 0.3\n"
+                << "GWM_A1 1.0e-8 1\nGWM_A2 1.0e-8 1\nGWM_POSITION 0.5 0.3\n"
                 << "GWM_EPOCH 55270.0\n";
         }
         TimingModel model = read_par_file(fit_path);
         CHECK(model.find_parameter("GWM_A1") != nullptr);
         CHECK(model.find_parameter("GWM_A1")->is_fitted);
         const TimFile tim = read_tim_file(fixture("minimal.tim"));
-        threw = false;
-        try {
+        const DesignMatrix design =
             build_design_matrix(model,
                                 tim.toas,
                                 compute_residuals(model, tim.toas, nullptr));
+        bool has_a1 = false;
+        bool has_a2 = false;
+        for (const FitColumn& column : design.columns) {
+            has_a1 = has_a1 || column.parameter_name == "GWM_A1";
+            has_a2 = has_a2 || column.parameter_name == "GWM_A2";
+        }
+        CHECK(has_a1 && has_a2);
+        std::remove(fit_path.c_str());
+
+        // GWECC_AMP has no fit derivative in the reference either (t2fit.C
+        // case param_gwecc appends a column with a null derivative).
+        const std::string ecc_fit_path = temp_path("gw_ecc_fit.par");
+        {
+            std::ofstream out(ecc_fit_path);
+            out << "PSRJ J0000+0000\nF0 205.9 0\nPEPOCH 55264.0\n"
+                << "GWECC_AMP 1.0e-8 1\nGWECC_MASS 1.0e5 1.0e5\n";
+        }
+        TimingModel ecc = read_par_file(ecc_fit_path);
+        CHECK(ecc.find_parameter("GWECC_AMP")->is_fitted);
+        bool threw = false;
+        try {
+            build_design_matrix(ecc, tim.toas, compute_residuals(ecc, tim.toas, nullptr));
         } catch (const Error& error) {
             threw = std::string(error.what()).find("no derivative support")
                     != std::string::npos;
         }
         CHECK(threw);
-        std::remove(fit_path.c_str());
+        std::remove(ecc_fit_path.c_str());
     }
 
     const int status = testkit::report("test_gw");

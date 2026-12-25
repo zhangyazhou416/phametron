@@ -143,8 +143,11 @@ void tel_offset_values(const TimingModel& model,
 {
     const TelOffsetsState& tables = tel_offsets_state(model);
     dx = dy = dz = 0.0;
-    // get_obsCoord.C:243-270: per axis, the bracketing interval gives the
-    // linear interpolation m*sat+c; selector mode 2 takes the LEFT value.
+    // get_obsCoord.C:243-270 (satellite branch): per axis, the bracketing
+    // interval gives the linear interpolation m*sat+c for selector 0/1;
+    // selector mode 2 takes the LEFT value; any other selector leaves the
+    // offset at zero (the reference's `ival = 0.0` fall-through). The values
+    // are added raw to observatory_earth (light seconds).
     auto axis_value = [&](const TelOffsetAxis& axis, const ParameterValue* selector) {
         if (axis.t.size() < 2) {
             return 0.0;
@@ -161,7 +164,10 @@ void tel_offset_values(const TimingModel& model,
                 if (mode == 2) {
                     return static_cast<double>(axis.v[k]);
                 }
-                return m * sat_days + c;
+                if (mode == 0 || mode == 1) {
+                    return m * sat_days + c;
+                }
+                return 0.0;
             }
         }
         return 0.0;
@@ -169,6 +175,37 @@ void tel_offset_values(const TimingModel& model,
     dx = axis_value(tables.dx, model.find_parameter("TEL_DX"));
     dy = axis_value(tables.dy, model.find_parameter("TEL_DY"));
     dz = axis_value(tables.dz, model.find_parameter("TEL_DZ"));
+}
+
+void tel_offset_earth_ssb(const TimingModel& model,
+                          double sat_days,
+                          double& dx,
+                          double& dy,
+                          double& dz)
+{
+    const TelOffsetsState& tables = tel_offsets_state(model);
+    dx = dy = dz = 0.0;
+    // readEphemeris.C:402-450: always the linear interpolation m*sat+c
+    // (no selector mode check in this copy), raw light seconds.
+    auto axis_value = [sat_days](const TelOffsetAxis& axis) {
+        if (axis.t.size() < 2) {
+            return 0.0;
+        }
+        for (std::size_t k = 0; k + 1 < axis.t.size(); ++k) {
+            if (sat_days >= static_cast<double>(axis.t[k])
+                && sat_days < static_cast<double>(axis.t[k + 1])) {
+                const double m = static_cast<double>(axis.v[k] - axis.v[k + 1])
+                                 / static_cast<double>(axis.t[k] - axis.t[k + 1]);
+                const double c =
+                    static_cast<double>(axis.v[k]) - m * static_cast<double>(axis.t[k]);
+                return m * sat_days + c;
+            }
+        }
+        return 0.0;
+    };
+    dx = axis_value(tables.dx);
+    dy = axis_value(tables.dy);
+    dz = axis_value(tables.dz);
 }
 
 void register_ifunc_table_descriptors(ParameterRegistry& registry)

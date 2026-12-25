@@ -83,6 +83,14 @@ int prepare_run(Options& options)
         }
         options.residuals_flag = true;
         options.tcheck = true;
+        // tempo2.C:105-108: -debug also sets writeResiduals=0xff.
+        options.writeres_flag = true;
+    }
+    if (options.all_info) {
+        // tempo2.C:151: -allInfo sets noWarnings=0 (show every warning).
+        // pham already logs warnings at Info level, so this is accepted as
+        // a verbosity hint only.
+        PHAMETRON_LOG_INFO("cli", "-allInfo: warnings enabled");
     }
 
     if (options.par_tim.size() % 2 != 0) {
@@ -407,6 +415,119 @@ void print_stage_timings(const std::vector<StageTiming>& timings)
                            total_ms > 0.0 ? 100.0 * timing.milliseconds / total_ms : 0.0);
     }
     PHAMETRON_LOG_INFO("cli", "  {:<22} {:8.3f} ms", "total", total_ms);
+}
+
+void print_parameter_listing(const phametron::TimingModel& model,
+                             const std::vector<phametron::ToaInput>& toas,
+                             const std::vector<phametron::ToaCache>& caches)
+{
+    // Reference: tempo2.C:559 calls displayParameters(13, ...) at iteration 0
+    // when -list is given. The reference dump prints observation/clock/
+    // ephemeris tables but not the parameter values themselves; pham prints
+    // the parameter table as well (see docs/DEVIATIONS.md).
+    std::printf("\n\n");
+    std::printf("Parameter values and observation tables (-list):\n\n");
+    std::printf("Pulsar Parameters:\n\n");
+    std::printf("Pulsar name          = %s\n", model.config().pulsar_name.c_str());
+    for (const auto& [name, parameter] : model.parameters()) {
+        if (!parameter.is_set) {
+            continue;
+        }
+        char value_text[64];
+        std::snprintf(value_text,
+                      sizeof(value_text),
+                      "%.15g",
+                      static_cast<double>(parameter.value));
+        if (parameter.uncertainty > 0) {
+            std::printf("%-12s = %-24s fit=%d err=%.6g\n",
+                        name.c_str(),
+                        value_text,
+                        parameter.is_fitted ? 1 : 0,
+                        static_cast<double>(parameter.uncertainty));
+        } else {
+            std::printf("%-12s = %-24s fit=%d\n",
+                        name.c_str(),
+                        value_text,
+                        parameter.is_fitted ? 1 : 0);
+        }
+    }
+
+    std::printf("\n\nObservations:\n\n");
+    std::printf("Number of observations = %zu\n", toas.size());
+    std::printf("------------------------------------------------------------------------"
+                "--------\n");
+    std::printf("   #  | SAT                  | Clock correction(s) |\n");
+    std::printf("------------------------------------------------------------------------"
+                "--------\n");
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        char sat_text[64];
+        std::snprintf(sat_text,
+                      sizeof(sat_text),
+                      "%.15Lf",
+                      static_cast<long double>(toas[i].site_arrival_time.days));
+        const double clock = i < caches.size() ? caches[i].clock_correction_seconds : 0.0;
+        std::printf("|%4zu | %-20s | %-14.7g |%s\n",
+                    i + 1,
+                    sat_text,
+                    clock,
+                    toas[i].is_deleted ? " (deleted)" : "");
+    }
+    std::printf("------------------------------------------------------------------------"
+                "--------\n");
+
+    if (!caches.empty() && caches.size() == toas.size()) {
+        std::printf("\n");
+        std::printf("--------------------------------------------------------------------"
+                    "------------------------------------------\n");
+        std::printf("MJD                 OBS->EARTH1   OBS->EARTH2  OBS->EARTH3  "
+                    "SITEVEL1    SITEVEL2     SITEVEL3\n");
+        std::printf("--------------------------------------------------------------------"
+                    "------------------------------------------\n");
+        for (std::size_t i = 0; i < toas.size(); ++i) {
+            char mjd_text[64];
+            std::snprintf(mjd_text,
+                          sizeof(mjd_text),
+                          "%.5Lf",
+                          static_cast<long double>(toas[i].site_arrival_time.days));
+            std::printf("%s %12.5e %-12.5e %-12.5e %-12.5e %-12.5e %-12.5e\n",
+                        mjd_text,
+                        caches[i].observatory_earth[0],
+                        caches[i].observatory_earth[1],
+                        caches[i].observatory_earth[2],
+                        caches[i].site_velocity[0],
+                        caches[i].site_velocity[1],
+                        caches[i].site_velocity[2]);
+        }
+        std::printf("--------------------------------------------------------------------"
+                    "------------------------------------------\n");
+        std::printf("\nExtra Delays:\n\n");
+        std::printf("--------------------------------------------------------------------"
+                    "------------------------------------------\n");
+        std::printf("MJD                  ShapiroSun          TDIS               Roemer  "
+                    "         BAT\n");
+        std::printf("--------------------------------------------------------------------"
+                    "------------------------------------------\n");
+        for (std::size_t i = 0; i < toas.size(); ++i) {
+            char sat_text[64];
+            std::snprintf(sat_text,
+                          sizeof(sat_text),
+                          "%.15Lf",
+                          static_cast<long double>(toas[i].site_arrival_time.days));
+            std::printf("%s %.12e %.12e %.10f %.10f\n",
+                        sat_text,
+                        caches[i].shapiro_sun_seconds,
+                        caches[i].tdis1_seconds + caches[i].tdis2_seconds,
+                        caches[i].roemer_seconds,
+                        static_cast<double>(caches[i].barycentric_arrival_time.days));
+        }
+        std::printf("--------------------------------------------------------------------"
+                    "------------------------------------------\n");
+        std::printf("\nEphemeris information:\n\n");
+        std::printf("3-vector pointing at pulsar       = (%-13.13f,%-13.13f,%13.13f)\n",
+                    caches[0].psr_position[0],
+                    caches[0].psr_position[1],
+                    caches[0].psr_position[2]);
+    }
 }
 
 void write_outputs(const phametron::TimingModel& model,

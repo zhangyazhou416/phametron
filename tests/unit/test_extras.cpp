@@ -212,6 +212,139 @@ int main()
         CHECK(std::fabs(f0_err - f0_err_ref) / f0_err_ref < 1e-9);
     }
 
+    // --- DMMODEL_PX -----------------------------------------------------------
+    testkit::section("CONSTRAIN DMMODEL_PX golden: solar-apex CM row + labels");
+    {
+        TimingModel model = read_par_file(fixture("px.par"));
+        const TimFile tim = read_tim_file(fixture("px.tim"));
+        const DesignMatrix design =
+            build_design_matrix(model,
+                                tim.toas,
+                                compute_residuals(model, tim.toas, nullptr));
+        CHECK(design.data_rows == tim.toas.size());
+        CHECK(design.residuals.size() == tim.toas.size() + 1);
+
+        // param.labels parity (fit_column_label rendering).
+        std::ifstream ref_labels(fixture("t2_px_param.labels"));
+        std::string line;
+        std::size_t column = 0;
+        int checked = 0;
+        while (std::getline(ref_labels, line) && column < design.columns.size()) {
+            std::istringstream stream(line);
+            int index = -1;
+            std::string label;
+            int counter = 0;
+            if (!(stream >> index >> label >> counter)) {
+                continue;
+            }
+            const FitColumnLabel got = fit_column_label(design, column);
+            CHECK(index == static_cast<int>(column));
+            CHECK(got.label == label);
+            CHECK(got.counter == counter);
+            ++column;
+            ++checked;
+        }
+        CHECK(checked == static_cast<int>(design.columns.size()));
+
+        // constraints.matrix parity (printed %lg — 6 significant digits).
+        std::ifstream ref_constraints(fixture("t2_px_constraints.matrix"));
+        const std::size_t row = design.data_rows;
+        while (std::getline(ref_constraints, line)) {
+            std::istringstream stream(line);
+            int ic = 0;
+            std::size_t j = 0;
+            double value = 0.0;
+            if (!(stream >> ic >> j >> value)) {
+                continue;
+            }
+            CHECK(ic == 0);
+            CHECK(j < design.columns.size());
+            const double got = design.columns[j].values[row];
+            if (value == 0.0) {
+                CHECK(got == 0.0);
+            } else {
+                CHECK(std::fabs(got - value) / std::fabs(value) < 1.0e-5);
+            }
+        }
+    }
+
+    // --- TEMPO T2C ------------------------------------------------------------
+    testkit::section("T2CMETHOD TEMPO golden residuals (ut1red + lmst/precession)");
+    {
+        TimingModel model = read_par_file(fixture("t2c_tempo.par"));
+        CHECK(model.config().t2c == "TEMPO");
+        const TimFile tim = read_tim_file(fixture("coe.tim"));
+        const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+        const std::vector<ToaCache> caches =
+            compute_residuals(model, tim.toas, ephemeris.get());
+        const std::vector<double> ref = read_residuals_file(fixture("t2_t2c.dat"));
+        CHECK(ref.size() == tim.toas.size());
+        double worst = 0.0;
+        for (std::size_t i = 0; i < ref.size(); ++i) {
+            worst = std::max(
+                worst,
+                std::fabs(static_cast<double>(caches[i].residual.value) - ref[i]));
+        }
+        CHECK(worst < 1.0e-11);
+    }
+
+    // --- TNShapelet -----------------------------------------------------------
+    testkit::section("TNShapeletEvent golden: fit, coefficients and postfit residuals");
+    {
+        TimingModel model = read_par_file(fixture("shp.par"));
+        CHECK(model.shapelets().size() == 2);
+        const TimFile tim = read_tim_file(fixture("coe.tim"));
+        const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+        fit_once(model, tim, ephemeris.get());
+
+        const double f0 = static_cast<double>(model.numeric_or("F0", 0.0L));
+        const double f0_ref = read_par_value(fixture("t2_shp.par"), "F0");
+        CHECK(std::fabs(f0 - f0_ref) / f0_ref < 1e-15);
+        const double f0_err =
+            static_cast<double>(model.find_parameter("F0")->uncertainty);
+        const double f0_err_ref = read_par_value(fixture("t2_shp.par"), "F0", 3);
+        CHECK(std::fabs(f0_err - f0_err_ref) / f0_err_ref < 1e-9);
+
+        // Reference shapelet coefficients from t2_shp.par's first event.
+        double ref_coefs[3] = { 0.0, 0.0, 0.0 };
+        {
+            std::ifstream in(fixture("t2_shp.par"));
+            std::string line;
+            while (std::getline(in, line)) {
+                if (line.rfind("TNShapeletEvent", 0) != 0) {
+                    continue;
+                }
+                std::istringstream stream(line);
+                std::string keyword;
+                int n = 0;
+                double pos = 0, width = 0, fscale = 0;
+                stream >> keyword >> n >> pos >> width >> fscale;
+                for (int i = 0; i < n && i < 3; ++i) {
+                    stream >> ref_coefs[i];
+                }
+                break;
+            }
+        }
+        for (int i = 0; i < 3; ++i) {
+            const double got = static_cast<double>(model.shapelets()[0].coef[i]);
+            CHECK(std::fabs(got - ref_coefs[i])
+                  <= 1e-5 * std::fabs(ref_coefs[i]) + 1e-12);
+        }
+
+        // Postfit residuals against the reference residuals.dat.
+        const std::vector<ToaCache> post =
+            compute_residuals(model, tim.toas, ephemeris.get());
+        const std::vector<double> ref_res = read_residuals_file(fixture("t2_shp.dat"));
+        CHECK(ref_res.size() == post.size());
+        double worst = 0.0;
+        for (std::size_t i = 0; i < ref_res.size(); ++i) {
+            worst = std::max(
+                worst,
+                std::fabs(static_cast<double>(post[i].residual.value) - ref_res[i]));
+        }
+        CHECK(worst < 1.0e-11);
+    }
+
     const int status = testkit::report("test_extras");
     return status;
 }

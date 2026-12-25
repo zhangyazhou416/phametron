@@ -77,6 +77,16 @@ MJD parse_tim_sat(const std::string& token, const std::string& path, int line_nu
     return parsed;
 }
 
+/// TEMPO2 readTimfile.C flag boundary rule: a '-' starts a new flag only
+/// when the next character is NOT a digit — negative numeric values like
+/// `-tely -2000000` are values, not flag names.
+bool looks_like_flag_token(const std::string& token)
+{
+    return !token.empty() && token[0] == '-'
+           && (token.size() == 1
+               || std::isdigit(static_cast<unsigned char>(token[1])) == 0);
+}
+
 /// Parse one FORMAT 1 TOA line:
 ///   archive freq SAT err site [-flag value ...]
 /// ('!' deletion markers are handled before tokenization — see
@@ -106,16 +116,17 @@ ToaInput parse_format1_line(const std::vector<std::string>& tokens,
     // Optional trailing `-flag value` pairs (same grammar as FORMAT 2).
     std::size_t next = 5;
     while (next < tokens.size()) {
-        std::string flag_name = tokens[next];
-        if (!flag_name.empty() && flag_name[0] == '-') {
-            flag_name = flag_name.substr(1);
+        const std::string& raw_flag = tokens[next];
+        if (!looks_like_flag_token(raw_flag)) {
+            ++next;
+            continue;
         }
+        std::string flag_name = raw_flag.substr(1);
+        ++next;
         std::string flag_value;
-        if (next + 1 < tokens.size() && tokens[next + 1][0] != '-') {
-            flag_value = tokens[next + 1];
-            next += 2;
-        } else {
-            next += 1;
+        if (next < tokens.size() && !looks_like_flag_token(tokens[next])) {
+            flag_value = tokens[next];
+            ++next;
         }
         toa.flags.push_back({ flag_name, flag_value });
     }
@@ -150,18 +161,20 @@ ToaInput parse_format2_line(const std::vector<std::string>& tokens,
         ++next;
     }
     // Flags come in `-name value` pairs; a lone trailing `-name` is tolerated
-    // with an empty value (TEMPO2 allows valueless flags).
+    // with an empty value (TEMPO2 allows valueless flags). Negative numeric
+    // values (-2000000) are values, not flags (looks_like_flag_token).
     while (next < tokens.size()) {
-        std::string flag_name = tokens[next];
-        if (!flag_name.empty() && flag_name[0] == '-') {
-            flag_name = flag_name.substr(1);
+        const std::string& raw_flag = tokens[next];
+        if (!looks_like_flag_token(raw_flag)) {
+            ++next;
+            continue;
         }
+        std::string flag_name = raw_flag.substr(1);
+        ++next;
         std::string flag_value;
-        if (next + 1 < tokens.size() && tokens[next + 1][0] != '-') {
-            flag_value = tokens[next + 1];
-            next += 2;
-        } else {
-            next += 1;
+        if (next < tokens.size() && !looks_like_flag_token(tokens[next])) {
+            flag_value = tokens[next];
+            ++next;
         }
         toa.flags.push_back({ flag_name, flag_value });
     }

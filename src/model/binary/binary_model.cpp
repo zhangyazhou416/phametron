@@ -472,6 +472,62 @@ void register_binary_descriptors(ParameterRegistry& registry)
                        : "Orbital frequency derivative of order " + std::to_string(index),
             "Lange et al. 2001, MNRAS 326, 274"));
     }
+
+    // Multi-companion T2 parameters: PB_2..PB_4, T0_n, A1_n, ECC_n (alias
+    // E_n), OM_n, PBDOT_n, XDOT_n (= A1DOT_n), X2DOT_n (= A2DOT_n) —
+    // readParfile.C companion-indexed array entries (MAX_COMPANIONS = 4).
+    for (int index = 2; index <= 4; ++index) {
+        const std::string suffix = "_" + std::to_string(index);
+        registry.add(
+            make_binary_numeric("PB" + suffix,
+                                {},
+                                "days",
+                                "Orbital period of companion " + std::to_string(index),
+                                "Blandford & Teukolsky 1976"));
+        registry.add(make_binary_numeric("T0" + suffix,
+                                         {},
+                                         "MJD",
+                                         "Epoch of periastron of companion "
+                                             + std::to_string(index),
+                                         "Blandford & Teukolsky 1976"));
+        registry.add(make_binary_numeric("A1" + suffix,
+                                         {},
+                                         "lt-s",
+                                         "Projected semi-major axis of companion "
+                                             + std::to_string(index),
+                                         "Blandford & Teukolsky 1976"));
+        registry.add(
+            make_binary_numeric("ECC" + suffix,
+                                { "E" + suffix },
+                                "",
+                                "Eccentricity of companion " + std::to_string(index),
+                                "Damour & Deruelle 1986"));
+        registry.add(make_binary_numeric("OM" + suffix,
+                                         {},
+                                         "deg",
+                                         "Longitude of periastron of companion "
+                                             + std::to_string(index),
+                                         "Blandford & Teukolsky 1976"));
+        registry.add(make_binary_numeric("PBDOT" + suffix,
+                                         {},
+                                         "",
+                                         "Orbital period derivative of companion "
+                                             + std::to_string(index),
+                                         "Damour & Deruelle 1986",
+                                         /*legacy_rate_scale=*/false));
+        registry.add(make_binary_numeric(
+            "XDOT" + suffix,
+            { "A1DOT" + suffix },
+            "",
+            "Projected semi-major axis derivative of companion " + std::to_string(index),
+            "Damour & Deruelle 1986"));
+        registry.add(make_binary_numeric("X2DOT" + suffix,
+                                         { "A2DOT" + suffix },
+                                         "",
+                                         "Second derivative of A1 of companion "
+                                             + std::to_string(index),
+                                         "Wex 1998 formalism"));
+    }
 }
 
 } // namespace phametron

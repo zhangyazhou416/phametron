@@ -6,7 +6,16 @@
 #include "phametron/fit/fitter.hpp"
 
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include <vector>
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -164,6 +173,152 @@ int main()
         const auto dispatched_qr = solve_least_squares(design3, false, SolverKind::Qr);
         CHECK(std::fabs(dispatched_qr.updates[0] - solution3.updates[0]) < 1e-15);
     }
+
+    testkit::section("write_fit_diagnostic_files (-writeres formats)");
+#ifndef _WIN32
+    {
+        // Build a design with one constraint row: columns ZERO, F0, F1.
+        std::vector<std::vector<double>> cols = {
+            { 1.0, 1.0, 1.0, 1.0 },
+            { 10.0, 20.0, 30.0, 40.0 },
+            { 0.5, -1.0, 2.0, 0.25 },
+        };
+        const std::vector<double> y = { 1.2, 1.9, 2.7, 4.4 };
+        DesignMatrix design =
+            make_design(cols, y, { 1.0, 2.0, 3.0, 4.0 }, { "ZERO", "F0", "F1" });
+        design.data_rows = 4;
+        const double constraint_values[3] = { 1.5, -2.0, 0.0 };
+        for (std::size_t j = 0; j < 3; ++j) {
+            design.columns[j].values.push_back(constraint_values[j]);
+        }
+        design.residuals.push_back(0.25);
+        design.errors.push_back(1.0);
+        design.x_days.push_back(0.0);
+        design.observation_indices.push_back(SIZE_MAX);
+
+        const DesignMatrix whitened = whiten_design_diagonal(design);
+        const FitSolution sol = solve_least_squares_qr(design, true);
+        CHECK(sol.covariance.size() == 9);
+
+        char tmpl[] = "/tmp/pham_wr_XXXXXX";
+        const char* dir = mkdtemp(tmpl);
+        CHECK(dir != nullptr);
+        const std::string old_cwd = [] {
+            std::vector<char> buffer(4096);
+            return std::string(getcwd(buffer.data(), buffer.size()));
+        }();
+        CHECK(chdir(dir) == 0);
+        write_fit_diagnostic_files(design, whitened, sol);
+
+        auto read_all = [](const char* path) {
+            std::ifstream in(path);
+            std::ostringstream out;
+            out << in.rdbuf();
+            return out.str();
+        };
+        // param.labels: ZERO, F0 (param_f 0), F1 (param_f 1).
+        CHECK(read_all("param.labels") == "0 param_ZERO 0\n1 param_f 0\n2 param_f 1\n");
+
+        // prefit.res: `i raw white` with white = raw / error.
+        {
+            std::istringstream in(read_all("prefit.res"));
+            for (std::size_t i = 0; i < 4; ++i) {
+                std::size_t idx = 99;
+                double raw = 0, white = 0;
+                CHECK(static_cast<bool>(in >> idx >> raw >> white));
+                CHECK(idx == i);
+                CHECK(raw == design.residuals[i]);
+                CHECK(std::fabs(white - design.residuals[i] / design.errors[i]) < 1e-15);
+            }
+        }
+        // design.matrix: 4 data rows x 3 columns, blank line after each row.
+        {
+            std::istringstream in(read_all("design.matrix"));
+            std::string line;
+            for (std::size_t i = 0; i < 4; ++i) {
+                for (std::size_t j = 0; j < 3; ++j) {
+                    std::getline(in, line);
+                    std::istringstream cell(line);
+                    std::size_t ii = 0, jj = 0;
+                    double raw = 0, white = 0;
+                    CHECK(static_cast<bool>(cell >> ii >> jj >> raw >> white));
+                    CHECK(ii == i && jj == j);
+                    const double raw_expected = design.columns[j].values[i];
+                    const double white_expected = whitened.columns[j].values[i];
+                    CHECK(std::fabs(raw - raw_expected)
+                          <= 1e-5 * std::fabs(raw_expected) + 1e-12);
+                    CHECK(std::fabs(white - white_expected)
+                          <= 1e-5 * std::fabs(white_expected) + 1e-12);
+                }
+                CHECK(std::getline(in, line));
+                CHECK(line.empty());
+            }
+        }
+        // constraints.matrix: one row with the raw constraint coefficients.
+        {
+            std::istringstream in(read_all("constraints.matrix"));
+            std::string line;
+            for (std::size_t j = 0; j < 3; ++j) {
+                std::getline(in, line);
+                std::istringstream cell(line);
+                std::size_t ic = 9, jj = 9;
+                double value = 0;
+                CHECK(static_cast<bool>(cell >> ic >> jj >> value));
+                CHECK(ic == 0 && jj == j);
+                CHECK(value == constraint_values[j]);
+            }
+            CHECK(std::getline(in, line) && line.empty());
+        }
+        // postfit.res: residual - design * outP (raw and whitened).
+        {
+            std::istringstream in(read_all("postfit.res"));
+            for (std::size_t i = 0; i < 4; ++i) {
+                std::size_t idx = 99;
+                double raw = 0, white = 0;
+                CHECK(static_cast<bool>(in >> idx >> raw >> white));
+                double sum = 0, sum_w = 0;
+                for (std::size_t j = 0; j < 3; ++j) {
+                    sum += design.columns[j].values[i] * sol.updates[j];
+                    sum_w += whitened.columns[j].values[i] * sol.updates[j];
+                }
+                const double raw_expected = design.residuals[i] - sum;
+                const double white_expected = whitened.residuals[i] - sum_w;
+                CHECK(std::fabs(raw - raw_expected)
+                      <= 1e-5 * std::fabs(raw_expected) + 1e-12);
+                CHECK(std::fabs(white - white_expected)
+                      <= 1e-5 * std::fabs(white_expected) + 1e-12);
+            }
+        }
+        // param.vals: one %g value per solved update.
+        {
+            std::ifstream in("param.vals");
+            for (std::size_t j = 0; j < 3; ++j) {
+                double value = 0;
+                CHECK(static_cast<bool>(in >> value));
+                CHECK(std::fabs(value - sol.updates[j])
+                      <= 1e-5 * std::fabs(sol.updates[j]) + 1e-300);
+            }
+        }
+        // cov.matrix: unscaled covariance; uncertainties carry the rescale.
+        {
+            std::ifstream in("cov.matrix");
+            std::vector<std::vector<double>> cov(3, std::vector<double>(3));
+            for (std::size_t i = 0; i < 3; ++i) {
+                for (std::size_t j = 0; j < 3; ++j) {
+                    CHECK(static_cast<bool>(in >> cov[i][j]));
+                }
+            }
+            const double chisq = sol.chi_squared;
+            const double rescale = std::sqrt(chisq / static_cast<double>(5 - 3));
+            for (std::size_t j = 0; j < 3; ++j) {
+                const double expected = std::sqrt(std::fabs(cov[j][j])) * rescale;
+                CHECK(std::fabs(expected - sol.uncertainties[j])
+                      <= 1e-5 * std::fabs(sol.uncertainties[j]) + 1e-12);
+            }
+        }
+        CHECK(chdir(old_cwd.c_str()) == 0);
+    }
+#endif
 
     return testkit::report("fit_qr");
 }
