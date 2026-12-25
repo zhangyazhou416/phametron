@@ -17,8 +17,10 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
 #include <functional>
 #include <map>
+#include <string>
 
 namespace phametron {
 
@@ -546,6 +548,89 @@ void apply_noise_inflation(const TimingModel& model, std::vector<ToaInput>& toas
         PHAMETRON_LOG_INFO("model.noise", "Updating TOA errors using TN parameters.");
         for (ToaInput& toa : toas) {
             toa.toa_uncertainty_us = inflate_tn_error(toa, noise);
+        }
+    }
+
+    // WHITE_NOISE_MODEL <file> (preProcess.C:969-1085
+    // readWhiteNoiseModelFile): three record types that inflate the TOA
+    // errors on top of the EFAC/EQUAD inflation:
+    //   JITTER <f1_id> <f1_val> <f2_id> <w0> <t0>
+    //       TOAs matching flag pair (f1_id, f1_val) with a numeric f2_id
+    //       flag value tobs > -1 get wn = w0*sqrt(t0/tobs):
+    //       err = sqrt(e0^2 + wn^2) (e0 in seconds -> the reference's
+    //       */1e-6 round trip to microseconds).
+    //   START_TIME_JITTER <f1_id> <f1_val> <w0>
+    //       err = sqrt(e0^2 + w0^2).
+    //   TOAERR_ZERO
+    //       every TOA error set to 0.
+    if (!model.config().white_noise_model_file.empty()) {
+        const std::string& filename = model.config().white_noise_model_file;
+        std::ifstream in(filename);
+        if (!in) {
+            PHAMETRON_THROW(FileNotFound,
+                            "Unable to open file white noise model file >{}<",
+                            filename);
+        }
+        PHAMETRON_LOG_INFO("model.noise",
+                           "Reading white noise model from >{}<",
+                           filename);
+        std::string token;
+        while (in >> token) {
+            if (token == "JITTER") {
+                std::string f1_id, f1_val, f2_id;
+                double w0 = 0.0, t0 = 0.0;
+                if (!(in >> f1_id >> f1_val >> f2_id >> w0 >> t0)) {
+                    break;
+                }
+                for (ToaInput& toa : toas) {
+                    bool process = false;
+                    for (const ToaFlag& flag : toa.flags) {
+                        if (flag_id_matches(flag.name, f1_id) && flag.value == f1_val) {
+                            process = true;
+                            break;
+                        }
+                    }
+                    if (!process) {
+                        continue;
+                    }
+                    double tobs = -1.0;
+                    for (const ToaFlag& flag : toa.flags) {
+                        if (flag_id_matches(flag.name, f2_id)) {
+                            tobs = std::atof(flag.value.c_str());
+                        }
+                    }
+                    if (tobs > -1.0) {
+                        const double e0 = toa.toa_uncertainty_us * 1e-6;
+                        const double wn = w0 * std::sqrt(t0 / tobs);
+                        toa.toa_uncertainty_us =
+                            std::sqrt(std::pow(e0, 2) + std::pow(wn, 2)) / 1e-6;
+                    }
+                }
+            } else if (token == "START_TIME_JITTER") {
+                std::string f1_id, f1_val;
+                double w0 = 0.0;
+                if (!(in >> f1_id >> f1_val >> w0)) {
+                    break;
+                }
+                for (ToaInput& toa : toas) {
+                    bool process = false;
+                    for (const ToaFlag& flag : toa.flags) {
+                        if (flag_id_matches(flag.name, f1_id) && flag.value == f1_val) {
+                            process = true;
+                            break;
+                        }
+                    }
+                    if (process) {
+                        const double e0 = toa.toa_uncertainty_us * 1e-6;
+                        toa.toa_uncertainty_us =
+                            std::sqrt(std::pow(e0, 2) + std::pow(w0, 2)) / 1e-6;
+                    }
+                }
+            } else if (token == "TOAERR_ZERO") {
+                for (ToaInput& toa : toas) {
+                    toa.toa_uncertainty_us = 0.0;
+                }
+            }
         }
     }
 }

@@ -253,11 +253,31 @@ void register_binary_descriptors(ParameterRegistry& registry)
         "",
         "Relativistic deformation of the orbit (DD parameter delta_theta)",
         "Damour & Deruelle 1986"));
-    registry.add(make_binary_numeric("SINI",
-                                     {},
-                                     "",
-                                     "Sine of the orbital inclination (Shapiro delay)",
-                                     "Damour & Deruelle 1986"));
+    {
+        // SINI: numeric, or the link keyword KIN (readParfile.C:2801-2810:
+        // `SINI KIN` → linkTo param_kin, param_sini.paramSet=1;
+        // resolve_parameter_links derives sin(KIN)).
+        ParameterDescriptor descriptor;
+        descriptor.name = "SINI";
+        descriptor.units = "";
+        descriptor.description =
+            "Sine of the orbital inclination (Shapiro delay) or 'KIN' link";
+        descriptor.reference = "Damour & Deruelle 1986";
+        descriptor.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue parameter;
+            parameter.name = "SINI";
+            if (normalize_param_name(line.value_text) == "KIN") {
+                parameter.text = "KIN"; // link — resolved by resolve_parameter_links
+                parameter.value = 0;
+            } else {
+                parameter.value = parse_number_strict(line.value_text, "SINI value");
+            }
+            parameter.is_set = true;
+            parameter.is_fitted = line.fit_flag > 0;
+            model.set_parameter(std::move(parameter));
+        };
+        registry.add(std::move(descriptor));
+    }
     registry.add(make_binary_numeric("M2",
                                      {},
                                      "solar masses",
@@ -332,11 +352,31 @@ void register_binary_descriptors(ParameterRegistry& registry)
                                      "deg",
                                      "Longitude of the ascending node (Kopeikin 1996)",
                                      "Kopeikin 1996, ApJ 467, L93"));
-    registry.add(make_binary_numeric("KIN",
-                                     {},
-                                     "deg",
-                                     "Orbital inclination angle (Kopeikin 1996)",
-                                     "Kopeikin 1996, ApJ 467, L93"));
+    {
+        // KIN: numeric (deg), or the link keyword STIG (readParfile.C:
+        // 2812-2822: `KIN STIG` → linkTo param_stig, param_kin.paramSet=1;
+        // resolve_parameter_links derives asin(2ζ/(1+ζ²)) in degrees).
+        ParameterDescriptor descriptor;
+        descriptor.name = "KIN";
+        descriptor.units = "deg";
+        descriptor.description =
+            "Orbital inclination angle (Kopeikin 1996) or 'STIG' link";
+        descriptor.reference = "Kopeikin 1996, ApJ 467, L93";
+        descriptor.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue parameter;
+            parameter.name = "KIN";
+            if (normalize_param_name(line.value_text) == "STIG") {
+                parameter.text = "STIG"; // link — resolved by resolve_parameter_links
+                parameter.value = 0;
+            } else {
+                parameter.value = parse_number_strict(line.value_text, "KIN value");
+            }
+            parameter.is_set = true;
+            parameter.is_fitted = line.fit_flag > 0;
+            model.set_parameter(std::move(parameter));
+        };
+        registry.add(std::move(descriptor));
+    }
     registry.add(make_binary_numeric(
         "SHAPMAX",
         {},

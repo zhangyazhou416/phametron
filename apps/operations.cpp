@@ -125,6 +125,9 @@ long long apply_set_tokens(phametron::TimingModel& model,
         model.set_parameter(std::move(value));
         PHAMETRON_LOG_INFO("cli", "-set {} = {}", name, raw_value);
     }
+    // -set of a linked source (e.g. -set PX) re-derives the dependent
+    // parameters (DSHK PX / SINI KIN / KIN STIG / DMMODEL DM).
+    phametron::resolve_parameter_links(model);
     return nits;
 }
 
@@ -174,6 +177,7 @@ void merge_global_par(phametron::TimingModel& model, const std::string& path)
                                            path,
                                            parsed.line_number);
     }
+    phametron::resolve_parameter_links(model);
     PHAMETRON_LOG_INFO("cli", "merged global par {}: {} lines", path, lines.size());
 }
 

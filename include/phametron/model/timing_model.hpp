@@ -133,8 +133,47 @@ struct PulsarParConfig {
     ReferencePolicy reference_policy = ReferencePolicy::Mean;
     std::string binary_model_name; ///< BINARY as written ("" / "NONE" = none)
     double ne_sw = 4.0;            ///< solar wind density at 1 AU (TEMPO2 NE_SW_DEFAULT)
-    bool dilate_freq = true;       ///< TEMPO2 DILATEFREQ default
-    bool planet_shapiro = true;    ///< TEMPO2 PLANET_SHAPIRO default
+    /// DM_SERIES (readParfile.C:2368-2388): false = TAYLOR (the default;
+    /// DM_k·yrs^k/k! denominators — preProcess.C:167-176 assumes Taylor when
+    /// DM2+ is set without DM_SERIES), true = POLY (plain DM_k·yrs^k).
+    bool dm_series_poly = false;
+    /// IPM (readParfile.C:197-198, initialise.C default 1): 0 disables the
+    /// interplanetary (solar wind) delay — dm_delays.C:299 tdis2 = 0 and
+    /// spherical_solar_wind = 0.
+    int ipm = 1;
+    /// IBOOT (readParfile.C:219-220): bootstrap count — stored only (no
+    /// consumer in the reference core; the bootstrap.C tool reads it).
+    int iboot = 0;
+    /// AVERAGERES <flag> <width> (readParfile.C:477-481): average residuals
+    /// per flag value in time bins of `width` days and write avg.dat
+    /// (formResiduals.C:228-400 averageResiduals).
+    bool average_residuals = false;
+    std::string average_flag;
+    float average_epoch_width = 0.0f;
+    /// WHITE_NOISE_MODEL <file> (readParfile.C:191-192): white-noise model
+    /// file applied to the TOA errors in preProcess (JITTER /
+    /// START_TIME_JITTER / TOAERR_ZERO records, preProcess.C:969-1085).
+    std::string white_noise_model_file;
+    /// TNBandDM <amp> <gam> <c> (readParfile.C:1934-1940): TempoNest band
+    /// DM noise parameters — parsed and stored only (no consumer in the
+    /// reference core; the TempoNest plugin reads them).
+    double tn_band_dm_amp = 0.0;
+    double tn_band_dm_gam = 0.0;
+    int tn_band_dm_c = 0;
+    /// TNDMEvent rows (readParfile.C:1972-1986): start, length, amp, gam,
+    /// off, lin, quad — parsed and stored only (plugin/API consumer).
+    struct TndmEventRow {
+        double start = 0;
+        double length = 0;
+        double amp = 0;
+        double gam = 0;
+        int off = 0;
+        int lin = 0;
+        int quad = 0;
+    };
+    std::vector<TndmEventRow> tndm_events;
+    bool dilate_freq = true;     ///< TEMPO2 DILATEFREQ default
+    bool planet_shapiro = true;  ///< TEMPO2 PLANET_SHAPIRO default
     bool troposphere = true;     ///< TEMPO2 correctTroposphere default (delay wired M2b)
     bool weighted_fit = false;   ///< TEMPO2 fitMode: 0 = unweighted (default)
     bool global_fit = false;     ///< TEMPO2 -global: fit flag-2 parameters
@@ -349,5 +388,18 @@ private:
     std::vector<double> orbifunc_times_;
     std::vector<double> orbifunc_values_;
 };
+
+/// Resolve the par-file parameter links (readParfile.C:2793-2830 +
+/// tempo2Util.C getParameterValue): recompute the linked parameter's value
+/// from its source:
+///   DSHK PX    : DS = 1 / PX (kpc)
+///   SINI KIN   : sin(i) = sin(KIN deg · π/180)
+///   KIN STIG   : i = asin(2ζ/(1+ζ²)) · 180/π (deg)
+///   DMMODEL DM : DMMODEL value = DM value (the table mean)
+/// (D_AOP PBDOT is evaluated on demand by the T2 model's t2_daop_value.)
+/// Called after parsing and after every fit update, so the derived values
+/// track fitted source parameters (the reference's preProcess.C:148-156
+/// materialisation + per-use getParameterValue).
+void resolve_parameter_links(TimingModel& model);
 
 } // namespace phametron

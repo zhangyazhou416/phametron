@@ -22,10 +22,14 @@
 #include "phametron/model/troposphere.hpp"
 #include "phametron/observatory/observatory.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <string>
+#include <vector>
 
 namespace phametron {
 
@@ -523,8 +527,11 @@ void stage_solar_system(const TimingModel& model,
                                        ne_sw_ifunc_value,
                                        ne_sw_sin_value };
         const SolarWindResult sw = compute_solar_wind_delay(sw_input);
-        cache.tdis2_seconds = sw.delay_seconds;
-        cache.spherical_solar_wind = sw.spherical_factor;
+        // dm_delays.C:299: freqf<=1.0 (handled inside compute_solar_wind_delay)
+        // OR ipm==0 disables the solar-wind delay and zeroes the spherical
+        // solar-wind basis (IPM 0 in the par).
+        cache.tdis2_seconds = model.config().ipm == 0 ? 0.0 : sw.delay_seconds;
+        cache.spherical_solar_wind = model.config().ipm == 0 ? 0.0 : sw.spherical_factor;
         // dm_delays.C:116: freqSSB = freqf (Hz, barycentric frame).
         cache.freq_ssb_hz = sw.observing_frequency_hz;
 
@@ -534,23 +541,54 @@ void stage_solar_system(const TimingModel& model,
         // interval (dm_delays.C:181-186 + :267).
         const double sat_days = static_cast<double>(input.site_arrival_time.days);
         const ParameterValue* dmmodel = model.find_parameter("DMMODEL");
+        // dm_delays.C:196-198: meanDM = getParameterValue(param_dmmodel) —
+        // the DMMODEL gate's own value (the DM value when the par says
+        // `DMMODEL DM`, materialised by resolve_parameter_links).
         double dmval = dmmodel != nullptr && dmmodel->is_set
-                           ? static_cast<double>(model.numeric_or("DM", 0.0L)
-                                                 + dmmodel_offset_value(model, sat_days))
+                           ? static_cast<double>(dmmodel->value)
+                                 + dmmodel_offset_value(model, sat_days)
                            : static_cast<double>(model.numeric_or("DM", 0.0L)
                                                  + dmx_step_value(model, sat_days));
         // dm_delays.C:238-249: DM shapelet events add S(t) to dmval.
         dmval += shapelet_dm_at(model, sat_days);
+        // DM/DMEPOCH reference (shared by the Taylor series and the annual
+        // sinusoid terms below).
+        const ParameterValue* dmepoch = model.find_parameter("DMEPOCH");
+        const long_double dm_epoch =
+            (dmepoch != nullptr && dmepoch->is_set)
+                ? dmepoch->value
+                : model.spin_reference_epoch().days; // readParfile copyParam fallback
+        // dm_delays.C:118-136: the DM1..DM8 derivative series (dmDot):
+        // yrs = (sat - DMEPOCH)/365.25 (long-double quotient truncated to
+        // double, like the reference), arg accumulates in long double
+        // (arg *= yrs), each term DM_k*arg/series_fac is cast to double and
+        // accumulated; series_fac = k! for TAYLOR, 1 for POLY (DM_SERIES).
+        // NB the residual loop stops at k = 8 (k < 9) while the fit columns
+        // cover DM1..DM9 (t2FitFunc_stdDm over the full aSize) — mirrored.
+        {
+            const long_double dt = input.site_arrival_time.days - dm_epoch;
+            const double yrs = static_cast<double>(dt / 365.25L);
+            long_double arg = 1.0L;
+            double series_fac = 1.0;
+            double dm_dot = 0.0;
+            for (int k = 1; k < 9; ++k) {
+                arg *= yrs;
+                if (!model.config().dm_series_poly) {
+                    series_fac *= k;
+                }
+                const ParameterValue* dmk =
+                    model.find_parameter("DM" + std::to_string(k));
+                if (dmk != nullptr && dmk->is_set) {
+                    dm_dot += static_cast<double>(dmk->value * arg / series_fac);
+                }
+            }
+            dmval += dm_dot;
+        }
         // dm_delays.C:254-260: annual sinusoid terms, shared by the
         // DM/DMX and DMMODEL branches. The reference adds long-double
         // products into the double dmval (val[0]*sinl(dt)) — mirrored by
         // the long-double intermediate and the rounding assignment.
         {
-            const ParameterValue* dmepoch = model.find_parameter("DMEPOCH");
-            const long_double dm_epoch =
-                (dmepoch != nullptr && dmepoch->is_set)
-                    ? dmepoch->value
-                    : model.spin_reference_epoch().days; // readParfile copyParam fallback
             const long_double dt = input.site_arrival_time.days - dm_epoch;
             const long_double arg = (2.0 * M_PI / 365.25) * dt;
             if (const ParameterValue* s1yr = model.find_parameter("DM_S1YR");
@@ -840,6 +878,238 @@ void stage_gwecc_phase(const TimingModel& model,
 
 // --- stage: residual formation
 // -------------------------------------------------
+// averageResiduals (formResiduals.C:228-400): AVERAGERES <flag> <width> —
+// average the residuals per flag value in time bins of `width` days
+// (mintime = floor(min bat), maxtime = ceil(max bat), bin = floor((bat −
+// mintime)/width)) and write avg.dat (`%.9lf %.3e %3e \n`).
+// -------------------------------------------------
+
+namespace {
+
+bool average_flag_matches(const std::string& toa_flag_name, const std::string& spec)
+{
+    std::string a = toa_flag_name;
+    std::string b = spec;
+    if (!b.empty() && b[0] == '-') {
+        b.erase(0, 1);
+    }
+    if (!a.empty() && a[0] == '-') {
+        a.erase(0, 1);
+    }
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(a[i]))
+            != std::tolower(static_cast<unsigned char>(b[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+double average_tobs_of(const ToaInput& toa)
+{
+    double tobs = 0.0;
+    for (const ToaFlag& flag : toa.flags) {
+        if (average_flag_matches(flag.name, "tobs")) {
+            tobs = std::atof(flag.value.c_str());
+        }
+    }
+    return tobs;
+}
+
+void write_average_residuals(const TimingModel& model,
+                             const std::vector<ToaInput>& toas,
+                             const std::vector<ToaCache>& caches)
+{
+    const float timestep = model.config().average_epoch_width;
+    const std::string& flag_name = model.config().average_flag;
+    if (timestep <= 0.0f) {
+        return;
+    }
+    std::vector<std::string> systemnames;
+    double mintime = 100000.0;
+    double maxtime = 0.0;
+    for (std::size_t o = 0; o < toas.size(); ++o) {
+        const double bat = static_cast<double>(caches[o].barycentric_arrival_time.days);
+        if (bat > maxtime) {
+            maxtime = bat;
+        }
+        if (bat < mintime) {
+            mintime = bat;
+        }
+        bool found = false;
+        for (const ToaFlag& flag : toas[o].flags) {
+            if (average_flag_matches(flag.name, flag_name)) {
+                found = true;
+                bool known = false;
+                for (const std::string& existing : systemnames) {
+                    if (existing == flag.value) {
+                        known = true;
+                        break;
+                    }
+                }
+                if (!known) {
+                    systemnames.push_back(flag.value);
+                }
+            }
+        }
+        if (!found) {
+            PHAMETRON_LOG_WARN("pipeline",
+                               "Observation {} is missing the '{}' flag, "
+                               "please check before continuing",
+                               o,
+                               flag_name);
+        }
+    }
+    mintime = std::floor(mintime);
+    maxtime = std::ceil(maxtime);
+    const int systemcount = static_cast<int>(systemnames.size());
+    const int numbins =
+        static_cast<int>(std::ceil((maxtime - mintime) / static_cast<double>(timestep)));
+    if (systemcount == 0 || numbins <= 0) {
+        return;
+    }
+    std::vector<std::vector<double>> average_res(
+        static_cast<std::size_t>(systemcount),
+        std::vector<double>(static_cast<std::size_t>(numbins), 0.0));
+    std::vector<std::vector<double>> average_weight(
+        static_cast<std::size_t>(systemcount),
+        std::vector<double>(static_cast<std::size_t>(numbins), 0.0));
+    std::vector<std::vector<double>> average_bat(
+        static_cast<std::size_t>(systemcount),
+        std::vector<double>(static_cast<std::size_t>(numbins), 0.0));
+    const NoiseParameters& noise = model.noise();
+    for (std::size_t o = 0; o < toas.size(); ++o) {
+        const double bat = static_cast<double>(caches[o].barycentric_arrival_time.days);
+        for (const ToaFlag& flag : toas[o].flags) {
+            if (!average_flag_matches(flag.name, flag_name)) {
+                continue;
+            }
+            int flagindex = -1;
+            for (int s = 0; s < systemcount; ++s) {
+                if (flag.value == systemnames[static_cast<std::size_t>(s)]) {
+                    flagindex = s;
+                }
+            }
+            if (flagindex < 0) {
+                continue;
+            }
+            const int bin = static_cast<int>(
+                std::floor((bat - mintime) / static_cast<double>(timestep)));
+            if (bin < 0 || bin >= numbins) {
+                continue;
+            }
+            const double adjusted_err =
+                std::pow(toas[o].toa_uncertainty_us * std::pow(10.0, -6), 2);
+            if (adjusted_err == 0.0) {
+                continue;
+            }
+            const std::size_t fi = static_cast<std::size_t>(flagindex);
+            const std::size_t bi = static_cast<std::size_t>(bin);
+            average_weight[fi][bi] += 1.0 / adjusted_err;
+            double resid = static_cast<double>(caches[o].residual.value);
+            // TNsubtract* residual adjustments (formResiduals.C:316-336):
+            // the fitted noise realisations are removed before averaging.
+            if (noise.tn_subtract_red == 1 && o < noise.tn_red_signal.size()) {
+                resid -= noise.tn_red_signal[o];
+            }
+            if (noise.tn_subtract_dm == 1 && o < noise.tn_dm_signal.size()) {
+                resid -= noise.tn_dm_signal[o];
+            }
+            if (noise.tn_subtract_swgp == 1 && o < noise.swgp_signal.size()) {
+                resid -= noise.swgp_signal[o];
+            }
+            if (noise.tn_subtract_chrom == 1 && o < noise.tn_chrom_signal.size()) {
+                resid -= noise.tn_chrom_signal[o];
+            }
+            if (noise.tn_subtract_white == 1 && o < noise.tn_white_signal.size()) {
+                resid -= noise.tn_white_signal[o];
+            }
+            average_res[fi][bi] += resid / adjusted_err;
+            average_bat[fi][bi] += bat / adjusted_err;
+        }
+    }
+
+    std::vector<double> averagebat(toas.size(), 0.0);
+    std::vector<double> averageres(toas.size(), 0.0);
+    std::vector<double> averageerr(toas.size(), 0.0);
+    for (std::size_t o = 0; o < toas.size(); ++o) {
+        // ECORR / TNSECORR error terms (formResiduals.C:341-385): exact
+        // flag-pair match, value × 1e-6 (TNSECORR ÷ sqrt(tobs/3600)).
+        double ecorr_val = 0.0;
+        for (const ToaFlag& flag : toas[o].flags) {
+            for (const NoiseSpec& spec : noise.ecorr) {
+                if (average_flag_matches(flag.name, spec.flag_id)
+                    && flag.value == spec.flag_val) {
+                    ecorr_val = spec.value * std::pow(10.0, -6);
+                }
+            }
+        }
+        double secorr_val = 0.0;
+        const double tobs = average_tobs_of(toas[o]);
+        for (const ToaFlag& flag : toas[o].flags) {
+            for (const NoiseSpec& spec : noise.nsecorr) {
+                if (average_flag_matches(flag.name, spec.flag_id)
+                    && flag.value == spec.flag_val) {
+                    secorr_val =
+                        spec.value * std::pow(10.0, -6) / std::sqrt(tobs / 3600.0);
+                }
+            }
+        }
+        for (const ToaFlag& flag : toas[o].flags) {
+            if (!average_flag_matches(flag.name, flag_name)) {
+                continue;
+            }
+            int flagindex = -1;
+            for (int s = 0; s < systemcount; ++s) {
+                if (flag.value == systemnames[static_cast<std::size_t>(s)]) {
+                    flagindex = s;
+                }
+            }
+            if (flagindex < 0) {
+                continue;
+            }
+            const double bat =
+                static_cast<double>(caches[o].barycentric_arrival_time.days);
+            const int bin = static_cast<int>(
+                std::floor((bat - mintime) / static_cast<double>(timestep)));
+            if (bin < 0 || bin >= numbins) {
+                continue;
+            }
+            const std::size_t fi = static_cast<std::size_t>(flagindex);
+            const std::size_t bi = static_cast<std::size_t>(bin);
+            const double weight = average_weight[fi][bi];
+            if (weight == 0.0) {
+                continue;
+            }
+            averagebat[o] = average_bat[fi][bi] / weight;
+            averageres[o] = average_res[fi][bi] / weight;
+            averageerr[o] = std::sqrt(1.0 / weight + std::pow(ecorr_val, 2)
+                                      + std::pow(secorr_val, 2));
+        }
+    }
+
+    std::ofstream out("avg.dat");
+    if (!out) {
+        PHAMETRON_THROW(IoError, "cannot open avg.dat for writing");
+    }
+    for (std::size_t o = 0; o < toas.size(); ++o) {
+        char line[96];
+        std::snprintf(line,
+                      sizeof(line),
+                      "%.9lf %.3e %3e \n",
+                      averagebat[o],
+                      averageres[o],
+                      averageerr[o]);
+        out << line;
+    }
+}
+
+} // namespace
+
+// -------------------------------------------------
 
 void stage_residual_formation(const TimingModel& model,
                               const Ephemeris* ephemeris,
@@ -1034,6 +1304,12 @@ void stage_residual_formation(const TimingModel& model,
                 }
             }
         }
+    }
+
+    // AVERAGERES: post-process the residuals into avg.dat (formResiduals.C:
+    // 2479-2483 calls averageResiduals at the end of every residual pass).
+    if (model.config().average_residuals) {
+        write_average_residuals(model, toas, caches);
     }
 
     PHAMETRON_LOG_DEBUG("pipeline",

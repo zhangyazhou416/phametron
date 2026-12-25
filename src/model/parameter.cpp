@@ -429,6 +429,169 @@ void register_core_descriptors(ParameterRegistry& registry)
         };
         registry.add(std::move(d));
     }
+    {
+        // DM_SERIES POLY|TAYLOR (readParfile.C:2368-2388): the DM/CM
+        // derivative series convention. P* → POLY (no factorial),
+        // T* → TAYLOR (k! denominators); anything else warns and assumes
+        // Taylor. Unset defaults to Taylor (preProcess.C:167-176).
+        ParameterDescriptor d;
+        d.name = "DM_SERIES";
+        d.kind = ParamKind::Config;
+        d.units = "";
+        d.description = "DM derivative series convention: TAYLOR (default) or POLY";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            const std::string value = normalize_param_name(line.value_text);
+            const char first = value.empty() ? 'T' : value[0];
+            if (first == 'P') {
+                model.config().dm_series_poly = true;
+            } else if (first == 'T') {
+                model.config().dm_series_poly = false;
+            } else {
+                PHAMETRON_LOG_WARN("io.parfile",
+                                   "Not sure how to interpret '{}' as a "
+                                   "DM_SERIES... Assume Taylor.",
+                                   line.value_text);
+                model.config().dm_series_poly = false;
+            }
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // IPM (readParfile.C:197-198, default 1): 0 disables the solar-wind
+        // (interplanetary) delay.
+        ParameterDescriptor d;
+        d.name = "IPM";
+        d.kind = ParamKind::Config;
+        d.units = "";
+        d.description = "Interplanetary medium correction switch (0 = off, default 1)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().ipm =
+                static_cast<int>(parse_number_strict(line.value_text, "IPM value"));
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // IBOOT (readParfile.C:219-220): bootstrap count, stored only.
+        ParameterDescriptor d;
+        d.name = "IBOOT";
+        d.kind = ParamKind::Config;
+        d.units = "";
+        d.description = "Bootstrap iteration count (stored only)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().iboot =
+                static_cast<int>(parse_number_strict(line.value_text, "IBOOT value"));
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // AVERAGERES <flag> <width> (readParfile.C:477-481): average the
+        // residuals per flag value in bins of <width> days (writes avg.dat
+        // after each residual pass, formResiduals.C:2479-2483).
+        ParameterDescriptor d;
+        d.name = "AVERAGERES";
+        d.kind = ParamKind::Config;
+        d.units = "";
+        d.description = "Average residuals per flag value in <width>-day bins";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().average_residuals = true;
+            model.config().average_flag = line.value_text;
+            if (!line.extra.empty()) {
+                model.config().average_epoch_width = static_cast<float>(
+                    parse_number_strict(line.extra[0], "AVERAGERES width"));
+            }
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // WHITE_NOISE_MODEL <file> (readParfile.C:191-192; textOutput.C:
+        // 1785-1788 echo): white-noise model file read in preProcess
+        // (preProcess.C:969-1085 readWhiteNoiseModelFile — JITTER,
+        // START_TIME_JITTER and TOAERR_ZERO records inflate the TOA errors).
+        ParameterDescriptor d;
+        d.name = "WHITE_NOISE_MODEL";
+        d.kind = ParamKind::Config;
+        d.units = "";
+        d.description = "White noise model file (JITTER / START_TIME_JITTER records)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().white_noise_model_file = line.value_text;
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // TNBandDM <amp> <gam> <c> (readParfile.C:1934-1940): TempoNest band
+        // DM noise parameters — stored only (the reference core reads them
+        // nowhere; the TempoNest plugin does).
+        ParameterDescriptor d;
+        d.name = "TNBandDM";
+        d.kind = ParamKind::Config;
+        d.units = "";
+        d.description = "TempoNest band DM noise (amp gam c) — stored only";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            if (line.extra.size() < 2) {
+                PHAMETRON_THROW(ParFileError, "TNBandDM needs '<amp> <gam> <c>'");
+            }
+            model.config().tn_band_dm_amp =
+                static_cast<double>(parse_number_strict(line.value_text, "TNBandDM amp"));
+            model.config().tn_band_dm_gam =
+                static_cast<double>(parse_number_strict(line.extra[0], "TNBandDM gam"));
+            model.config().tn_band_dm_c =
+                static_cast<int>(parse_number_strict(line.extra[1], "TNBandDM c"));
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // TNDMEvent <start> <length> <amp> <gam> <off> <lin> <quad>
+        // (readParfile.C:1972-1986): TempoNest DM event — stored only.
+        ParameterDescriptor d;
+        d.name = "TNDMEvent";
+        d.kind = ParamKind::Config;
+        d.units = "";
+        d.description = "TempoNest DM event row (start length amp gam off lin quad)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            if (line.extra.size() < 6) {
+                PHAMETRON_THROW(ParFileError,
+                                "TNDMEvent needs '<start> <length> <amp> <gam> "
+                                "<off> <lin> <quad>'");
+            }
+            PulsarParConfig::TndmEventRow row;
+            row.start = static_cast<double>(
+                parse_number_strict(line.value_text, "TNDMEvent start"));
+            row.length = static_cast<double>(
+                parse_number_strict(line.extra[0], "TNDMEvent length"));
+            row.amp =
+                static_cast<double>(parse_number_strict(line.extra[1], "TNDMEvent amp"));
+            row.gam =
+                static_cast<double>(parse_number_strict(line.extra[2], "TNDMEvent gam"));
+            row.off =
+                static_cast<int>(parse_number_strict(line.extra[3], "TNDMEvent off"));
+            row.lin =
+                static_cast<int>(parse_number_strict(line.extra[4], "TNDMEvent lin"));
+            row.quad =
+                static_cast<int>(parse_number_strict(line.extra[5], "TNDMEvent quad"));
+            model.config().tndm_events.push_back(row);
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // BRAKE (readParfile.C:1675-1676, readValue into param_brake): the
+        // braking index. Stored and echoed; the reference's residual/fit
+        // formulas multiply it by the hard-coded bindex = 0
+        // (t2fit_stdFitFuncs.C:42-61) — no physical effect, mirrored.
+        ParameterDescriptor d;
+        d.name = "BRAKE";
+        d.units = "";
+        d.description = "Pulsar braking index (stored only in the reference: bindex=0)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = "BRAKE";
+            value.value = parse_number_strict(line.value_text, "BRAKE value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(d));
+    }
     // DM_S1YR / DM_C1YR (readParfile.C:1067-1070, readValue into
     // param_dm_sin1yr / param_dm_cos1yr): annual sinusoid DM terms —
     // dmval += S*sin(2*pi/365.25*(sat - DMEPOCH)) + C*cos(...) in dm_delays

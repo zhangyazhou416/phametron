@@ -553,6 +553,11 @@ TimingModel read_par_file(const std::string& path)
             }
         }
     }
+    // Parameter links (DSHK PX / SINI KIN / KIN STIG / DMMODEL DM): derive
+    // the linked values from their sources right after parsing — the
+    // reference materialises them in preProcess.C:148-156 and re-evaluates
+    // via getParameterValue per use.
+    resolve_parameter_links(model);
     if (model.config().ecl_coord) {
         // TEMPO2 checkAllSet: ELONG/ELAT must appear as a complete pair (the
         // pseudo-frame single-coordinate mode is not ported).
@@ -774,6 +779,23 @@ void write_table_block(std::ostream& file,
                       static_cast<double>(jump.mjd));
         file << buffer;
     }
+    // DM_SERIES echo (textOutput.C:1703-1717): written when DM2 or a higher
+    // derivative is set in the par — POLY for dm_series_poly, TAYLOR
+    // otherwise (the default; preProcess.C assumes Taylor when unset).
+    {
+        bool has_dm_derivative = false;
+        for (int k = 2; k <= 9; ++k) {
+            const ParameterValue* dmk = model.find_parameter("DM" + std::to_string(k));
+            if (dmk != nullptr && dmk->is_set) {
+                has_dm_derivative = true;
+                break;
+            }
+        }
+        if (has_dm_derivative) {
+            file << (model.config().dm_series_poly ? "DM_SERIES POLY\n"
+                                                   : "DM_SERIES TAYLOR\n");
+        }
+    }
     const ParameterValue* dmmodel = model.find_parameter("DMMODEL");
     if (dmmodel != nullptr && dmmodel->is_set) {
         const DmoffsState& table = model.dmoffs_table();
@@ -978,6 +1000,9 @@ void write_par_file(const TimingModel& model,
         file << "T2C " << model.config().t2c << "\n";
     if (!model.config().refphs_text.empty())
         file << "REFPHS " << model.config().refphs_text << "\n";
+    // WHITE_NOISE_MODEL echo (textOutput.C:1785-1788).
+    if (!model.config().white_noise_model_file.empty())
+        file << "WHITE_NOISE_MODEL " << model.config().white_noise_model_file << "\n";
 
     // Registration order gives a stable, documented output ordering.
     for (const ParameterDescriptor& descriptor : parameter_registry().all()) {
@@ -1016,6 +1041,35 @@ void write_par_file(const TimingModel& model,
             }
         }
         file << "\n";
+        // DM derivative companions DM1..DM9: the registry carries only the
+        // DM descriptor (DM1..DM9 are aliases), but the reference's
+        // param_dm array echoes the whole set — write the set entries here.
+        if (descriptor.name == "DM") {
+            for (int k = 1; k <= 9; ++k) {
+                const std::string sub = "DM" + std::to_string(k);
+                const ParameterValue* dv = model.find_parameter(sub);
+                if (dv == nullptr || !dv->is_set) {
+                    continue;
+                }
+                file << sub << " ";
+                char buffer[128];
+                std::snprintf(buffer, sizeof(buffer), "%.17Lg", dv->value);
+                file << buffer;
+                if (dv->is_fitted) {
+                    file << " 1";
+                    const auto it = uncertainties.find(sub);
+                    if (it != uncertainties.end()) {
+                        char err_buffer[64];
+                        std::snprintf(err_buffer,
+                                      sizeof(err_buffer),
+                                      "%.17Lg",
+                                      static_cast<long double>(it->second));
+                        file << "  " << err_buffer;
+                    }
+                }
+                file << "\n";
+            }
+        }
     }
 
     // JUMP lines (TEMPO2 rewrites the value token inside the condition text:

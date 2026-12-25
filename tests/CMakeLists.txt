@@ -260,3 +260,33 @@ target_link_libraries(test_ifunccon PRIVATE
     phametron_warnings
 )
 add_test(NAME ifunccon_golden COMMAND test_ifunccon)
+
+add_executable(test_links unit/test_links.cpp)
+target_compile_definitions(test_links PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_links PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME links_golden COMMAND test_links)
+
+add_executable(test_dmderiv unit/test_dmderiv.cpp)
+target_compile_definitions(test_dmderiv PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_dmderiv PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME dmderiv_golden COMMAND test_dmderiv)
+
+add_executable(test_miscpars unit/test_miscpars.cpp)
+target_compile_definitions(test_miscpars PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_miscpars PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME miscpars_golden COMMAND test_miscpars)

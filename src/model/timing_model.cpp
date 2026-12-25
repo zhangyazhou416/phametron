@@ -10,6 +10,8 @@
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
 
+#include <cmath>
+
 namespace phametron {
 
 TimingModel::TimingModel()
@@ -36,6 +38,59 @@ void TimingModel::set_parameter(ParameterValue value)
 {
     value.prefit_value = value.value; // prefit snapshot == parsed value until a fit runs
     parameters_[value.name] = std::move(value);
+}
+
+// ---------------------------------------------------------------------------
+// Par-file parameter links (readParfile.C:2793-2830 + tempo2Util.C
+// getParameterValue). The linked parameter stores the source name in its
+// `text` (e.g. SINI KIN → SINI.text = "KIN"); the value is recomputed from
+// the source at parse time and after every fit update so that fitted
+// source parameters (PX, KIN, STIG, DM) propagate into the derived ones.
+// ---------------------------------------------------------------------------
+void resolve_parameter_links(TimingModel& model)
+{
+    // DSHK PX: the Shklovskii distance is the inverse parallax (kpc):
+    // getParameterValue param_dshk → 1.0 / param_px.val[0].
+    if (ParameterValue* dshk = model.find_parameter("DSHK");
+        dshk != nullptr && dshk->is_set && normalize_param_name(dshk->text) == "PX") {
+        const ParameterValue* px = model.find_parameter("PX");
+        if (px != nullptr && px->is_set) {
+            dshk->value = 1.0L / px->value;
+        }
+    }
+    // SINI KIN: sin(i) = sin(KIN in degrees · π/180). getParameterValue:
+    // sin(param_kin.val[0]/180*M_PI) — the long-double KIN with the double
+    // M_PI constant, promoted in the product.
+    if (ParameterValue* sini = model.find_parameter("SINI");
+        sini != nullptr && sini->is_set && normalize_param_name(sini->text) == "KIN") {
+        const ParameterValue* kin = model.find_parameter("KIN");
+        if (kin != nullptr && kin->is_set) {
+            sini->value = std::sin(kin->value / 180.0L * static_cast<long_double>(M_PI));
+        }
+    }
+    // KIN STIG: inclination from the orthometric ratio
+    // i = asin(2ζ/(1+ζ²)) in degrees (getParameterValue param_kin linkTo
+    // param_stig).
+    if (ParameterValue* kin = model.find_parameter("KIN");
+        kin != nullptr && kin->is_set && normalize_param_name(kin->text) == "STIG") {
+        const ParameterValue* stig = model.find_parameter("STIG");
+        if (stig != nullptr && stig->is_set) {
+            kin->value =
+                std::asin((2.0L * stig->value) / (1.0L + stig->value * stig->value))
+                * 180.0L / static_cast<long_double>(M_PI);
+        }
+    }
+    // DMMODEL DM: the DMMODEL gate value becomes the DM itself
+    // (getParameterValue param_dmmodel linkTo param_dm → param_dm.val[0];
+    // dm_delays.C:165 meanDM).
+    if (ParameterValue* dmmodel = model.find_parameter("DMMODEL");
+        dmmodel != nullptr && dmmodel->is_set
+        && normalize_param_name(dmmodel->text) == "DM") {
+        const ParameterValue* dm = model.find_parameter("DM");
+        if (dm != nullptr && dm->is_set) {
+            dmmodel->value = dm->value;
+        }
+    }
 }
 
 const ParameterValue* TimingModel::find_parameter(const std::string& canonical_name) const

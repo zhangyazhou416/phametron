@@ -792,3 +792,48 @@ for n in IFUNC ONLYF0F1 ONLYPHI0 NOF0F1 XZERO AUTO; do
 done
 ctest --preset debug -R ifunccon_golden
 ```
+
+## G6-LINKS — 参数链接（M5z，g6_links/）
+
+`DSHK PX` / `SINI KIN` / `KIN STIG` / `DMMODEL DM`（DEVIATIONS #50）：每个链接一个
+par + 共享 tim（`coe.tim` = g2_coe minimal.tim 或 `bin.tim` = g4_binary minimal.tim），
+附参考 `ref_<case>.dat`（tempo2 `-nofit -residuals`）。
+
+- `coe_px.par`（PX 2.0 + DSHK PX）：DSHK = 1/PX，残差 ≤4.9e-13 s；
+- `dd_sinikin.par`（SINI KIN + KIN 60.0）：SINI = sin(60°)，残差 ≤1e-8 s（DD 底座 #9）；
+- `ddk_kinstig.par`（KIN STIG + STIG 0.7）：KIN = asin(2ζ/(1+ζ²))，残差 ≤1e-11 s；
+- `dmmodel_dm.par`（DMMODEL DM 1 + DM 15 + 6 行 _DM）：残差 ≤1e-11 s。
+
+复现：
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_links/* "$tmp"/ && cd "$tmp"
+for c in coe_px dd_sinikin ddk_kinstig dmmodel_dm; do
+  t=bin.tim; case $c in coe_px|dmmodel_dm) t=coe.tim;; esac
+  tempo2 -f $c.par $t -nofit -residuals && mv residuals.dat ref_${c}.dat
+done
+ctest --preset debug -R links_golden
+```
+
+## G6-DMDERIV — DM 导数系列（M5z，g6_dmderiv/）
+
+`DM1..DM9` Taylor 项与 `DM_SERIES`（DEVIATIONS #50）：`dmtaylor.par`（DM 15 +
+DM1 1e-5 + DM2 1e-8 + DM3 1e-11）、`dmpoly.par`（+ DM_SERIES POLY）、
+`dmtfit.par`（DM1/DM2 拟合旗标 1）；`coefreq.tim`（4 频率 'coe'）。参考
+`ref_dmtaylor_res.dat` / `ref_dmpoly_res.dat` / `ref_dmtfit_{design.matrix,
+param.labels,out.par}`。
+
+- 残差：TAYLOR/POLY 均 ≤4.5e-13 s；
+- 设计矩阵 + param.labels（param_dm 1 / param_dm 2）逐值一致；
+- 拟合（SVD）：DM1/DM2 rel ≤2e-11、F0 逐位、F1 弱方向 2.8e-8；
+  DM_SERIES 回显（TAYLOR/POLY）与 DM1..DM9 行回写。
+
+复现：
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_dmderiv/* "$tmp"/ && cd "$tmp"
+tempo2 -f dmtaylor.par coefreq.tim -nofit -residuals && mv residuals.dat ref_dmtaylor_res.dat
+tempo2 -f dmpoly.par coefreq.tim -nofit -residuals && mv residuals.dat ref_dmpoly_res.dat
+tempo2 -f dmtfit.par coefreq.tim -writeres -outpar ref_dmtfit_out.par
+ctest --preset debug -R dmderiv_golden
+```

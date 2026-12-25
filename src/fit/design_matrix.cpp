@@ -183,6 +183,36 @@ double fit_column_std_dm(const ToaCache& cache)
     return 1.0 / (kDmConstLegacy * freq_mhz * freq_mhz);
 }
 
+/// t2FitFunc_stdDm for the DM1..DM9 derivative columns (k >= 1,
+/// t2fit_stdFitFuncs.C:199-215):
+///   1/(DM_CONST * pow(freqSSB/1e6, 2)) * pow(yrs, k) / series_factor
+/// where yrs = (sat - DMEPOCH)/365.25 (the long-double difference promoted,
+/// truncated to double like the reference) and series_factor = k! for
+/// TAYLOR, 1 for POLY (DM_SERIES). All double arithmetic, like the
+/// reference.
+double fit_column_std_dm_k(const TimingModel& model,
+                           const ToaInput& toa,
+                           const ToaCache& cache,
+                           int k)
+{
+    constexpr double kDmConstLegacy = 2.41e-4;
+    if (cache.freq_ssb_hz == 0.0) {
+        return 0.0;
+    }
+    const double freq_mhz = cache.freq_ssb_hz / 1.0e6;
+    const long_double dm_epoch = model.numeric_or("DMEPOCH", 0.0L);
+    const double yrs =
+        static_cast<double>((toa.site_arrival_time.days - dm_epoch) / 365.25L);
+    double series_factor = 1.0;
+    if (!model.config().dm_series_poly) {
+        for (int i = 1; i <= k; ++i) {
+            series_factor *= i;
+        }
+    }
+    return 1.0 / (kDmConstLegacy * std::pow(freq_mhz, 2.0)) * std::pow(yrs, k)
+           / series_factor;
+}
+
 /// t2FitFunc_dmsinusoids (t2fit_dmother.C:46-59): the annual DM sinusoid
 /// column — long-double 1/(DM_CONST·pow(freqSSB/1e6, 2)) times
 /// sin/cos(2·pi/365.25·(sat − DMEPOCH)) (long-double trig; DMEPOCH defaults
@@ -1123,6 +1153,13 @@ double fit_column_value(ColumnFamily family, const ColumnContext& ctx)
         }
         if (name == "DM") {
             return fit_column_std_dm(ctx.cache);
+        }
+        // DM1..DM9 derivative columns (t2FitFunc_stdDm k >= 1).
+        if (name.size() > 2 && name.rfind("DM", 0) == 0 && all_digits(name.substr(2))) {
+            return fit_column_std_dm_k(ctx.model,
+                                       ctx.toa,
+                                       ctx.cache,
+                                       std::stoi(name.substr(2)));
         }
         if (name == "DM_S1YR" || name == "DM_C1YR") {
             return dm_sinusoid_column(ctx.model, ctx.toa, ctx.cache, name == "DM_S1YR");
@@ -2579,6 +2616,10 @@ FitColumnLabel fit_column_label(const DesignMatrix& design, std::size_t column_i
     // DMX steps DMX_0001 ... (0-based array index).
     if (name.rfind("DMX_", 0) == 0 && name.size() == 8 && all_digits(name.substr(4))) {
         return make("param_dmx", std::stoi(name.substr(4)) - 1);
+    }
+    // DM derivative parameters DM1..DM9 (param_dm, counter k).
+    if (name.size() > 2 && name.rfind("DM", 0) == 0 && all_digits(name.substr(2))) {
+        return make("param_dm", std::stoi(name.substr(2)));
     }
     // Glitch parameters GLF0_n, GLPH_n, ... (0-based array index).
     const GlitchParamRef glitch = parse_glitch_parameter(name);

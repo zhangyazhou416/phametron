@@ -241,14 +241,20 @@ void register_ifunc_table_descriptors(ParameterRegistry& registry)
     d.apply = [](TimingModel& model, const ParsedParLine& line) {
         ParameterValue value;
         value.name = "DMMODEL";
-        // The value may be a number or the literal DM link; numeric parse
-        // failure keeps the text (textOutput distinguishes the two forms).
-        try {
-            value.value = parse_number_strict(line.value_text, "DMMODEL");
-            value.text.clear();
-        } catch (const Error&) {
+        // The value may be a number or the literal DM link (readParfile.C:
+        // 2831-2846: `DMMODEL DM [fit]` links the table mean to DM —
+        // resolve_parameter_links copies DM into the gate value).
+        if (normalize_param_name(line.value_text) == "DM") {
             value.value = 0;
-            value.text = line.value_text;
+            value.text = "DM";
+        } else {
+            try {
+                value.value = parse_number_strict(line.value_text, "DMMODEL");
+                value.text.clear();
+            } catch (const Error&) {
+                value.value = 0;
+                value.text = line.value_text;
+            }
         }
         value.is_set = true;
         value.is_fitted = line.fit_flag == 1;

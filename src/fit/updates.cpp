@@ -233,8 +233,13 @@ void apply_parameter_updates(TimingModel& model,
             }
             continue;
         }
-        if (name == "DM") {
-            // t2UpdateFunc_simpleAdd.
+        if (name == "DM"
+            || (name.size() > 2 && name.rfind("DM", 0) == 0
+                && std::all_of(name.begin() + 2, name.end(), [](char c) {
+                       return std::isdigit(static_cast<unsigned char>(c));
+                   }))) {
+            // t2UpdateFunc_simpleAdd: DM and its DM1..DM9 derivatives
+            // (param_dm[k], k = 0..9).
             add_value(model, name, val, err);
             continue;
         }
@@ -824,6 +829,11 @@ void apply_parameter_updates(TimingModel& model,
                             dc_offset,
                             dc_offset_error >= 0 ? dc_offset_error : 0.0);
     }
+
+    // Propagate the fitted source parameters into the linked ones (DSHK PX /
+    // SINI KIN / KIN STIG / DMMODEL DM) — the reference's per-use
+    // getParameterValue keeps them in sync (tempo2Util.C:426-468).
+    resolve_parameter_links(model);
 }
 
 

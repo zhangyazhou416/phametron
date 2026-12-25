@@ -1,0 +1,20 @@
+# Minimal pure-spin pulsar for the M1 golden group G1 (docs/PARITY.md §10).
+# Barycentric TOAs ('@' site) keep the clock/ephemeris chain out of the
+# comparison, so residuals are spin-phase-only and M1 can match TEMPO2.
+PSRJ J0000+0000
+RAJ 00:00:00.0000        0
+DECJ +00:00:00.0000      0
+F0  205.93089372975930   1
+F1  -4.8737e-16          1
+PEPOCH 55264.000000
+TZRMJD 55264.50000000000
+TZRSITE coe
+TZRFREQ 1400.000000
+REFPHS TZR
+EPHEM DE440
+CLK TT(BIPM2019)
+UNITS SI
+T2C IAU2000B
+TIMEEPH IF99
+PX 2.0
+DSHK PX

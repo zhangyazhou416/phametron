@@ -520,16 +520,23 @@ void register_astrometry_descriptors(ParameterRegistry& registry)
     {
         // readParfile.C:865 — Shklovskii distance (kpc), consumed by the
         // secularMotion port (stage_shklovskii) and fit like a position
-        // parameter (t2FitFunc_stdPosition's param_dshk case).
+        // parameter (t2FitFunc_stdPosition's param_dshk case). The value may
+        // also be the link keyword PX (readParfile.C:2790-2799: DSHK PX →
+        // linkTo param_px; resolve_parameter_links derives 1/PX).
         ParameterDescriptor d;
         d.name = "DSHK";
         d.units = "kpc";
-        d.description = "Shklovskii correction distance";
+        d.description = "Shklovskii correction distance (kpc) or 'PX' link";
         d.reference = "Edwards et al. 2006, Section 2.2";
         d.apply = [](TimingModel& model, const ParsedParLine& line) {
             ParameterValue value;
             value.name = "DSHK";
-            value.value = parse_number_strict(line.value_text, "DSHK value");
+            if (normalize_param_name(line.value_text) == "PX") {
+                value.text = "PX"; // link to PX — resolved by resolve_parameter_links
+                value.value = 0;
+            } else {
+                value.value = parse_number_strict(line.value_text, "DSHK value");
+            }
             value.is_set = true;
             value.is_fitted = line.fit_flag > 0;
             model.set_parameter(std::move(value));

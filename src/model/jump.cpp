@@ -155,8 +155,12 @@ void match_jumps(const TimingModel& model,
                 matched = input.source_archive.find(jump.match_name) != std::string::npos;
                 break;
             case JumpConditionKind::TelMatch:
+                // preProcessSimple.C:291-299: the TEL condition matches TOAs
+                // NOT at the given observatory (`strcasecmp(selectedSite,
+                // obsSite) != 0 → yes=1`) — the reference's counter-intuitive
+                // semantics, replicated verbatim (same as FDJUMP's TEL).
                 matched = normalize_param_name(input.observatory_id)
-                          == normalize_param_name(jump.match_name);
+                          != normalize_param_name(jump.match_name);
                 break;
             case JumpConditionKind::FlagMatch:
             case JumpConditionKind::Scaled:
