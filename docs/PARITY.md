@@ -1,6 +1,6 @@
 # TEMPO2 功能对齐清单（PARITY）
 
-状态：v1（2026-12-22）
+状态：v1（2026-12-22）；v2（2026-12-25，补 M5w–M5y 落地状态与 §13 剩余差距规划）
 配套文档：[DESIGN.md](DESIGN.md)（结构设计）。本文回答一个问题：
 **"与 TEMPO2 功能一致"具体指什么**——逐功能域盘点 TEMPO2 的现状，
 给出 Phametron 的结构落点与验收方式。对拍标准贯穿全文：
@@ -137,7 +137,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
   移植见 #36）；**已落地 M5r**：TNBand/TNGroup/TNChrom/SWGP 列与先验、NE_SW 拟合、
   `CONSTRAIN TEL_DX/DY/DZ`（3 行多项式 + CONSTRAINT_EFACTOR）；**已落地 M5u**：
   DMMODEL 约束族（MEAN/X/CMX/CUBIC/YEAR/DM1 行）、NE_SW_IFUNC（表+列+约束行）；
-  DMMODEL_PX/IFUNC 多项式阶/QIFUNC 约束仍待后续。
+  DMMODEL_PX 已落地（M5v，拟合值 M5y 逐位一致）；IFUNC 多项式阶/QIFUNC 约束与其余缺口见 §13。
 - 噪声：
   - 白噪声：`T2EFAC/T2EQUAD/TNEF/TNEQ/ECORR`（按 flag 匹配）→ `NoiseModel::weight(index)`；
   - 协方差拟合（`-dcf`/cholesky 文件、TNRed/TNDM/TNGroup/TNChrom 谱参数）→
@@ -228,3 +228,66 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 
 对拍验收与 [DESIGN.md §14](DESIGN.md) 的里程碑一一对应，验收物是 §10 基准组：
 M1→G1，M2→G2+G3，M3→G4，M4→G5+G6，M5→G7+G8。
+
+## 13. 剩余功能差距与后续规划（M6+，2026-12-25 盘点）
+
+对照参考源码（2026.10.1）与安装的 2023.05.1 二进制逐项核对后的缺口清单。
+分四类：拟合/导数路径、残差/相位模型（par 关键词当前落为 unknown 原样保留）、
+全局拟合、低优先级/死选项。每项给出参考落点与影响，便于排期。
+
+### 13.1 拟合 / 导数路径缺口（残差已对拍，拟合不可用）
+
+| 缺口 | 参考落点 | 现状与影响 |
+|------|----------|------------|
+| **BTJ / BTX / ELL1k / MSS 导数+更新分支** | `BTJmodel.C:134-162` + `updateBTJ`；`BTXmodel.C:136-171` + `updateBTX`；`ELL1kmodel.C:161-177` + `updateELL1k`；`MSSmodel.C:254-258` + `updateMSS` | 四个模型均有 `param != -1` 偏导与 update 函数；pham 只实现 `delay_seconds`，拟合时报 `updates.cpp:381 no update support for binary model 'BTJ'`（BTX/ELL1k/MSS 同），`delay_derivative_seconds` 走默认返回 0 |
+| **DDH / ELL1H / DDGR / DDK 导数分支** | `DDHmodel.C:192-248`；`ELL1Hmodel.C:234-303`；`DDGRmodel.C:272-296`；`DDKmodel.C:278-308` | 参考均有偏导；pham 类未 override `delay_derivative_seconds` → 拟合列全 0（增广后除 ZERO 外全 0，“拟合成功”但参数不变，比报错更隐蔽，实测 `design.matrix` 复现）。`test_binary` 有限差分也未覆盖 |
+| **`-pre`（只做 pre-fit 不迭代）** | `getInputs.C:199`；`tempo2.C:570,617`（`onlypre=1` 只跑一轮 formResiduals 后输出） | pham 未识别（未知选项直接报错） |
+| **`-last <days>`** | `preProcessSimple.C:114-121`（按最后 TOA 的 SAT 向前 `last` 天设 `START`，fitFlag=1） | pham 未识别（可 `-set START` 部分替代） |
+| **`-setdm` / `-trimonly` / `-simulate <amp>`** | `preProcess.C:87-90,135-138,214-218`（`preProcessSimple2` 的 DM 校正/裁剪；`obsn.sat += amp/SECDAY*sin(0.003*sat)` 抖动） | pham 未识别 |
+| **`-oldfit` / `-newfit` / `-veryfast` / `-noaccel`** | `tempo2.C:120-129`、`getInputs.C:167`（`-dcm`） | 参考里 `-oldfit/-newfit/-dcm` 是死变量（只赋值无消费者），`-veryfast` 剪枝 `calculate_bclt`，`-noaccel` 关 T2accel。pham 未列入 `is_known_long_option`，会被 getopt 单字母拆解误当 `-o ldfit`/`-o accel` 生成垃圾文件（实测复现）——**至少应接受并忽略** |
+
+### 13.2 残差 / 相位模型缺口（par 关键词当前为 unknown，原样保留不生效）
+
+| 关键词 | 参考落点 | 影响 |
+|--------|----------|------|
+| **`FD1..FDn` / `FDDC` + `FDDI`** | `readParfile.C:342-360`；`formResiduals.C:766-779`：`phaseJ -= fd[k]·ln(freqSSB/1e9)^(k+1)·F0`、`fddc/(freqSSB/1e6)^fddi·F0`；拟合列 `t2FitFunc_fd` / `_fddc`（`t2fit_dmother.C:36-44`）+ `simpleAdd` | 真实 par 常见（模板色散修正）；pham 完全未实现（`design_matrix.cpp:2486` 只有 `FD<k>`→label 映射，无列/相位项） |
+| **`FDJUMP` / `FDXJUMP` / `FDJUMPDM`** | `readParfile.C:347-430`；`formResiduals.C:780-820` | 频率相关跳跃；pham 无 |
+| **`PHASE <dir> <mjd>` 相位跳变** | `readParfile.C:1681`；`formResiduals.C:2349-2369`（`sat > phaseJumpID` 时 `residual += dir/F0`、`pulseN -= dir`）；`textOutput.C:1697` 回写 | 脉冲相位计数跳变；pham 无 |
+| **`DM_S1YR` / `DM_C1YR`** | `readParfile.C:1067-1069`；`dm_delays.C:256-260`（年正弦 DM 修正）；`t2FitFunc_dmsinusoids`（`t2fit_dmother.C:46-59`）拟合列 | 长期 DM 年调制模型；pham 无 |
+| **`SOLARN0` / `NE1AU` 别名** | `readParfile.C:244`（与 `NE_SW` 同义） | pham 只认 `NE_SW`；`SOLARN0` 落为 unknown |
+| **`SWM 1` + `solarWindModel/CS*.txt`** | `dm_delays.C:328-332`；`sw_delay.C`（Xiaopeng You/Coles 太阳风模型表） | 第二个太阳风模型；pham 只有 spherical/NE_SW 路径 |
+| **`TEL_VX/TEL_VY/TEL_VZ`、`TEL_X0/Y0/Z0`、`STEL_CLK_OFFS`、`STEL_DX/DY/DZ` 表语义** | `readParfile.C:576-601,1580,1598`；`get_obsCoord.C` | pham 已有 `TELX/Y/Z` 与 `TEL_DX/DY/DZ` 表（STEL_DX/DY/DZ 作为 selector 别名已认）；经典 `TEL_VX` 等未做 |
+| **`NO_SS_SHAPIRO`** | `readParfile.C:195` → `calcShapiro=-1`；`formBats.C:57` | pham 只有 `PLANET_SHAPIRO` 开关，太阳 Shapiro 恒开 |
+| **`ROBUST <mode>`** | `readParfile.C:177-187`；`TKrobust.C`（Huber/Bisquare/Hampel/Welsch 迭代重加权） | pham 只有普通 LS/QR/SVD；关键字 unknown |
+| **`DMASSPLANET<k>`** | `readParfile.C:1077-1084`；`t2FitFunc_planet` | 行星质量拟合列；pham 无 |
+| **`SWITCH_<n>` + `DF1`（双态计时变化）** | `initialise.C:479`；`formResiduals.C:555-575`（`phase2state = ½ DF1·sign·dt1²`） | pham 无 |
+| **`BRAKE`（制动指数）** | `readParfile.C:1675`；`t2fit_stdFitFuncs.C` brake 分支 | 参考自身 `bindex=0` 死代码（pham 注释已说明），低优先级 |
+| **`TNDMEvent` / `TNBandDM`** | `readParfile.C:1930-1990` | TempoNest DM 事件/频带 DM 噪声；pham 的 TN 噪声族未覆盖这两项 |
+| **`WHITE_NOISE_MODEL <file>`** | `readParfile.C:191`；`textOutput.C:1785` 回写 | 参考主库只存文件名（消费者为插件/外部）；pham unknown，低优先级 |
+| **`AVERAGERES` / `IBOOT` / `IPM` / `TOAS` 等杂项** | `readParfile.C:477,206,197`；`IPM=1` 控制 `dm_delays.C:299` 的 `freqf<=1` 跳过分支 | pham unknown |
+| **`CONSTRAIN IFUNC_ONLYF0F1 / IFUNC_XZERO / IFUNC_ONLYPHI0 / IFUNC_NOF0F1 / IFUNC` 与 `CONSTRAIN AUTO` 的 IFUNC 约束行** | `readParfile.C:1357-1394`；`constraints.C:autoConstraints:566-590` → `constraint_ifunc_0/1/2`、`ifunc_year_*`、`ifunc_x0`（表值加权求和=0 的行） | pham 只做了 `CONSTRAIN IFUNC_COV`；普通 IFUNC 拟合**没有自动均值约束行**（参考默认 `CONSTRAIN AUTO` 或 `CONSTRAIN IFUNC` 会加）——真实 PTA 工作流会碰到 |
+| **`CONSTRAIN QIFUNC_*` / `QUAD_OM/POS/EPOCH` / `QUAD<N>` / `SQIFUNC_*`** | `readParfile.C:1146-1165,1396-1430`；`constraints.C` quad_ifunc 族 | 二次方 ifunc；文档已标注“待后续”，pham 解析后忽略 |
+| **参数链接**：`DSHK PX`、`SINI KIN`、`KIN STIG`、`D_AOP PBDOT`、`DMMODEL DM` | `readParfile.C:2793-2830` 的 `linkFrom/linkTo` | pham 仅 `D_AOP PBDOT` 有特判（`t2.cpp:251`）；其余 4 个未做，par 里 `SINI KIN` 会落为 unknown |
+
+### 13.3 多脉冲星全局拟合
+
+- `solve_global_fit` 已落地（M5m，F0 全局 golden 逐位一致）。
+- **剩余**：全局模型下 `CONSTRAIN` 约束与全局参数的交互、`-global` 与 IFUNC/DMMODEL 同时使用的路径（未对拍）。
+
+### 13.4 既有小项 / 已记录差异（无需重做，仅提醒）
+
+- `GWB_AMP` / `GWECC_AMP` 拟合无导数——参考也没有（DEVIATIONS #44(b)，行为一致）。
+- `DMMODEL_PX` / `DMMODEL` 单频病态拟合已按参考 SVD 行为逐位对拍（M5y #44(a)）。
+- `IFUNC` 拟合与 F0/F1 简并（#31）；`T2-PTA`/`T2` 极病态 15×9（EDOT 零列）拟合敏感（#44(c)）。
+- `-tempo1` coe 的 1.54 μs DC 常量（DEVIATIONS #7/#21）。
+
+### 13.5 建议实施顺序（按真实 par 出现频率与工作量）
+
+1. **FD1../FDDC/FDJUMP 相位项 + 拟合列**（真实数据集最常见，公式短）；
+2. **`DM_S1YR` / `DM_C1YR` 残差 + 列**；
+3. **`PHASE` 跳变** + `TEL_VX/TEL_X0/STEL_*` + `SOLARN0` 别名 + `NO_SS_SHAPIRO`（小模型批）；
+4. **BTJ/BTX/ELL1k/MSS 与 DDH/ELL1H/DDGR/DDK 导数 + 更新**（消除“静默零列”，支持拟合）；
+5. **IFUNC 自动约束族（IFUNC/ONLYF0F1/…）与 `CONSTRAIN AUTO` 的 IFUNC 行**；
+6. **参数链接** `SINI KIN` / `KIN STIG` / `DSHK PX` / `DMMODEL DM`；
+7. **`ROBUST` 重加权、`SWM 1` 太阳风模型、`CONSTRAIN QIFUNC` / `QUAD_*`**；
+8. **CLI 杂项**：`-pre` / `-last` / `-simulate` / `-dcm` / `-oldfit` / `-newfit` / `-veryfast` / `-noaccel`（部分在参考里已是死选项，确认后可直接接受并忽略；`-noaccel`/`-oldfit` 目前会被 getopt 误拆）。
