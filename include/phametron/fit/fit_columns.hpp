@@ -50,8 +50,9 @@ struct ColumnContext {
 };
 
 enum class ColumnFamily {
-    Std,    ///< F*/RAJ/DECJ/PM*/PX/DSHK/DM/binary (t2FitFunc_std*)
+    Std,    ///< F*/RAJ/DECJ/PM*/PX/DSHK/DM/FD/FDDC/binary (t2FitFunc_std*)
     Jump,   ///< JUMP<k> (t2FitFunc_jump)
+    FdJump, ///< FDJUMP<k> (t2FitFunc_fdjump)
     Dmx,    ///< DMX_<nnnn> (t2FitFunc_dmx)
     Glitch, ///< GLxxx_n (t2FitFunc_stdGlitch)
     Marker, ///< START/FINISH/ELONG family: range markers, never columns

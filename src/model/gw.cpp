@@ -734,8 +734,8 @@ void gwecc_init_states(const TimingModel& model,
     const double ra_g = gw.gwecc_ra;
     const double dec_g = gw.gwecc_dec;
     // cos(separation) between source and pulsar vectors
-    const double cosMu = static_cast<double>(
-        cosl(dec_g) * cosl(dec_p) * cosl(ra_g - ra_p) + sinl(dec_g) * sinl(dec_p));
+    const double cosMu = static_cast<double>(cosl(dec_g) * cosl(dec_p) * cosl(ra_g - ra_p)
+                                             + sinl(dec_g) * sinl(dec_p));
 
     earth.prev_p = (gw.gwecc_orbital_period) * 365.25 * 86400.0;
     earth.prev_e = gw.gwecc_e;
@@ -790,8 +790,7 @@ gwecc_phase_cycles(const TimingModel& model,
             (previous_residuals != nullptr && i < previous_residuals->size())
                 ? (*previous_residuals)[i].value
                 : 0.0L;
-        phase_w[i] =
-            gwecc_eval_point(model, gw, amp, f0, sat, residual, earth, pulsar);
+        phase_w[i] = gwecc_eval_point(model, gw, amp, f0, sat, residual, earth, pulsar);
     }
     return phase_w;
 }

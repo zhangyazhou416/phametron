@@ -25,6 +25,7 @@
 #include "phametron/fit/fitter.hpp"
 #include "phametron/fit/noise_model.hpp"
 #include "phametron/model/astrometry.hpp"
+#include "phametron/model/fd.hpp"
 #include "phametron/model/glitch.hpp"
 #include "phametron/model/gw.hpp"
 #include "phametron/model/ifunc_table.hpp"
@@ -935,6 +936,9 @@ ColumnFamily fit_column_family(const std::string& name)
     if (name.rfind("JUMP", 0) == 0 && all_digits(name.substr(4))) {
         return ColumnFamily::Jump;
     }
+    if (name.rfind("FDJUMP", 0) == 0 && all_digits(name.substr(6))) {
+        return ColumnFamily::FdJump;
+    }
     if (name.rfind("DMX_", 0) == 0 && name.size() == 8 && all_digits(name.substr(4))) {
         return ColumnFamily::Dmx;
     }
@@ -1061,6 +1065,12 @@ double fit_column_value(ColumnFamily family, const ColumnContext& ctx)
         }
         return 0.0;
     }
+    case ColumnFamily::FdJump: {
+        // t2FitFunc_fdjump: the frequency-scale factor of this fdjump entry
+        // when the TOA matches it.
+        const int index = std::stoi(ctx.param_name.substr(6)); // 1-based
+        return fdjump_fit_column(ctx.model, ctx.cache, index - 1);
+    }
     case ColumnFamily::Dmx: {
         // t2FitFunc_dmx: 1/(DM_CONST*(freqSSB/1e6)^2) inside
         // [DMXR1_k, DMXR2_k); LEGACY DM_CONST = 2.41e-4.
@@ -1093,6 +1103,15 @@ double fit_column_value(ColumnFamily family, const ColumnContext& ctx)
         }
         if (name == "DM") {
             return fit_column_std_dm(ctx.cache);
+        }
+        // t2FitFunc_fddc: 1/pow(freqSSB/1e6, (double)fddi.val[0]).
+        if (name == "FDDC") {
+            return fddc_fit_column(ctx.model, ctx.cache);
+        }
+        // t2FitFunc_fd: pow(log(freqSSB/1e9), k+1), k the 0-based element
+        // (FD<k> names are 1-based).
+        if (name.size() > 2 && name.rfind("FD", 0) == 0 && all_digits(name.substr(2))) {
+            return fd_fit_column(ctx.cache, std::stoi(name.substr(2)) - 1);
         }
         // t2FitFunc_ne_sw / t2FitFunc_ne_sw_sin (t2fit_solarwind.C): the
         // per-TOA spherical solar-wind prefactor, plain and with the
@@ -1164,6 +1183,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
     DesignMatrix design;
     // Per-TOA jump matching precedes everything (columns depend on it).
     match_jumps(model, toas, const_cast<std::vector<ToaCache>&>(caches));
+    match_fdjumps(model, toas, const_cast<std::vector<ToaCache>&>(caches));
 
     // t2fit_prefit: the fitted-realisation state resets at every fit entry
     // (the Fourier update handlers of THIS iteration re-accumulate it).
@@ -1303,28 +1323,46 @@ DesignMatrix build_design_matrix(TimingModel& model,
         if (family == ColumnFamily::Marker) {
             continue;
         }
-        PendingColumn entry{ name,
-                             family,
-                             family == ColumnFamily::Jump
-                                 ? static_cast<std::size_t>(std::stoul(name.substr(4)))
-                                       - 1
-                                 : 0 };
+        PendingColumn entry{
+            name,
+            family,
+            family == ColumnFamily::Jump
+                ? static_cast<std::size_t>(std::stoul(name.substr(4))) - 1
+            : family == ColumnFamily::FdJump
+                ? static_cast<std::size_t>(std::stoul(name.substr(6))) - 1
+                : 0
+        };
         pending.push_back(std::move(entry));
+    }
+    // FDJUMP columns (t2fit.C:1437-1458): one per fitted fdjump entry, in
+    // entry order, immediately after the JUMPs. Entries whose column is
+    // all-zero are refused at the column loop below.
+    {
+        const FdJumpState& fd_state = model.fd_jump_state();
+        for (std::size_t j = 0; j < fd_state.jumps.size(); ++j) {
+            if (!fd_state.jumps[j].fitted) {
+                continue;
+            }
+            pending.push_back(
+                { "FDJUMP" + std::to_string(j + 1), ColumnFamily::FdJump, j });
+        }
     }
     auto family_rank = [](ColumnFamily family) {
         switch (family) {
         case ColumnFamily::Jump:
             return 0;
-        case ColumnFamily::Dmx:
+        case ColumnFamily::FdJump:
             return 1;
-        case ColumnFamily::Glitch:
+        case ColumnFamily::Dmx:
             return 2;
-        case ColumnFamily::Std:
+        case ColumnFamily::Glitch:
             return 3;
-        case ColumnFamily::Marker:
+        case ColumnFamily::Std:
             return 4;
+        case ColumnFamily::Marker:
+            return 5;
         }
-        return 4;
+        return 5;
     };
     std::sort(pending.begin(),
               pending.end(),
@@ -1336,6 +1374,10 @@ DesignMatrix build_design_matrix(TimingModel& model,
                   }
                   if (a.family == ColumnFamily::Jump && b.family == ColumnFamily::Jump) {
                       return a.jump_index < b.jump_index; // par-file order
+                  }
+                  if (a.family == ColumnFamily::FdJump
+                      && b.family == ColumnFamily::FdJump) {
+                      return a.jump_index < b.jump_index; // entry order
                   }
                   return a.name < b.name;
               });
@@ -1378,6 +1420,18 @@ DesignMatrix build_design_matrix(TimingModel& model,
                         : name;
                 PHAMETRON_LOG_WARN("fit",
                                    "refusing to fit for bad JUMP '{}' — "
+                                   "no data points in range",
+                                   condition);
+                continue;
+            }
+            if (family == ColumnFamily::FdJump) {
+                const FdJumpState& fd_state = model.fd_jump_state();
+                const std::string condition =
+                    entry.jump_index < fd_state.jumps.size()
+                        ? fd_state.jumps[entry.jump_index].raw_text
+                        : name;
+                PHAMETRON_LOG_WARN("fit",
+                                   "refusing to fit for bad FDJUMP '{}' — "
                                    "no data points in range",
                                    condition);
                 continue;
@@ -2357,6 +2411,11 @@ FitColumnLabel fit_column_label(const DesignMatrix& design, std::size_t column_i
     // Jumps (param_JUMP, 1-based jump number as the counter).
     if (name.rfind("JUMP", 0) == 0 && name.size() > 4 && all_digits(name.substr(4))) {
         return make("param_JUMP", std::stoi(name.substr(4)));
+    }
+    // FD jumps (param_FDJUMP, 1-based entry number as the counter —
+    // t2fit.C:1450 paramCounters = i, the 1-based fdjump index).
+    if (name.rfind("FDJUMP", 0) == 0 && name.size() > 6 && all_digits(name.substr(6))) {
+        return make("param_FDJUMP", std::stoi(name.substr(6)));
     }
     // DMX steps DMX_0001 ... (0-based array index).
     if (name.rfind("DMX_", 0) == 0 && name.size() == 8 && all_digits(name.substr(4))) {

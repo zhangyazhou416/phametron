@@ -18,6 +18,10 @@ TimingModel::TimingModel()
     // (astrometry, solar system) and M3 the binary components — this
     // constructor is where the composition grows, nowhere else changes.
     phase_components_.push_back(std::make_unique<SpindownComponent>());
+    // The FD family shares TEMPO2's phaseJ accumulator with the jumps
+    // (formResiduals.C:766-799: phaseJ -= FD/FDDC/FDJUMP terms), so it sits
+    // directly after the spin/jump component.
+    phase_components_.push_back(std::make_unique<FdComponent>());
     phase_components_.push_back(std::make_unique<GlitchComponent>());
     phase_components_.push_back(std::make_unique<WaveComponent>());
     phase_components_.push_back(std::make_unique<IfuncComponent>());
@@ -142,6 +146,10 @@ void TimingModel::clear_fit_flags()
         (void)name;
         parameter.is_fitted = false;
     }
+    // preProcess.C:189-192: -nofit also turns off fitting for fdjumps.
+    for (FdJumpSpec& jump : fd_jumps_.jumps) {
+        jump.fitted = false;
+    }
 }
 
 void TimingModel::set_binary_model(const std::string& name)
@@ -195,6 +203,18 @@ TimingModel::phase_at_bat(MJD bat,
     synthetic_cache.barycentric_arrival_time = bat;
     synthetic_cache.barycentric_time_ready = true;
     synthetic_cache.jump_matches = jump_matches;
+    // FDJUMP matches ride on the real TOA's cache (the synthetic TZR
+    // observation carries none — TEMPO2's TZR obs has obsNfdjump = 0).
+    if (geometry_cache != nullptr) {
+        synthetic_cache.fdjump_matches = geometry_cache->fdjump_matches;
+    }
+    // The frequency-dependent (FD/FDDC/FDJUMP) phase terms read
+    // obsn.freqSSB: real TOAs carry it in their cache; the synthetic
+    // observation takes the observation input's MHz value ('@' TZR
+    // semantics — refphs.C sets obs->freq = TZRFRQ).
+    synthetic_cache.freq_ssb_hz = geometry_cache != nullptr
+                                      ? geometry_cache->freq_ssb_hz
+                                      : synthetic.observing_frequency_mhz;
     if (geometry_cache != nullptr) {
         // Kopeikin/KOM/KIN terms and other geometry-dependent binary terms
         // need the observation's ephemeris vectors.

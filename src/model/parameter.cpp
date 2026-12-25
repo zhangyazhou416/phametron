@@ -81,6 +81,7 @@ const ParameterDescriptor* ParameterRegistry::lookup(const std::string& name) co
 // other translation units (namespace phametron, not anonymous).
 void register_astrometry_descriptors(ParameterRegistry& registry);
 void register_binary_descriptors(ParameterRegistry& registry);
+void register_fd_descriptors(ParameterRegistry& registry);     // fd.cpp
 void register_glitch_descriptors(ParameterRegistry& registry); // glitch.cpp
 void register_nudot_descriptors(ParameterRegistry& registry);  // glitch.cpp
 void register_noise_descriptors(ParameterRegistry& registry);  // noise.cpp
@@ -100,6 +101,9 @@ const ParameterRegistry& global_registry()
         register_glitch_descriptors(registry);
         register_nudot_descriptors(registry);
         register_phase_reference_descriptors(registry);
+        // FDDC/FDDI/FD1..FD9 sit next to the TZR parameters in the
+        // reference's enum (param_tzrmjd, param_tzrfrq, param_fddc, ...).
+        register_fd_descriptors(registry);
         register_astrometry_descriptors(registry);
         register_binary_descriptors(registry);
         register_noise_descriptors(registry);

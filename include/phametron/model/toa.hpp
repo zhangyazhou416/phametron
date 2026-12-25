@@ -90,6 +90,9 @@ struct ToaCache {
     // applied at the clock-corrections stage when a .tim JUMP directive
     // assigns the TOA to a SATJUMP entry.
     std::vector<std::pair<int, double>> sat_jump_matches;
+    // Per-TOA FDJUMP matches (TEMPO2 obsn.fdjump[]/obsNfdjump): 0-based
+    // indices into TimingModel's fd-jump list, filled by match_fdjumps.
+    std::vector<int> fdjump_matches;
 
     // --- spin_phase stage ----------------------------------------------------
     long_double model_phase_cycles = 0; ///< model phase at BAT, cycles since PEPOCH

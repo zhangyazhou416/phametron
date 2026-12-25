@@ -206,7 +206,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | G3 clock | 多观测台、88 钟文件子集、闰秒边界 | ✅ M5h（g3_clocks/：gbt+pks 跨 MJD 57754 闰秒边界，8/8 差 ≤ 4.6e-13 s（打印 0.0000 μs）） |
 | G4 binary | 14 个二元模型（含 T2-PTA）各一组文献算例 | M3；M5w 增 T2 拟合（DD/ELL1H/Kopeikin 设计矩阵 + 拟合参数）+ T2 Kopeikin/BPJ/calcGR/D_AOP 残差 golden；M5x 增 ELL1 ORBIFUNC（门控 + sinc/linear/step）golden；M5y 增 T2-PTA 模型（t2_pta 残差 + t2fit_pta 设计矩阵/拟合 golden） |
 | G5 fit | F0/F1/RAJ/DECJ/PX/DM 联合拟合、jump、DMX | M4 |
-| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）；g6_covmodel/：-dcf MODEL 脚本族 + fitted-IFUNC（SIFUNC 门修复）回归；g6_tnfam/：TNBand/TNGroup/TNChrom/SWGP + NE_SW 拟合 golden；g6_tel/：TEL_DX 列与约束 golden；g6_gw/：GW 模型族 + GWECC 残差 golden；g6_m5u/：PMRV/NE_SW_IFUNC/FB90/DMMODEL_X + DMMODEL_PX 约束矩阵/拟合（M5y 逐位一致）+ TNShapelet + T2C TEMPO golden；g6_tel/：TEL_DX + STL/STL_FBAT 卫星链 golden；M5y：T2-PTA（g4_binary/t2_pta.*、t2fit_pta.*）golden） |
+| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）；g6_covmodel/：-dcf MODEL 脚本族 + fitted-IFUNC（SIFUNC 门修复）回归；g6_tnfam/：TNBand/TNGroup/TNChrom/SWGP + NE_SW 拟合 golden；g6_tel/：TEL_DX 列与约束 golden；g6_gw/：GW 模型族 + GWECC 残差 golden；g6_m5u/：PMRV/NE_SW_IFUNC/FB90/DMMODEL_X + DMMODEL_PX 约束矩阵/拟合（M5y 逐位一致）+ TNShapelet + T2C TEMPO golden；g6_tel/：TEL_DX + STL/STL_FBAT 卫星链 golden；M5y：T2-PTA（g4_binary/t2_pta.*、t2fit_pta.*）golden；M5z：FD 族（g6_fd/：FD1/FD2/FDDC 四频率拟合 + FDJUMP1/FDJUMP2/FDJUMPDM，残差 ≤4.6e-13 s、设计矩阵/labels 逐位、FDJUMP1 值 14 位一致、outpar FDJUMP 行文本一致）） |
 | G7 global | 双脉冲星全局拟合、台站全局参数 | ✅ M5m（g7_global/：两脉冲星 + 全局 F0，F0 逐位一致、F1 机器精度、误差 10 位一致；CTEST test_global） |
 | G8 output | residuals/new.par/polyco/pred 文件逐值 | ✅（residuals/out.tim M5c；polyco M5l：g8_polyco/ 头字段与 rphase 逐位一致，系数至舍入底；pred M5s：g8_pred/ RMS/MAV 一致，系数段尺度 <1e-17） |
 
@@ -250,8 +250,8 @@ M1→G1，M2→G2+G3，M3→G4，M4→G5+G6，M5→G7+G8。
 
 | 关键词 | 参考落点 | 影响 |
 |--------|----------|------|
-| **`FD1..FDn` / `FDDC` + `FDDI`** | `readParfile.C:342-360`；`formResiduals.C:766-779`：`phaseJ -= fd[k]·ln(freqSSB/1e9)^(k+1)·F0`、`fddc/(freqSSB/1e6)^fddi·F0`；拟合列 `t2FitFunc_fd` / `_fddc`（`t2fit_dmother.C:36-44`）+ `simpleAdd` | 真实 par 常见（模板色散修正）；pham 完全未实现（`design_matrix.cpp:2486` 只有 `FD<k>`→label 映射，无列/相位项） |
-| **`FDJUMP` / `FDXJUMP` / `FDJUMPDM`** | `readParfile.C:347-430`；`formResiduals.C:780-820` | 频率相关跳跃；pham 无 |
+| ~~**`FD1..FDn` / `FDDC` + `FDDI`**~~ 【M5z 已落地：FD1..FD9/FDDC 相位项（formResiduals.C:766-779 逐式，freqSSB>1 门与 '@' MHz 值 quirk 保留）+ 拟合列（t2FitFunc_fd/_fddc）+ simpleAdd 更新 + outpar 回写；FD10+ 参考自身写越界 9 槽数组，pham 警告忽略见 #45；golden g6_fd 残差 ≤4.6e-13 s、设计矩阵/labels 逐位、FDJUMP1 拟合值 14 位一致】 | `readParfile.C:342-360`；`formResiduals.C:766-779`；`t2fit_dmother.C:36-44` | ~~真实 par 常见（模板色散修正）~~ 已实现 |
+| ~~**`FDJUMP` / `FDXJUMP` / `FDJUMPDM`**~~ 【M5z 已落地：FDJUMP<n>/FD<n>JUMP(PINT)/FDJUMPDM 三种拼写、FDJUMP_SCALE/FDJUMPLOG、MJD/FREQ/NAME/TEL/-flag 条件（TEL 为参考的"不等于"语义）、逐 TOA 匹配 + 相位项 + 拟合列（param_FDJUMP）+ 更新 + outpar 回写；golden g6_fd 残差/设计矩阵逐位】 | `readParfile.C:347-462`；`formResiduals.C:780-799`；`preProcessSimple.C:326-375`；`textOutput.C:1457-1491` | ~~频率相关跳跃~~ 已实现 |
 | **`PHASE <dir> <mjd>` 相位跳变** | `readParfile.C:1681`；`formResiduals.C:2349-2369`（`sat > phaseJumpID` 时 `residual += dir/F0`、`pulseN -= dir`）；`textOutput.C:1697` 回写 | 脉冲相位计数跳变；pham 无 |
 | **`DM_S1YR` / `DM_C1YR`** | `readParfile.C:1067-1069`；`dm_delays.C:256-260`（年正弦 DM 修正）；`t2FitFunc_dmsinusoids`（`t2fit_dmother.C:46-59`）拟合列 | 长期 DM 年调制模型；pham 无 |
 | **`SOLARN0` / `NE1AU` 别名** | `readParfile.C:244`（与 `NE_SW` 同义） | pham 只认 `NE_SW`；`SOLARN0` 落为 unknown |
@@ -283,11 +283,16 @@ M1→G1，M2→G2+G3，M3→G4，M4→G5+G6，M5→G7+G8。
 
 ### 13.5 建议实施顺序（按真实 par 出现频率与工作量）
 
-1. **FD1../FDDC/FDJUMP 相位项 + 拟合列**（真实数据集最常见，公式短）；
+1. ~~**FD1../FDDC/FDJUMP 相位项 + 拟合列**~~（✅ M5z 落地，golden g6_fd）；
 2. **`DM_S1YR` / `DM_C1YR` 残差 + 列**；
 3. **`PHASE` 跳变** + `TEL_VX/TEL_X0/STEL_*` + `SOLARN0` 别名 + `NO_SS_SHAPIRO`（小模型批）；
-4. **BTJ/BTX/ELL1k/MSS 与 DDH/ELL1H/DDGR/DDK 导数 + 更新**（消除“静默零列”，支持拟合）；
+4. **BTJ/BTX/ELL1k/MSS 与 DDH/ELL1H/DDGR/DDK 导数 + 更新**（消除"静默零列"，支持拟合）；
 5. **IFUNC 自动约束族（IFUNC/ONLYF0F1/…）与 `CONSTRAIN AUTO` 的 IFUNC 行**；
 6. **参数链接** `SINI KIN` / `KIN STIG` / `DSHK PX` / `DMMODEL DM`；
 7. **`ROBUST` 重加权、`SWM 1` 太阳风模型、`CONSTRAIN QIFUNC` / `QUAD_*`**；
 8. **CLI 杂项**：`-pre` / `-last` / `-simulate` / `-dcm` / `-oldfit` / `-newfit` / `-veryfast` / `-noaccel`（部分在参考里已是死选项，确认后可直接接受并忽略；`-noaccel`/`-oldfit` 目前会被 getopt 误拆）。
+
+**另记（M5z 盘点发现，未排期）**：参考的 JUMP/FDJUMP `TEL` 条件语义是
+"匹配**不在**该台站的 TOA"（preProcessSimple.C:293-299/359-361：
+`strcasecmp(selected, obs) != 0 → yes`）——Phametron 的 JUMP TEL 实现为相等匹配，
+与参考源码相反；无 golden 覆盖该条件，修复需随对应 golden 一并落地。

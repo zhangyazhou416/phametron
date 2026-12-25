@@ -849,7 +849,16 @@ void stage_residual_formation(const TimingModel& model,
                                          : std::string("@");
 
         if (is_barycentric_site(tzr_site)) {
-            tzr_phase = model.phase_at_bat(MJD(tzrmjd->value));
+            // The synthetic TZR observation carries TZRFRQ (refphs.C:24:
+            // obs->freq = TZRFRQ); the frequency-dependent phase terms
+            // (FD/FDDC) evaluate it like any '@' observation.
+            ToaInput tzr_observation;
+            tzr_observation.site_arrival_time = MJD(tzrmjd->value);
+            tzr_observation.observatory_id = tzr_site;
+            tzr_observation.observing_frequency_mhz =
+                static_cast<double>(model.numeric_or("TZRFRQ", 0.0L));
+            tzr_phase =
+                model.phase_at_bat(MJD(tzrmjd->value), {}, nullptr, &tzr_observation);
         } else {
             if (ephemeris == nullptr) {
                 PHAMETRON_THROW(EphemerisError,
@@ -1052,6 +1061,8 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
     // spin phase (phaseJ) and the design matrix both depend on it. TEMPO2
     // does this in preProcessSimple.C "CHECK JUMPS", before any residuals.
     timed("match_jumps", [&]() { match_jumps(model, toas, caches); });
+    // FDJUMP matching (preProcessSimple.C:326-375, same pass as CHECK JUMPS).
+    timed("match_fdjumps", [&]() { match_fdjumps(model, toas, caches); });
     timed("spin_phase", [&]() { stage_spin_phase(model, toas, caches, traced_index); });
     if (model.gw().gwecc_set) {
         timed("gwecc_phase", [&]() {

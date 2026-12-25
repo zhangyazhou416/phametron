@@ -5,6 +5,7 @@
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/model/fd.hpp"
 #include "phametron/model/gw.hpp"
 #include "phametron/model/ifunc_table.hpp"
 #include "phametron/model/jump.hpp"
@@ -290,6 +291,12 @@ void apply_par_line_to_model(TimingModel& model,
         return;
     }
     if (phametron::apply_gw_line(upper_name, raw_line, model)) {
+        return;
+    }
+    // FD family: FDJUMP*/FDJUMP_SCALE/FDJUMPLOG/FD<n>JUMP handled here;
+    // FDDC/FDDI/FD1..FD9 fall through to the registry (readParfile.C:342-462
+    // order — the FD-prefix branch runs before the JUMP keyword match).
+    if (phametron::apply_fd_line(upper_name, raw_line, model)) {
         return;
     }
     if (phametron::apply_wave_line(upper_name, raw_line, model)) {
@@ -903,6 +910,48 @@ void write_par_file(const TimingModel& model,
             file << buffer;
         }
         file << (jump.global ? " 2" : (jump.fitted ? " 1" : " 0")) << "\n";
+    }
+
+    // FDJUMP lines (textOutput.C:1456-1491): keyword (FDJUMPDM / FDJUMP<n> /
+    // FD<n>JUMP per the PINT format flag), the condition tokens as written,
+    // the updated value (%.14g) and the fit flag. Unrecognized conditions
+    // echo nothing (the reference's if/else chain has no fallback branch).
+    {
+        const FdJumpState& fd_state = model.fd_jump_state();
+        for (std::size_t i = 0; i < fd_state.jumps.size(); ++i) {
+            const FdJumpSpec& jump = fd_state.jumps[i];
+            if (jump.kind == FdJumpSpec::ConditionKind::Unknown) {
+                continue;
+            }
+            std::string keyword;
+            if (jump.index == -2) {
+                keyword = "FDJUMPDM";
+            } else if (fd_state.pint_format) {
+                keyword = "FD" + std::to_string(jump.index) + "JUMP";
+            } else {
+                keyword = "FDJUMP" + std::to_string(jump.index);
+            }
+            file << keyword;
+            for (const std::string& token : jump.condition_tokens) {
+                file << " " << token;
+            }
+            char buffer[64];
+            std::snprintf(buffer,
+                          sizeof(buffer),
+                          " %.14g %d\n",
+                          jump.value,
+                          jump.fitted ? 1 : 0);
+            file << buffer;
+        }
+        if (!fd_state.jumps.empty()) {
+            // FDJUMPLOG Y/N (PINT format) or FDJUMP_SCALE LOG/LINEAR.
+            if (fd_state.pint_format) {
+                file << (fd_state.log_scale ? "FDJUMPLOG Y\n" : "FDJUMPLOG N\n");
+            } else {
+                file << (fd_state.log_scale ? "FDJUMP_SCALE LOG\n"
+                                            : "FDJUMP_SCALE LINEAR\n");
+            }
+        }
     }
 
     // GW parameters (textOutput lists the param-array entries; only the

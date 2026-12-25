@@ -18,6 +18,7 @@
 #include "phametron/core/time.hpp"
 #include "phametron/model/binary/binary_model.hpp"
 #include "phametron/model/component.hpp"
+#include "phametron/model/fd.hpp"
 #include "phametron/model/gw.hpp"
 #include "phametron/model/ifunc_table.hpp"
 #include "phametron/model/noise.hpp"
@@ -189,6 +190,9 @@ public:
     /// The TNShapeletEvent list.
     std::vector<ShapeletEvent>& shapelets() { return shapelets_; }
     const std::vector<ShapeletEvent>& shapelets() const { return shapelets_; }
+    /// The FDJUMP family state (readParfile.C's fdjump* arrays).
+    FdJumpState& fd_jump_state() { return fd_jumps_; }
+    const FdJumpState& fd_jump_state() const { return fd_jumps_; }
 
     /// Raw lines for parameters the registry does not know. They are warned
     /// about at parse time, kept verbatim, and echoed back on .par output —
@@ -297,6 +301,7 @@ private:
     TelOffsetsState tel_offsets_;
     IfuncState ne_sw_ifunc_;
     std::vector<ShapeletEvent> shapelets_;
+    FdJumpState fd_jumps_;
     std::vector<JumpSpec> jumps_;
     std::vector<double> orbifunc_times_;
     std::vector<double> orbifunc_values_;

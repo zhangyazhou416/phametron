@@ -18,6 +18,7 @@ set(PHAMETRON_MODEL_SOURCES
     binary/mss.cpp
     binary/t2.cpp
     binary/t2_pta.cpp
+    fd.cpp
     glitch.cpp
     shapelet.cpp
     gw.cpp

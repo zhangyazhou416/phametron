@@ -661,3 +661,35 @@ writeTim 五列布局。回读验证：pham 写 → tempo2 读 → 残差与原�
   对拍一致，pre/postfit 残差打印一致；拟合值强参数 rel≤1e-10（F1/KIN 方向 9×9 近奇异，
   Δ≤1e-5）。EDOT 无导数（零列），全 15 参数拟合会让参考与 pham 迭代求根死循环——
   pham 加迭代上界抛 ConvergenceError（DEVIATIONS #44(c)）。
+
+## G6-FD — 频率相关延迟族（M5z，g6_fd/）
+
+FDDC/FDDI、FD1..FD9、FDJUMP 全族（DEVIATIONS #45）：
+
+- **fd.par + fd.tim**（4 频率 1400/2000/3000/4000 MHz 循环,'@' TOA——3 频率下
+  {ZERO,FD1,FD2,FDDC} 恰好秩亏 1,参考 SVD 解爆炸;4 频率方可解。FD 拟合与 ZERO
+  的真实共线在 4 频率下仍使相关达 0.99997,弱方向容差放宽,设计矩阵是精确判据）：
+  F0/F1/FD1/FD2/FDDC 联合拟合。参考产物 `t2_fd_{design.matrix,param.labels,par,res.dat}`。
+  对拍：nofit 残差 ≤4.6e-13 s；设计矩阵/labels 按 (param 标签, counter) 逐格一致；
+  F0/F1 拟合值 rel ≤1e-13,FD1/FD2/FDDC 弱方向 rel ≤1e-9。
+- **fdjump.par + fdjump.tim**（双频率,交替 -sys L-wide/L-low 旗标）：FDJUMP1
+  （-flag 条件,拟合）+ FDJUMP2（MJD 区间,不拟合）；`t2_fdjump_*` 四件。对拍：残差
+  ≤4.0e-13 s、设计矩阵逐位、FDJUMP1 拟合值 14 位一致、outpar 的 FDJUMP1/FDJUMP2/
+  FDJUMP_SCALE 行与参考文本一致。
+- **fdjumpdm.par**：FDJUMPDM（DM 跳,idx=-2,freqSSB/1e6)^-2/DM_CONST 因子）；残差
+  ≤4.7e-13 s。
+- 单元测试 test_fd：解析变体（PINT FD<n>JUMP、FDJUMPLOG、FDJUMP_SCALE、FD10+ 警告
+  忽略）、解析式相位（freqSSB>1 门、'@' MHz quirk、log/线性/DM 尺度）、-nofit 清
+  fdjump 拟合旗标。
+
+复现（tempo2 在 $TEMPO2/bin/tempo2,runtime 在 $TEMPO2）：
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_fd/* "$tmp"/ && cd "$tmp"
+tempo2 -f fd.par fd.tim -writeres -outpar t2_fd.par          # design/labels/outpar
+tempo2 -f fd.par fd.tim -nofit -residuals && mv residuals.dat t2_fd_res.dat
+tempo2 -f fdjump.par fdjump.tim -writeres -outpar t2_fdjump.par
+tempo2 -f fdjump.par fdjump.tim -nofit -residuals && mv residuals.dat t2_fdjump_res.dat
+tempo2 -f fdjumpdm.par fdjump.tim -nofit -residuals && mv residuals.dat t2_fdjumpdm_res.dat
+ctest --preset debug -R fd_golden
+```

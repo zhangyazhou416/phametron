@@ -4,6 +4,7 @@
 
 #include "phametron/fit/fit_columns.hpp"
 #include "phametron/fit/fitter.hpp"
+#include "phametron/model/fd.hpp"
 #include "phametron/model/glitch.hpp"
 #include "phametron/model/gw.hpp"
 #include "phametron/model/ifunc_table.hpp"
@@ -75,6 +76,33 @@ void apply_parameter_updates(TimingModel& model,
             && std::all_of(name.begin() + 4, name.end(), [](char c) {
                    return std::isdigit(static_cast<unsigned char>(c));
                })) {
+            add_value(model, name, val, err);
+            continue;
+        }
+        // --- FDJUMP entries (t2UpdateFunc_fdjump): fdjumpVal += val ---------
+        if (name.rfind("FDJUMP", 0) == 0 && name.size() > 6
+            && std::all_of(name.begin() + 6, name.end(), [](char c) {
+                   return std::isdigit(static_cast<unsigned char>(c));
+               })) {
+            FdJumpState& fd_state = model.fd_jump_state();
+            const std::size_t index =
+                static_cast<std::size_t>(std::stoul(name.substr(6))) - 1;
+            if (index < fd_state.jumps.size()) {
+                fd_state.jumps[index].value += val;
+                if (err >= 0) {
+                    fd_state.jumps[index].uncertainty = err;
+                }
+            }
+            continue;
+        }
+        // --- FD family (t2UpdateFunc_simpleAdd): FDDC/FDDI/FD1..FD9 ---------
+        if (name == "FDDC" || name == "FDDI"
+            || (name.rfind("FD", 0) == 0 && name.size() > 2
+                && std::all_of(
+                    name.begin() + 2,
+                    name.end(),
+                    [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })
+                && std::stoi(name.substr(2)) <= 9)) {
             add_value(model, name, val, err);
             continue;
         }
