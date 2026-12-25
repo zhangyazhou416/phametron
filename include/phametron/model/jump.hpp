@@ -55,10 +55,19 @@ struct JumpSpec {
     bool per_toa_scale = false; ///< true when the -flag value supplies jumpScale
     bool is_sat_jump = false;   ///< SATJUMP: applied at the clock-corrections
                                 ///< level (TEMPO2 obsn.correctionsTT path)
+    bool zero_scale = false;    ///< FJUMP-generated jump: reference leaves
+                                ///< obsn.jumpScale at 0 for these entries, so
+                                ///< the phase term is 0 and t2FitFunc_jump
+                                ///< returns 0 (column refused as all-zero).
 };
 
 /// Parse a JUMP line's condition/value/fit tokens (TEMPO2 readParfile.C).
 /// @param rest the raw text after the "JUMP" keyword
 JumpSpec parse_jump_spec(const std::string& rest);
+
+/// FJUMP generation (preProcessSimple3): for every distinct value of the
+/// configured flag (excluding the first value), append a JUMP and an FDJUMP
+/// whose condition is `<flag> <value>`, both fitted by default.
+void generate_fjump(TimingModel& model, const std::vector<ToaInput>& toas);
 
 } // namespace phametron

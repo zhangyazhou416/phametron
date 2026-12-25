@@ -310,3 +310,14 @@ target_link_libraries(test_events PRIVATE
     phametron_warnings
 )
 add_test(NAME events_golden COMMAND test_events)
+
+add_executable(test_preproc unit/test_preproc.cpp)
+target_compile_definitions(test_preproc PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_preproc PRIVATE
+    phametron::clock
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME preproc_golden COMMAND test_preproc)

@@ -249,10 +249,22 @@ void register_binary_descriptors(ParameterRegistry& registry)
         "Damour & Deruelle 1986"));
     registry.add(make_binary_numeric(
         "DTH",
-        {},
+        { "DTHETA" },
         "",
         "Relativistic deformation of the orbit (DD parameter delta_theta)",
         "Damour & Deruelle 1986"));
+    // Beta-prime parameters (stored only: TEMPO2 T2model.C prints "Beta
+    // model not implemented yet" when both BP and BPP are set).
+    registry.add(make_binary_numeric("BP",
+                                     {},
+                                     "",
+                                     "Beta-prime orbital parameter (stored only)",
+                                     "Damour & Taylor 1992"));
+    registry.add(make_binary_numeric("BPP",
+                                     {},
+                                     "",
+                                     "Beta-prime orbital parameter (stored only)",
+                                     "Damour & Taylor 1992"));
     {
         // SINI: numeric, or the link keyword KIN (readParfile.C:2801-2810:
         // `SINI KIN` → linkTo param_kin, param_sini.paramSet=1;

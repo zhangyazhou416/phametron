@@ -314,7 +314,10 @@ void convert_and_store_pm(TimingModel& model,
 
     ParameterValue pmra;
     pmra.name = "PMRA";
-    pmra.value = ra_dot / std::cos(dec_rad);
+    // TEMPO2 PMRA is mu_alpha* = cos(dec) * d(alpha)/dt: the projection of
+    // the angular-velocity vector on e_alpha is already mu_alpha* (the
+    // vectorPulsar formula divides PMRA by cos(dec) when rebuilding v).
+    pmra.value = ra_dot;
     pmra.is_set = true;
     pmra.is_fitted = fitted;
     model.set_parameter(std::move(pmra));
@@ -326,9 +329,85 @@ void convert_and_store_pm(TimingModel& model,
     model.set_parameter(std::move(pmdec));
 }
 
+void convert_and_store_pm2(TimingModel& model,
+                           long_double pmelong2,
+                           long_double pmelat2,
+                           bool fitted)
+{
+    // Second-order ecliptic proper motion (PMLAMBDA2/PMELONG2/PMBETA2/
+    // PMELAT2): the reference stores the raw values in param_pmra2/
+    // param_pmdec2 with eclCoord=1; rotate the ecliptic angular-acceleration
+    // vector into the equatorial frame and project onto RA/DEC exactly as
+    // the first-order pair does.
+    constexpr long_double kArcsecToRad = M_PI / 648000.0L;
+    constexpr long_double kObliquityArcsec = 84381.4059L;
+    const long_double ce = std::cos(kObliquityArcsec * kArcsecToRad);
+    const long_double se = std::sin(kObliquityArcsec * kArcsecToRad);
+    const ParameterValue* raj = model.find_parameter("RAJ");
+    const ParameterValue* decj = model.find_parameter("DECJ");
+    const ParameterValue* elong = model.find_parameter("ELONG");
+    const ParameterValue* elat = model.find_parameter("ELAT");
+    if (raj == nullptr || !raj->is_set || decj == nullptr || !decj->is_set
+        || elong == nullptr || !elong->is_set || elat == nullptr || !elat->is_set) {
+        PHAMETRON_THROW(ParFileError,
+                        "PMELONG2/PMELAT2 require ELONG/ELAT (position first)");
+    }
+    const long_double lam = elong->value * M_PI / 180.0L;
+    const long_double beta = elat->value * M_PI / 180.0L;
+    const long_double vx =
+        -pmelong2 * std::sin(lam) - pmelat2 * std::cos(lam) * std::sin(beta);
+    const long_double vy =
+        pmelong2 * std::cos(lam) - pmelat2 * std::sin(lam) * std::sin(beta);
+    const long_double vz = pmelat2 * std::cos(beta);
+    const long_double vx_eq = vx;
+    const long_double vy_eq = ce * vy - se * vz;
+    const long_double vz_eq = se * vy + ce * vz;
+    const long_double ra_rad = raj->value;
+    const long_double dec_rad = decj->value;
+    const long_double ra_dot = vx_eq * -std::sin(ra_rad) + vy_eq * std::cos(ra_rad);
+    const long_double dec_dot = vx_eq * -std::sin(dec_rad) * std::cos(ra_rad)
+                                + vy_eq * -std::sin(dec_rad) * std::sin(ra_rad)
+                                + vz_eq * std::cos(dec_rad);
+    ParameterValue pmra;
+    pmra.name = "PMRA2";
+    pmra.value = ra_dot;
+    pmra.is_set = true;
+    pmra.is_fitted = fitted;
+    model.set_parameter(std::move(pmra));
+    ParameterValue pmdec;
+    pmdec.name = "PMDEC2";
+    pmdec.value = dec_dot;
+    pmdec.is_set = true;
+    pmdec.is_fitted = fitted;
+    model.set_parameter(std::move(pmdec));
+}
+
+std::string canonical_ecliptic_name(const std::string& name)
+{
+    if (name == "LAMBDA") {
+        return "ELONG";
+    }
+    if (name == "BETA") {
+        return "ELAT";
+    }
+    if (name == "PMLAMBDA") {
+        return "PMELONG";
+    }
+    if (name == "PMBETA") {
+        return "PMELAT";
+    }
+    if (name == "PMLAMBDA2") {
+        return "PMELONG2";
+    }
+    if (name == "PMBETA2") {
+        return "PMELAT2";
+    }
+    return name;
+}
+
 void apply_ecliptic_pair(TimingModel& model, const ParsedParLine& line)
 {
-    const std::string name = normalize_param_name(line.name);
+    const std::string name = canonical_ecliptic_name(normalize_param_name(line.name));
     if (!model.config().ecl_coord) {
         // First ecliptic line: reject pre-existing equatorial values
         // (TEMPO2 readParfile "Cannot mix ecliptic and equatorial coordinates").
@@ -366,6 +445,14 @@ void apply_ecliptic_pair(TimingModel& model, const ParsedParLine& line)
                              melong->value,
                              melat->value,
                              melong->is_fitted || melat->is_fitted);
+    }
+    const ParameterValue* melong2 = model.find_parameter("PMELONG2");
+    const ParameterValue* melat2 = model.find_parameter("PMELAT2");
+    if (melong2 != nullptr && melong2->is_set && melat2 != nullptr && melat2->is_set) {
+        convert_and_store_pm2(model,
+                              melong2->value,
+                              melat2->value,
+                              melong2->is_fitted || melat2->is_fitted);
     }
 }
 
@@ -513,6 +600,28 @@ void register_astrometry_descriptors(ParameterRegistry& registry)
         d.aliases = { "PMBETA" };
         d.units = "mas/yr";
         d.description = "Ecliptic proper motion in latitude (converted to PMDEC)";
+        d.reference = "Edwards et al. 2006, Section 2.2";
+        d.apply = &apply_ecliptic_pair;
+        registry.add(std::move(d));
+    }
+    {
+        ParameterDescriptor d;
+        d.name = "PMELONG2";
+        d.aliases = { "PMLAMBDA2" };
+        d.units = "mas/yr^2";
+        d.description =
+            "Ecliptic second-order proper motion in longitude (converted to PMRA2)";
+        d.reference = "Edwards et al. 2006, Section 2.2";
+        d.apply = &apply_ecliptic_pair;
+        registry.add(std::move(d));
+    }
+    {
+        ParameterDescriptor d;
+        d.name = "PMELAT2";
+        d.aliases = { "PMBETA2" };
+        d.units = "mas/yr^2";
+        d.description =
+            "Ecliptic second-order proper motion in latitude (converted to PMDEC2)";
         d.reference = "Edwards et al. 2006, Section 2.2";
         d.apply = &apply_ecliptic_pair;
         registry.add(std::move(d));

@@ -139,6 +139,8 @@ void apply_psrj(TimingModel& model, const ParsedParLine& line)
 void apply_ephem(TimingModel& model, const ParsedParLine& line)
 {
     model.config().ephem = normalize_param_name(line.value_text);
+    model.config().ephem_direct = false;
+    model.config().eph_file_kw = false;
 }
 
 void apply_clk(TimingModel& model, const ParsedParLine& line)
@@ -223,6 +225,76 @@ void register_core_descriptors(ParameterRegistry& registry)
         d.kind = ParamKind::Config;
         d.description = "Solar system ephemeris (DE200, DE405, DE421, DE430, DE440)";
         d.apply = &apply_ephem;
+        registry.add(std::move(d));
+    }
+    {
+        // EPHEM_FILE <path> (readParfile.C:472-476): explicit ephemeris path.
+        ParameterDescriptor d;
+        d.name = "EPHEM_FILE";
+        d.kind = ParamKind::Config;
+        d.description = "Explicit solar-system ephemeris file path";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().ephem = line.value_text;
+            model.config().ephem_direct = true;
+            model.config().eph_file_kw = false;
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // EPH_FILE <path> (readParfile.C:482-494): reference also sets
+        // useCalceph=1; pham's only backend reads JPL files, so the path is
+        // passed through directly (documented in DEVIATIONS).
+        ParameterDescriptor d;
+        d.name = "EPH_FILE";
+        d.kind = ParamKind::Config;
+        d.description = "Explicit ephemeris file path (reference Calceph keyword)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().ephem = line.value_text;
+            model.config().ephem_direct = true;
+            model.config().eph_file_kw = true;
+        };
+        registry.add(std::move(d));
+    }
+    {
+        ParameterDescriptor d;
+        d.name = "NITS";
+        d.kind = ParamKind::Config;
+        d.units = "";
+        d.description = "Number of fit iterations (default 1; -set NITS overrides)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().nits =
+                static_cast<int>(parse_number_strict(line.value_text, "NITS value"));
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // TEMPO1 (readParfile.C:203-211): valueless legacy-mode preset.
+        ParameterDescriptor d;
+        d.name = "TEMPO1";
+        d.kind = ParamKind::Config;
+        d.units = "";
+        d.description = "Legacy TEMPO1 emulation preset (valueless keyword)";
+        d.apply = [](TimingModel& model, const ParsedParLine&) {
+            model.config().units = "TDB";
+            model.config().timeeph = "FB90";
+            model.config().dilate_freq = false;
+            model.config().planet_shapiro = false;
+            model.config().t2c = "TEMPO";
+            model.config().troposphere = false;
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // FJUMP <flagID> (readParfile.C:281-283): auto-generate JUMP/FDJUMP
+        // for each distinct value of the flag (preProcessSimple3).
+        ParameterDescriptor d;
+        d.name = "FJUMP";
+        d.kind = ParamKind::Config;
+        d.units = "";
+        d.description = "Auto-create JUMP and FDJUMP per distinct flag value";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().f_jump_flag = line.value_text;
+        };
         registry.add(std::move(d));
     }
     {
@@ -723,6 +795,24 @@ void register_core_descriptors(ParameterRegistry& registry)
         registry.add(std::move(d));
     }
     {
+        // TSPAN / NSPAN (readParfile.C:861-862): stored only (reference
+        // output echoes TSPAN; no core physics consumer).
+        ParameterDescriptor d;
+        d.name = "TSPAN";
+        d.aliases = { "NSPAN" };
+        d.units = "min";
+        d.description = "Observation span (stored only)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = "TSPAN";
+            value.value = parse_number_strict(line.value_text, "TSPAN value");
+            value.is_set = true;
+            value.is_fitted = false;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(d));
+    }
+    {
         // TRACK (readParfile.C:189-194): pulse-number tracking mode.
         // preProcess.C:287-288 refuses to fit TRACK with a warning.
         ParameterDescriptor d;
@@ -809,21 +899,46 @@ void register_spindown_descriptors(ParameterRegistry& registry)
 {
     // F0..F12: one descriptor each, same apply (index comes from the name).
     for (int k = 0; k < kMaxFrequencyDerivatives; ++k) {
+        const std::string canonical = "F" + std::to_string(k);
         ParameterDescriptor d;
-        d.name = "F" + std::to_string(k);
+        d.name = canonical;
+        if (k == 0) {
+            d.aliases = { "F", "P", "P0" };
+        } else if (k == 1) {
+            d.aliases = { "Pdot", "P1" };
+        }
         d.units = k == 0 ? "Hz" : "Hz/s^" + std::to_string(k);
         d.description = k == 0
                             ? "Spin frequency at PEPOCH"
                             : "Spin frequency derivative of order " + std::to_string(k);
         d.reference = "Hobbs, Edwards & Manchester 2006, Section 2";
-        d.apply = [](TimingModel& model, const ParsedParLine& line) {
-            ParameterValue value;
-            value.name = normalize_param_name(line.name);
-            value.value = parse_number_strict(line.value_text, value.name + " value");
-            value.is_set = true;
-            value.is_fitted = line.fit_flag == 1;
-            value.is_global_fit = line.fit_flag == 2;
-            model.set_parameter(std::move(value));
+        d.apply = [canonical, k](TimingModel& model, const ParsedParLine& line) {
+            const std::string raw_name = normalize_param_name(line.name);
+            long_double value =
+                parse_number_strict(line.value_text, canonical + " value");
+            // readParfile.C:2936-2960: period aliases are converted to
+            // frequency units at read time.
+            if (k == 0 && (raw_name == "P" || raw_name == "P0")) {
+                value = 1.0 / value;
+            } else if (k == 1 && (raw_name == "P1" || raw_name == "PDOT")) {
+                const ParameterValue* f0 = model.find_parameter("F0");
+                if (f0 == nullptr || !f0->is_set) {
+                    PHAMETRON_LOG_WARN(
+                        "io.parfile",
+                        "Error: Tempo2 used frequencies and frequency derivatives "
+                        "(instead of P0 and P1 etc.). You must set P0 before using "
+                        "P1 (or just use F0 and F1 in any order).");
+                    return;
+                }
+                value = -1.0 * f0->value * f0->value * value * 1.0e-15;
+            }
+            ParameterValue param_value;
+            param_value.name = canonical;
+            param_value.value = value;
+            param_value.is_set = true;
+            param_value.is_fitted = line.fit_flag == 1;
+            param_value.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(param_value));
         };
         registry.add(std::move(d));
     }

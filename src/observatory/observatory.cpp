@@ -124,7 +124,7 @@ const std::vector<Observatory>& observatory_table()
 
 const Observatory& lookup_observatory(const std::string& site_code)
 {
-    const std::string key = upper_copy(site_code);
+    const std::string key = upper_copy(resolve_observatory_alias(site_code));
     const std::vector<Observatory>& table = observatory_table();
     const auto it =
         std::find_if(table.begin(), table.end(), [&key](const Observatory& obs) {

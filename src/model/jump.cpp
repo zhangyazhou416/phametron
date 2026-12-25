@@ -2,6 +2,7 @@
 // preProcessSimple.C per-TOA matching.
 
 #include "phametron/fit/fitter.hpp"
+#include "phametron/model/fd.hpp"
 #include "phametron/model/jump.hpp"
 #include "phametron/model/parameter.hpp"
 #include "phametron/model/timing_model.hpp"
@@ -9,7 +10,9 @@
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/core/runtime_data.hpp"
 
+#include <algorithm>
 #include <cctype>
 
 namespace phametron {
@@ -159,16 +162,27 @@ void match_jumps(const TimingModel& model,
                 // NOT at the given observatory (`strcasecmp(selectedSite,
                 // obsSite) != 0 → yes=1`) — the reference's counter-intuitive
                 // semantics, replicated verbatim (same as FDJUMP's TEL).
-                matched = normalize_param_name(input.observatory_id)
-                          != normalize_param_name(jump.match_name);
+                matched =
+                    normalize_param_name(resolve_observatory_alias(input.observatory_id))
+                    != normalize_param_name(resolve_observatory_alias(jump.match_name));
                 break;
             case JumpConditionKind::FlagMatch:
-            case JumpConditionKind::Scaled:
                 for (const ToaFlag& flag : input.flags) {
                     if (("-" + flag.name) == jump.match_name
                         && flag.value == jump.match_value) {
                         matched = true;
-                        // TEMPO2: the -flag value carries the per-TOA scale.
+                        break;
+                    }
+                }
+                break;
+            case JumpConditionKind::Scaled:
+                // Only the SCALED condition reads the per-TOA jumpScale from
+                // the flag value (preProcessSimple.C:300-306); a plain
+                // -flag match keeps scale 1.0.
+                for (const ToaFlag& flag : input.flags) {
+                    if (("-" + flag.name) == jump.match_name
+                        && flag.value == jump.match_value) {
+                        matched = true;
                         try {
                             scale = std::stod(flag.value);
                         } catch (const std::invalid_argument&) {
@@ -178,6 +192,9 @@ void match_jumps(const TimingModel& model,
                     }
                 }
                 break;
+            }
+            if (matched && jump.zero_scale) {
+                scale = 0.0;
             }
             if (matched) {
                 if (jump.is_sat_jump) {
@@ -190,5 +207,52 @@ void match_jumps(const TimingModel& model,
     }
 }
 
+
+void generate_fjump(TimingModel& model, const std::vector<ToaInput>& toas)
+{
+    const std::string& flag_id = model.config().f_jump_flag;
+    if (flag_id.empty()) {
+        return;
+    }
+    std::vector<std::string> values;
+    for (const ToaInput& toa : toas) {
+        if (toa.is_deleted) {
+            continue;
+        }
+        for (const ToaFlag& flag : toa.flags) {
+            if (("-" + flag.name) != flag_id) {
+                continue;
+            }
+            if (std::find(values.begin(), values.end(), flag.value) == values.end()) {
+                values.push_back(flag.value);
+            }
+        }
+    }
+    for (std::size_t l = 1; l < values.size(); ++l) {
+        const std::string& val = values[l];
+        JumpSpec jump;
+        jump.kind = JumpConditionKind::FlagMatch;
+        jump.condition_text = flag_id + " " + val + " 0 1";
+        jump.match_name = flag_id;
+        jump.match_value = val;
+        jump.value = 0;
+        jump.fitted = true;
+        jump.per_toa_scale = false;
+        jump.zero_scale = true;
+        model.add_jump(std::move(jump));
+
+        FdJumpSpec fd;
+        fd.index = 0;
+        fd.kind = FdJumpSpec::ConditionKind::FlagMatch;
+        fd.condition_tokens = { flag_id, val };
+        fd.match_name = flag_id;
+        fd.match_value = val;
+        fd.value = 0;
+        fd.uncertainty = 0;
+        fd.fitted = true;
+        fd.raw_text = flag_id + " " + val;
+        model.fd_jump_state().jumps.push_back(std::move(fd));
+    }
+}
 
 } // namespace phametron

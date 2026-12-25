@@ -22,6 +22,8 @@
 
 namespace phametron {
 
+class TimingModel;
+
 /// -del <file>: mark TOAs within 0.001 days of any listed SAT MJD deleted.
 /// Throws FileNotFound when the file cannot be opened (TEMPO2 only warns).
 void apply_delete_file(std::vector<ToaInput>& toas, const std::string& path);
@@ -40,5 +42,15 @@ void apply_modify_file(std::vector<ToaInput>& toas, const std::string& path);
 
 /// -select <file>: PASS/REJECT MJD|TOAERR|FREQ ranges and PASS -flag lists.
 void apply_select_file(std::vector<ToaInput>& toas, const std::string& path);
+
+/// Legacy ITOA phase-offset correction + par TOFFSET rows (preProcessSimple2):
+/// sat += phaseOffset/F0/86400, then each TOFFSET entry whose
+/// freq/MJD/site/flag conditions match adds offset/86400. Applied before
+/// -filter/-pass and jump matching, exactly like the reference loop.
+void apply_par_toa_offsets(const TimingModel& model, std::vector<ToaInput>& toas);
+
+/// TOA `-to <seconds>` flags (preProcessSimple2): sat += value/86400 for
+/// every matching flag (multiple -to flags accumulate).
+void apply_toa_flag_time_offsets(std::vector<ToaInput>& toas);
 
 } // namespace phametron

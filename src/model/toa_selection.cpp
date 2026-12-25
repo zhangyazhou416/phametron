@@ -6,6 +6,8 @@
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/core/runtime_data.hpp"
+#include "phametron/model/timing_model.hpp"
 
 #include <cctype>
 #include <cerrno>
@@ -498,6 +500,99 @@ void apply_select_file(std::vector<ToaInput>& toas, const std::string& path)
                     toa.is_deleted = true;
                 }
             }
+        }
+    }
+}
+
+
+namespace {
+
+std::vector<std::string> split_tokens_simple(const std::string& text)
+{
+    std::vector<std::string> out;
+    std::istringstream stream(text);
+    std::string token;
+    while (stream >> token) {
+        out.push_back(token);
+    }
+    return out;
+}
+
+} // namespace
+
+void apply_par_toa_offsets(const TimingModel& model, std::vector<ToaInput>& toas)
+{
+    const long_double f0 = model.numeric_or("F0", 0.0L);
+    for (ToaInput& toa : toas) {
+        // preProcessSimple2: sat += ((phaseOffset / F0) / SECDAY).
+        if (toa.phase_offset_cycles != 0.0 && f0 != 0.0L) {
+            toa.site_arrival_time.days +=
+                (static_cast<long_double>(toa.phase_offset_cycles) / f0) / 86400.0L;
+        }
+        for (const PulsarParConfig::ToffsetSpec& spec : model.config().toffsets) {
+            const double freq = toa.observing_frequency_mhz;
+            const double sat = static_cast<double>(toa.site_arrival_time.days);
+            if (!(spec.f1 == 0.0 || freq > spec.f1)) {
+                continue;
+            }
+            if (!(spec.f2 == 0.0 || freq < spec.f2)) {
+                continue;
+            }
+            if (!(spec.t1 == 0.0 || sat > spec.t1)) {
+                continue;
+            }
+            if (!(spec.t2 == 0.0 || sat < spec.t2)) {
+                continue;
+            }
+            const std::string offset_site = resolve_observatory_alias(spec.site);
+            const std::string obs_site = resolve_observatory_alias(toa.observatory_id);
+            if (offset_site != "0" && offset_site != obs_site) {
+                continue;
+            }
+            bool use = true;
+            if (!spec.flags.empty()) {
+                use = false;
+                const std::vector<std::string> tokens = split_tokens_simple(spec.flags);
+                for (std::size_t t = 0; t < tokens.size(); ++t) {
+                    const std::string& token = tokens[t];
+                    if (token.empty() || token[0] != '-'
+                        || (token.size() > 1
+                            && std::isdigit(static_cast<unsigned char>(token[1])) != 0)) {
+                        continue;
+                    }
+                    if (t + 1 >= tokens.size()) {
+                        break;
+                    }
+                    const std::string& value = tokens[++t];
+                    for (const ToaFlag& flag : toa.flags) {
+                        if (("-" + flag.name) == token && flag.value == value) {
+                            use = true;
+                            break;
+                        }
+                    }
+                    if (use) {
+                        break;
+                    }
+                }
+            }
+            if (use) {
+                const double delta_days = spec.offset / 86400.0;
+                toa.site_arrival_time.days += static_cast<long_double>(delta_days);
+            }
+        }
+    }
+}
+
+void apply_toa_flag_time_offsets(std::vector<ToaInput>& toas)
+{
+    for (ToaInput& toa : toas) {
+        for (const ToaFlag& flag : toa.flags) {
+            if (flag.name != "to") {
+                continue;
+            }
+            const long_double value =
+                static_cast<long_double>(std::strtold(flag.value.c_str(), nullptr));
+            toa.site_arrival_time.days += value / 86400.0L;
         }
     }
 }

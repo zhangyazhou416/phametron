@@ -190,6 +190,13 @@ void tn_dm_sub_poly_ord_set(TimingModel& m, double v)
     n.tn_subtract_poly &= ~(0xFFULL << 16);
     n.tn_subtract_poly |= static_cast<std::uint64_t>(order) << 16;
 }
+void tn_chrom_sub_poly_ord_set(TimingModel& m, double v)
+{
+    NoiseParameters& n = m.noise();
+    const int order = v < 0 ? 0 : v > 3 ? 3 : static_cast<int>(v);
+    n.tn_subtract_poly &= ~(0xFFULL << 24);
+    n.tn_subtract_poly |= static_cast<std::uint64_t>(order) << 24;
+}
 
 /// Build one flag-matched noise descriptor (value = 3rd token: the line
 /// reads `NAME <flagID> <flagVal> <value>`).
@@ -347,6 +354,44 @@ void register_noise_descriptors(ParameterRegistry& registry)
     registry.add(
         make_scalar_noise_descriptor("TNRedSubPolyOrd", tn_red_sub_poly_ord_set));
     registry.add(make_scalar_noise_descriptor("TNDMSubPolyOrd", tn_dm_sub_poly_ord_set));
+    registry.add(
+        make_scalar_noise_descriptor("TNChromSubPolyOrd", tn_chrom_sub_poly_ord_set));
+    // RNAMP / RNIDX (readParfile.C:1909-1931): TEMPO red-noise compatibility
+    // notation. RNAMP uses a Fortran D exponent and is converted to the
+    // TempoNest log10 amplitude; TNRedC becomes 100. RNIDX flips the sign
+    // convention into TNRedGam.
+    {
+        ParameterDescriptor d;
+        d.name = "RNAMP";
+        d.units = "";
+        d.description = "TEMPO red-noise amplitude alias (log10 TNRedAmp, TNRedC=100)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            std::string token = line.value_text;
+            for (char& c : token) {
+                if (c == 'D' || c == 'd') {
+                    c = 'e';
+                }
+            }
+            const double raw =
+                static_cast<double>(parse_number_strict(token, "RNAMP value"));
+            model.noise().tn_red_amp = std::log10(2.0 * M_PI * std::pow(3.0, 0.5)
+                                                  / (86400.0 * 365.25 * 1.0e6) * raw);
+            model.noise().tn_red_c = 100;
+        };
+        registry.add(std::move(d));
+    }
+    {
+        ParameterDescriptor d;
+        d.name = "RNIDX";
+        d.units = "";
+        d.description = "TEMPO red-noise spectral index alias (TNRedGam = -RNIDX)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            const double value =
+                static_cast<double>(parse_number_strict(line.value_text, "RNIDX value"));
+            model.noise().tn_red_gam = value * -1.0;
+        };
+        registry.add(std::move(d));
+    }
 }
 
 int ecorr_selector(const NoiseParameters& noise, const ToaInput& toa)

@@ -3,6 +3,8 @@
 
 #include "phametron/io/parfile.hpp"
 
+#include "phametron/clock/clock_chain.hpp"
+
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
 #include "phametron/model/fd.hpp"
@@ -44,7 +46,7 @@ bool tokenize_par_line(const std::string& raw, ParsedParLine& parsed, int line_n
         // token starts a new keyword) — a small set of valueless config
         // keywords is accepted bare; anything else still errors.
         const std::string bare = normalize_param_name(name_token);
-        if (bare == "NO_SS_SHAPIRO" || bare == "NOTRACK") {
+        if (bare == "NO_SS_SHAPIRO" || bare == "NOTRACK" || bare == "TEMPO1") {
             parsed.value_text.clear();
             return true;
         }
@@ -90,6 +92,56 @@ void apply_par_line_to_model(TimingModel& model,
     // JUMP/SATJUMP carry the rest-of-line as the condition+value spec —
     // tokenize before the registry lookup (TEMPO2 reads the raw line).
     const std::string upper_name = normalize_param_name(parsed.name);
+    if (upper_name == "CLK_CORR_CHAIN") {
+        // readParfile.C:275-279: the rest of the line is a list of clock
+        // file names handed to defineClockCorrectionSequence.
+        std::string rest = raw_line;
+        const std::size_t first = rest.find_first_not_of(" \t");
+        if (first != std::string::npos) {
+            rest = rest.substr(first);
+        }
+        const std::size_t keyword_end = rest.find_first_of(" \t");
+        rest = keyword_end == std::string::npos ? std::string()
+                                                : rest.substr(keyword_end + 1);
+        try {
+            phametron::define_clock_correction_sequence(rest);
+        } catch (const Error& error) {
+            PHAMETRON_THROW(ParFileError, "{}:{}: {}", path, line_number, error.what());
+        }
+        return;
+    }
+    if (upper_name == "TOFFSET") {
+        // readParfile.C:495-514: TOFFSET <f1> <f2> <t1> <t2> <site> <offset>
+        // [flags...] where the flag substring starts at the first '-' in the
+        // raw rest of the line (reference's character scan).
+        std::string rest = raw_line;
+        const std::size_t first = rest.find_first_not_of(" \t");
+        if (first != std::string::npos) {
+            rest = rest.substr(first);
+        }
+        const std::size_t keyword_end = rest.find_first_of(" \t");
+        rest = keyword_end == std::string::npos ? std::string()
+                                                : rest.substr(keyword_end + 1);
+        std::istringstream stream(rest);
+        PulsarParConfig::ToffsetSpec spec;
+        if (!(stream >> spec.f1 >> spec.f2 >> spec.t1 >> spec.t2 >> spec.site
+              >> spec.offset)) {
+            PHAMETRON_THROW(ParFileError,
+                            "{}:{}: TOFFSET needs '<f1> <f2> <t1> <t2> <site> <offset>'",
+                            path,
+                            line_number);
+        }
+        const std::size_t minus = rest.find('-');
+        if (minus != std::string::npos) {
+            spec.flags = rest.substr(minus);
+            while (!spec.flags.empty()
+                   && std::isspace(static_cast<unsigned char>(spec.flags.back())) != 0) {
+                spec.flags.pop_back();
+            }
+        }
+        model.config().toffsets.push_back(std::move(spec));
+        return;
+    }
     if (upper_name == "NOTRACK") {
         // readParfile.C:189: NOTRACK clears param_track.paramSet[0].
         if (ParameterValue* track = model.find_parameter("TRACK")) {
@@ -1078,8 +1130,13 @@ void write_par_file(const TimingModel& model,
 
     // Configuration keywords: only the ones the .par actually set, so pure
     // .par files round-trip without invented defaults.
-    if (!model.config().ephem.empty())
-        file << "EPHEM " << model.config().ephem << "\n";
+    if (!model.config().ephem.empty()) {
+        if (model.config().eph_file_kw) {
+            file << "EPH_FILE " << model.config().ephem << "\n";
+        } else {
+            file << "EPHEM " << model.config().ephem << "\n";
+        }
+    }
     if (!model.config().clk.empty())
         file << "CLK " << model.config().clk << "\n";
     if (model.config().weighted_fit)

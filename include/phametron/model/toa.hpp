@@ -28,12 +28,13 @@ struct ToaInput {
     MJD site_arrival_time{}; ///< SAT as written in the .tim file (UTC clock reading)
     double observing_frequency_mhz = 0; ///< Observation centre frequency (MHz)
     double toa_uncertainty_us = 0;      ///< TOA error bar (microseconds)
-    std::string observatory_id; ///< Observatory code, e.g. "PKS"; "@" = barycentre
-    std::string source_archive; ///< archive/profile file name (FORMAT 1 col 1)
-    std::vector<ToaFlag> flags; ///< -flag value pairs, order preserved
-    std::string source_file;    ///< .tim file this line came from (error reporting)
-    int source_line = 0;        ///< 1-based line number in that file
-    bool is_deleted = false;    ///< '!' prefix (TEMPO1 convention) or FORMAT 2 'D'
+    std::string observatory_id;       ///< Observatory code, e.g. "PKS"; "@" = barycentre
+    std::string source_archive;       ///< archive/profile file name (FORMAT 1 col 1)
+    std::vector<ToaFlag> flags;       ///< -flag value pairs, order preserved
+    std::string source_file;          ///< .tim file this line came from (error reporting)
+    int source_line = 0;              ///< 1-based line number in that file
+    bool is_deleted = false;          ///< '!' prefix (TEMPO1 convention) or FORMAT 2 'D'
+    double phase_offset_cycles = 0.0; ///< legacy ITOA column phase offset
 };
 
 /// Derived quantities for one TOA, filled by pipeline stages in order.

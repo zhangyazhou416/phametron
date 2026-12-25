@@ -109,7 +109,7 @@ int prepare_run(Options& options)
 long long apply_set_tokens(phametron::TimingModel& model,
                            const std::vector<std::string>& tokens)
 {
-    long long nits = 1;
+    long long nits = model.config().nits > 0 ? model.config().nits : 1;
     for (std::size_t i = 0; i + 1 < tokens.size(); i += 2) {
         const std::string name = upper_case(tokens[i]);
         const std::string& raw_value = tokens[i + 1];
@@ -132,7 +132,9 @@ long long apply_set_tokens(phametron::TimingModel& model,
     return nits;
 }
 
-void apply_toa_selection(std::vector<ToaInput>& toas, const Options& options)
+void apply_toa_selection(const TimingModel& model,
+                         std::vector<ToaInput>& toas,
+                         const Options& options)
 {
     // -simulate <amp> (preProcess.C:214-218): every TOA's SAT gets a
     // sinusoidal jitter  amp/SECDAY * sin(0.003 * sat)  days — applied
@@ -154,6 +156,9 @@ void apply_toa_selection(std::vector<ToaInput>& toas, const Options& options)
         apply_delete_file(toas, options.delete_file);
         PHAMETRON_LOG_INFO("cli", "-del {}", options.delete_file);
     }
+    // preProcessSimple2: phaseOffset/TOFFSET time offsets are applied before
+    // the filter/pass checks and jump matching.
+    phametron::apply_par_toa_offsets(model, toas);
     if (!options.filter_flags.empty()) {
         apply_filter_flags(toas, options.filter_flags);
         PHAMETRON_LOG_INFO("cli", "-filter applied");
@@ -170,10 +175,9 @@ void apply_toa_modifications(std::vector<ToaInput>& toas, const Options& options
         apply_modify_file(toas, options.modify_file);
         PHAMETRON_LOG_INFO("cli", "-modify {}", options.modify_file);
     }
-    if (!options.select_file.empty()) {
-        apply_select_file(toas, options.select_file);
-        PHAMETRON_LOG_INFO("cli", "-select {}", options.select_file);
-    }
+    // preProcessSimple2: `-to <seconds>` TOA flags adjust SAT after jump
+    // matching and before setdm/select.
+    phametron::apply_toa_flag_time_offsets(toas);
     // -setdm <file> / -trimonly (preProcess.C:288-310 + preProcessSimple.C:
     // 390-419): the file holds `<MJD> <DM>` rows ('#' comments skipped); the
     // first row's MJD is the start epoch. Per TOA, idx = (int)(sat − start +
@@ -224,6 +228,10 @@ void apply_toa_modifications(std::vector<ToaInput>& toas, const Options& options
             }
         }
         PHAMETRON_LOG_INFO("cli", "-setdm {}", options.setdm_file);
+    }
+    if (!options.select_file.empty()) {
+        apply_select_file(toas, options.select_file);
+        PHAMETRON_LOG_INFO("cli", "-select {}", options.select_file);
     }
 }
 
@@ -393,6 +401,10 @@ void apply_model_overrides(phametron::TimingModel& model,
                            static_cast<double>(new_epoch.days));
     }
 
+    // preProcessSimple3 FJUMP after -nojump and after selection filters:
+    // append JUMP/FDJUMP entries for every distinct value of the FJUMP flag.
+    phametron::generate_fjump(model, tim.toas);
+
     // EPHVER < 5: legacy emulation mode — TDB units, FB90 time ephemeris,
     // TEMPO T2C, no dilation, no planet Shapiro, no troposphere, NE_SW 9.961.
     const phametron::ParameterValue* ephver = model.find_parameter("EPHVER");
@@ -420,9 +432,10 @@ std::unique_ptr<phametron::Ephemeris> open_ephemeris(phametron::TimingModel& mod
             ephem_name = override_name;
             model.config().ephem = ephem_name;
         }
-        const std::string path = ephem_name.find('/') == std::string::npos
-                                     ? phametron::resolve_ephemeris_path(ephem_name)
-                                     : ephem_name;
+        const std::string path =
+            (model.config().ephem_direct || ephem_name.find('/') != std::string::npos)
+                ? ephem_name
+                : phametron::resolve_ephemeris_path(ephem_name);
         // readEphemeris.C: one_au *= IFTE_K only in SI units.
         return phametron::Ephemeris::open(path, model.config().units != "TDB");
     } catch (const phametron::Error& error) {

@@ -46,6 +46,17 @@ namespace {
 
 constexpr const char* kVersion = "0.1.0";
 
+bool has_fitted_fjump_parameter(const phametron::TimingModel& model)
+{
+    for (const auto& [name, parameter] : model.parameters()) {
+        if (parameter.is_fitted && name.rfind("JUMP", 0) == 0
+            && name.find_first_not_of("0123456789", 4) == std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -156,10 +167,14 @@ int main(int argc, char** argv)
                 entry.tim = phametron::read_tim_file(options.par_tim[i + 1]);
 
                 phametron::merge_tim_noise(entry.model, entry.tim.header.noise);
-                phametron::cli::apply_toa_selection(entry.tim.toas, options);
+                phametron::cli::apply_toa_selection(entry.model, entry.tim.toas, options);
                 phametron::cli::apply_noise_inflation(entry.model, entry.tim.toas);
                 phametron::cli::apply_toa_modifications(entry.tim.toas, options);
-                nits = phametron::cli::apply_set_tokens(entry.model, options.set_tokens);
+                const long long model_nits =
+                    phametron::cli::apply_set_tokens(entry.model, options.set_tokens);
+                if (i == 0) {
+                    nits = model_nits;
+                }
                 phametron::cli::apply_fit_selection(entry.model, options);
                 phametron::cli::apply_model_overrides(entry.model, entry.tim, options);
                 entry.model.config().global_fit = true;
@@ -189,8 +204,15 @@ int main(int argc, char** argv)
                 }
             }
 
-            const bool do_fit =
+            bool do_fit =
                 !options.nofit && phametron::has_fitted_parameters(session[0].model);
+            if (!do_fit && options.nofit && !session[0].model.config().f_jump_flag.empty()
+                && has_fitted_fjump_parameter(session[0].model)) {
+                // TEMPO2 preProcessSimple3 runs FJUMP after -nofit cleared the
+                // fit flags, re-enabling fitJump/fitfdJump for the generated
+                // entries; the reference therefore fits them even with -nofit.
+                do_fit = true;
+            }
             if (do_fit) {
                 for (long long iteration = 0; iteration < nits; ++iteration) {
                     std::vector<phametron::DesignMatrix> designs;
@@ -310,7 +332,7 @@ int main(int argc, char** argv)
             // The .tim noise directives share the model's pools (read order:
             // .par first, .tim entries appended after).
             phametron::merge_tim_noise(model, tim.header.noise);
-            phametron::cli::apply_toa_selection(tim.toas, options);
+            phametron::cli::apply_toa_selection(model, tim.toas, options);
             phametron::cli::apply_noise_inflation(model, tim.toas);
             phametron::cli::apply_toa_modifications(tim.toas, options);
             const long long nits =
@@ -356,7 +378,13 @@ int main(int argc, char** argv)
             model.config().weighted_fit =
                 options.weighted || gls_fit || model.config().weighted_fit;
             model.config().all_glitch_fit = options.allglitch;
-            const bool do_fit = !options.nofit && phametron::has_fitted_parameters(model);
+            bool do_fit = !options.nofit && phametron::has_fitted_parameters(model);
+            if (!do_fit && options.nofit && !model.config().f_jump_flag.empty()
+                && has_fitted_fjump_parameter(model)) {
+                // Reference quirk: FJUMP generation follows the -nofit flag
+                // clearing, so the generated JUMP/FDJUMP entries stay fitted.
+                do_fit = true;
+            }
             std::vector<phametron::ToaCache> caches;
             std::vector<phametron::StageTiming> timings; // filled when -tcheck
             std::vector<phametron::Seconds> previous_residuals;

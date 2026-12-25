@@ -16,4 +16,10 @@ namespace phametron {
 
 std::string runtime_data_root();
 
+/// Resolve a site code through `$PHAMETRON/observatory/aliases` (TEMPO2
+/// lookup_observatory_alias): each file line is `<canonical> <alias> ...`;
+/// a matching alias (case-insensitive) maps to the canonical code. Returns
+/// the input unchanged when no alias matches or the file is unreadable.
+std::string resolve_observatory_alias(const std::string& site_code);
+
 } // namespace phametron

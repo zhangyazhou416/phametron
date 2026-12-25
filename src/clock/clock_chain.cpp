@@ -155,9 +155,21 @@ struct ClockFile {
     double end_mjd = 0;
 };
 
+struct ClockSequence {
+    std::vector<std::size_t> file_indices;
+    std::string clock_from;
+    std::string clock_to;
+    std::string clock_from_key;
+    std::string clock_to_key;
+    double start_mjd = 0.0;
+    double end_mjd = 1.0e6;
+};
+
 struct ChainIndex {
     std::vector<std::unique_ptr<ClockFile>> files;
     std::vector<std::string> pending_extra_paths;
+    std::vector<std::vector<std::string>> pending_custom_chains;
+    std::vector<ClockSequence> sequences;
     bool initialized = false;
 };
 
@@ -202,13 +214,16 @@ void add_clock_file(const std::string& path, int badness_offset)
     chain_index().files.push_back(std::move(file));
 }
 
+void resolve_custom_chains();
+
 void ensure_index_initialized()
 {
     ChainIndex& index = chain_index();
     if (index.initialized) {
         return;
     }
-    index.initialized = true;
+    // Keep initialized false while loading so add_clock_file/resolve helpers
+    // cannot re-enter unexpectedly; set true at the end.
 
     auto list_clk_files = [](const std::string& dir) {
         std::vector<std::string> paths;
@@ -255,6 +270,78 @@ void ensure_index_initialized()
                         index.files.size(),
                         index.pending_extra_paths.size(),
                         clock_dir);
+    index.initialized = true;
+    resolve_custom_chains();
+}
+
+void resolve_custom_chains()
+{
+    ChainIndex& index = chain_index();
+    if (index.pending_custom_chains.empty()) {
+        return;
+    }
+    auto pending = std::move(index.pending_custom_chains);
+    index.pending_custom_chains.clear();
+    for (const std::vector<std::string>& tokens : pending) {
+        std::vector<std::size_t> indices;
+        indices.reserve(tokens.size());
+        for (const std::string& token : tokens) {
+            const std::string token_base = basename_from_path(token);
+            std::size_t found = index.files.size();
+            for (std::size_t i = 0; i < index.files.size(); ++i) {
+                if (index.files[i]->file_name == token
+                    || index.files[i]->file_name == token_base) {
+                    found = i;
+                    break;
+                }
+            }
+            if (found == index.files.size()) {
+                PHAMETRON_THROW(ClockFileError,
+                                "Requested clock correction file {} not found!",
+                                token);
+            }
+            indices.push_back(found);
+        }
+        if (indices.empty()) {
+            PHAMETRON_THROW(ClockFileError, "Empty CLK_CORR_CHAIN definition");
+        }
+        for (std::size_t i = 1; i < indices.size(); ++i) {
+            const ClockFile& prev = *index.files[indices[i - 1]];
+            const ClockFile& next = *index.files[indices[i]];
+            if (normalize_clock_name(prev.clock_to)
+                != normalize_clock_name(next.clock_from)) {
+                PHAMETRON_THROW(ClockFileError,
+                                "Invalid directed clock correction chain: {} ({} -> {}) "
+                                "cannot precede {} ({} -> {})",
+                                prev.file_name,
+                                prev.clock_from,
+                                prev.clock_to,
+                                next.file_name,
+                                next.clock_from,
+                                next.clock_to);
+            }
+        }
+        ClockSequence seq;
+        seq.file_indices = indices;
+        seq.clock_from = index.files[indices.front()]->clock_from;
+        seq.clock_to = index.files[indices.back()]->clock_to;
+        seq.clock_from_key = normalize_clock_name(seq.clock_from);
+        seq.clock_to_key = normalize_clock_name(seq.clock_to);
+        double start = 0.0;
+        double end = 1.0e6;
+        for (std::size_t idx : indices) {
+            const ClockFile& file = *index.files[idx];
+            if (file.start_mjd > start) {
+                start = file.start_mjd;
+            }
+            if (file.end_mjd < end) {
+                end = file.end_mjd;
+            }
+        }
+        seq.start_mjd = start;
+        seq.end_mjd = end;
+        index.sequences.push_back(std::move(seq));
+    }
 }
 
 // Dijkstra over clock realizations — port of clkcorr.C buildDirectedPath,
@@ -420,6 +507,22 @@ PathResult build_directed_path(const std::string& clock_from,
     }
 }
 
+const ClockSequence* find_custom_sequence(const std::string& clock_from,
+                                          const std::string& clock_to,
+                                          double mjd)
+{
+    const ChainIndex& index = chain_index();
+    const std::string from_key = normalize_clock_name(clock_from);
+    const std::string to_key = normalize_clock_name(clock_to);
+    for (const ClockSequence& seq : index.sequences) {
+        if (seq.clock_from_key == from_key && seq.clock_to_key == to_key
+            && seq.start_mjd <= mjd && seq.end_mjd >= mjd) {
+            return &seq;
+        }
+    }
+    return nullptr;
+}
+
 } // namespace
 
 ClockCorrectionResult compute_clock_corrections(const std::string& clock_from,
@@ -440,7 +543,15 @@ ClockCorrectionResult compute_clock_corrections(const std::string& clock_from,
     }
 
     const double mjd = static_cast<double>(sat_days.days);
-    PathResult path = build_directed_path(from_clock, target_clock, mjd);
+    PathResult path;
+    if (const ClockSequence* custom =
+            find_custom_sequence(from_clock, target_clock, mjd)) {
+        path.file_indices = custom->file_indices;
+        path.source_present = true;
+        path.target_present = true;
+    } else {
+        path = build_directed_path(from_clock, target_clock, mjd);
+    }
     if (path.file_indices.empty() && site_fallback_utc) {
         // TEMPO2 CLK4: fall back to assuming the site clock is plain UTC.
         PHAMETRON_LOG_WARN("clock",
@@ -451,7 +562,14 @@ ClockCorrectionResult compute_clock_corrections(const std::string& clock_from,
         if (normalize_clock_name(from_clock) == normalize_clock_name(target_clock)) {
             return ClockCorrectionResult{};
         }
-        path = build_directed_path(from_clock, target_clock, mjd);
+        if (const ClockSequence* custom =
+                find_custom_sequence(from_clock, target_clock, mjd)) {
+            path.file_indices = custom->file_indices;
+            path.source_present = true;
+            path.target_present = true;
+        } else {
+            path = build_directed_path(from_clock, target_clock, mjd);
+        }
     }
     if (path.file_indices.empty()) {
         PHAMETRON_THROW(ClockFileError,
@@ -499,6 +617,40 @@ ClockCorrectionResult compute_clock_corrections(const std::string& clock_from,
                         out.steps.size(),
                         out.total_seconds);
     return out;
+}
+
+void define_clock_correction_sequence(const std::vector<std::string>& tokens)
+{
+    ChainIndex& index = chain_index();
+    if (index.initialized) {
+        index.pending_custom_chains.push_back(tokens);
+        resolve_custom_chains();
+    } else {
+        index.pending_custom_chains.push_back(tokens);
+    }
+}
+
+void define_clock_correction_sequence(const std::string& file_list)
+{
+    std::vector<std::string> tokens;
+    std::string current;
+    for (char c : file_list) {
+        if (std::isspace(static_cast<unsigned char>(c)) != 0) {
+            if (!current.empty()) {
+                tokens.push_back(current);
+                current.clear();
+            }
+        } else {
+            current.push_back(c);
+        }
+    }
+    if (!current.empty()) {
+        tokens.push_back(current);
+    }
+    if (tokens.empty()) {
+        PHAMETRON_THROW(ClockFileError, "Empty CLK_CORR_CHAIN definition");
+    }
+    define_clock_correction_sequence(tokens);
 }
 
 void add_clock_search_path(const std::string& directory)

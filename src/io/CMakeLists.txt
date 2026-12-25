@@ -20,6 +20,7 @@ target_link_libraries(phametron_io
     PUBLIC
         phametron::model
     PRIVATE
+        phametron::clock
         phametron_warnings
         phametron_internal_logging
 )

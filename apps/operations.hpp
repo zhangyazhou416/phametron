@@ -31,9 +31,11 @@ int prepare_run(Options& options);
 /// set. Returns the NITS iteration count (`-set NITS n`), default 1.
 long long apply_set_tokens(TimingModel& model, const std::vector<std::string>& tokens);
 
-/// -del, -filter, -pass: mark TOAs deleted / drop them before the pipeline
-/// runs (preProcessSimple1 position in the pre-process chain).
-void apply_toa_selection(std::vector<ToaInput>& toas, const Options& options);
+/// -del, -filter, -pass plus par TOFFSET phase/time offsets: pre-process
+/// TOA selection and time offsets (preProcessSimple2 order).
+void apply_toa_selection(const TimingModel& model,
+                         std::vector<ToaInput>& toas,
+                         const Options& options);
 
 /// Fold the EFAC/EQUAD noise families into the TOA errors (preProcess's
 /// position: after -filter/-pass, before -modify/-select).

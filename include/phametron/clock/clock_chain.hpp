@@ -59,6 +59,18 @@ ClockCorrectionResult compute_clock_corrections(const std::string& clock_from,
                                                 MJD sat_days,
                                                 bool site_fallback_utc = true);
 
+/// Define a custom directed clock-correction chain from clock-file names
+/// (TEMPO2 CLK_CORR_CHAIN / defineClockCorrectionSequence): tokens are clock
+/// file names (or paths); the chain must be contiguous (each file's
+/// clock_to equals the next file's clock_from). Used before automatic
+/// Dijkstra routing whenever the requested clock_from/clock_to pair and MJD
+/// fall inside the chain's coverage. Matching/validation is deferred until
+/// the clock-file index is loaded (so -clkdir paths are present).
+void define_clock_correction_sequence(const std::vector<std::string>& tokens);
+
+/// Convenience overload taking the raw rest of a CLK_CORR_CHAIN par line.
+void define_clock_correction_sequence(const std::string& file_list);
+
 /// Add an extra clock-file search directory (TEMPO2 -clkdir semantics:
 /// files there get badness offset -0 → preferred over $TEMPO2/clock copies).
 /// Must be called before the first compute_clock_corrections().

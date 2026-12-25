@@ -146,13 +146,15 @@ struct NeSwIfuncConstraint {
 /// Process-wide choices (search paths, emulation modes) live in
 /// RuntimeConfig instead — a par keyword only lands here if it is per-pulsar.
 struct PulsarParConfig {
-    std::string pulsar_name; ///< PSRJ/PSR/NAME
-    std::string ephem;       ///< EPHEM  (DE405, DE440, ...)
-    std::string clk;         ///< CLK    (terrestrial time realization)
-    std::string units;       ///< UNITS  (SI | TDB)
-    std::string timeeph;     ///< TIMEEPH (IF99 | FB90)
-    std::string t2c;         ///< T2C    (IAU2000B | TEMPO)
-    std::string refphs_text; ///< REFPHS as written ("" = default)
+    std::string pulsar_name;   ///< PSRJ/PSR/NAME
+    std::string ephem;         ///< EPHEM  (DE405, DE440, ...)
+    bool ephem_direct = false; ///< EPHEM_FILE/EPH_FILE: ephem holds a file path
+    bool eph_file_kw = false;  ///< EPH_FILE keyword used (Calceph path)
+    std::string clk;           ///< CLK    (terrestrial time realization)
+    std::string units;         ///< UNITS  (SI | TDB)
+    std::string timeeph;       ///< TIMEEPH (IF99 | FB90)
+    std::string t2c;           ///< T2C    (IAU2000B | TEMPO)
+    std::string refphs_text;   ///< REFPHS as written ("" = default)
     ReferencePolicy reference_policy = ReferencePolicy::Mean;
     std::string binary_model_name; ///< BINARY as written ("" / "NONE" = none)
     double ne_sw = 4.0;            ///< solar wind density at 1 AU (TEMPO2 NE_SW_DEFAULT)
@@ -184,6 +186,24 @@ struct PulsarParConfig {
     /// file applied to the TOA errors in preProcess (JITTER /
     /// START_TIME_JITTER / TOAERR_ZERO records, preProcess.C:969-1085).
     std::string white_noise_model_file;
+    /// TOFFSET rows (readParfile.C:495-514): per-TOA site time offsets
+    /// selected by freq/MJD/site/flags, applied in preProcessSimple2.
+    struct ToffsetSpec {
+        double f1 = 0.0;
+        double f2 = 0.0;
+        double t1 = 0.0;
+        double t2 = 0.0;
+        std::string site;
+        double offset = 0.0; ///< seconds
+        std::string flags;   ///< raw flag tokens (starting at the first '-')
+    };
+    std::vector<ToffsetSpec> toffsets;
+    /// FJUMP <flagID> (readParfile.C:281-283): automatically create a JUMP
+    /// and an FDJUMP for every distinct value of this flag (preProcessSimple3).
+    std::string f_jump_flag;
+    /// NITS (readParfile.C:201-202): fit iteration count (default 1; -set NITS
+    /// overrides it).
+    int nits = 1;
     /// TNBandDM <amp> <gam> <c> (readParfile.C:1934-1940): TempoNest band
     /// DM noise parameters — parsed and stored only (no consumer in the
     /// reference core; the TempoNest plugin reads them).

@@ -970,3 +970,27 @@ ctest --preset debug -R miscpars_golden
 
 结果：残差逐值一致（max diff 0）；设计矩阵按 (label,counter) 匹配一致。
 CTEST 回归点：tests/unit/test_events.cpp（events_golden）。
+
+## G6-PREPROC — 预处理/配置关键字补全（M5z，g6_preproc/）
+
+DEVIATIONS #56：`clocks.par/tim`（g3 台站数据）与 `events.tim`（@ TOA）上的
+TOFFSET/-to/FJUMP/CLK_CORR_CHAIN/EPHEM_FILE/TEMPO1/P-Pdot/ecliptic PM 残差
+golden (`ref_*_res.dat`)，`fju.par` 拟合后的 `ref_fju_res.dat` +
+`ref_fju_out.par`（JUMP/FDJUMP 回写），`rna.par`（RNAMP/RNIDX/
+TNChromSubPolyOrd，`coe.tim`）拟合 `ref_rna_out.par`。
+
+- TOFFSET 别名 `1`→gbt、旗标/频率/MJD 判定；`-to 1.5`；FJUMP 的
+  zero-scale JUMP 与拟合 FDJUMP0；CLK_CORR_CHAIN 自定义 gbt→BIPM2019
+  链（与默认链残差一致）及错序链报错；EPHEM_FILE 绝对路径与 EPHEM 一致；
+  TEMPO1 预设与 @ 残差；P/Pdot 转换；ecliptic 二阶 PM 转换（修正旧
+  cos(dec) 双除 bug；单二阶一处 3e-10 s 打印舍入）。
+- NITS/RNAMP/RNIDX/TNChromSubPolyOrd/DTHETA/BP/BPP/TSPAN/NSPAN 解析断言。
+CTEST 回归点：tests/unit/test_preproc.cpp（preproc_golden）；FJUMP 另见
+tests/unit/test_events.cpp。参考命令：
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_preproc/* "$tmp"/ && cd "$tmp"
+tempo2 -f toff2.par clocks_flag.tim -nofit -residuals
+pham -f toff2.par clocks_flag.tim --nofit -residuals
+ctest --preset debug -R preproc_golden
+```
