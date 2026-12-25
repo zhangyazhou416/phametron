@@ -390,6 +390,32 @@ void stage_solar_system(const TimingModel& model,
                                           jd_final)
                                    .state[k];
         }
+        // DMASSPLANET<k> (readEphemeris.C:207-219, 337-351): the SSB state
+        // is adjusted for the reflex motion due to a planet-mass error:
+        //   earth_ssb[icomp] -= DMASSPLANET<k> * planet_ssb[k][icomp]
+        // (icomp = 0..5: position AND velocity). planet_ssb[k] is the state
+        // of body k+1 (Mercury..Pluto (1..9)) w.r.t. the SSB at jd_final;
+        // cached on the TOA for the t2FitFunc_planet column.
+        double dmassplanet_vel_delta[3] = { 0.0, 0.0, 0.0 };
+        for (int iplanet = 0; iplanet < 9; ++iplanet) {
+            const ParameterValue* dmp =
+                model.find_parameter("DMASSPLANET" + std::to_string(iplanet + 1));
+            if (dmp == nullptr || !dmp->is_set) {
+                continue;
+            }
+            const EphemerisState planet_ssb =
+                ephemeris.state(static_cast<EphemerisBody>(iplanet + 1),
+                                EphemerisBody::SolarSystemBarycentre,
+                                jd_final);
+            for (int k = 0; k < 6; ++k) {
+                cache.planet_ssb[iplanet][k] = planet_ssb.state[k];
+            }
+            const double mass_offset = static_cast<double>(dmp->value);
+            for (int icomp = 0; icomp < 3; ++icomp) {
+                cache.earth_ssb[icomp] -= mass_offset * planet_ssb.state[icomp];
+                dmassplanet_vel_delta[icomp] -= mass_offset * planet_ssb.state[icomp + 3];
+            }
+        }
         // readEphemeris.C:402-450: TEL_DX/DY/DZ tables also add their
         // linear offset to earth_ssb for every observation (in addition to
         // the satellite-branch observatory_earth offset, so satellites get
@@ -441,7 +467,8 @@ void stage_solar_system(const TimingModel& model,
                                            .state(EphemerisBody::Earth,
                                                   EphemerisBody::SolarSystemBarycentre,
                                                   jd_final)
-                                           .state[k + 3];
+                                           .state[k + 3]
+                                       + dmassplanet_vel_delta[k];
             sun_state.state[k + 3] = ephemeris
                                          .state(EphemerisBody::Sun,
                                                 EphemerisBody::SolarSystemBarycentre,
@@ -527,11 +554,26 @@ void stage_solar_system(const TimingModel& model,
                                        ne_sw_ifunc_value,
                                        ne_sw_sin_value };
         const SolarWindResult sw = compute_solar_wind_delay(sw_input);
-        // dm_delays.C:299: freqf<=1.0 (handled inside compute_solar_wind_delay)
-        // OR ipm==0 disables the solar-wind delay and zeroes the spherical
-        // solar-wind basis (IPM 0 in the par).
-        cache.tdis2_seconds = model.config().ipm == 0 ? 0.0 : sw.delay_seconds;
-        cache.spherical_solar_wind = model.config().ipm == 0 ? 0.0 : sw.spherical_factor;
+        // dm_delays.C:299-341: freqf<=1.0 or ipm==0 zeroes tdis2 and the
+        // spherical basis; otherwise swm==0 = the spherical NE_SW model,
+        // swm==1 = the Xiaopeng You / Coles current-sheet model
+        // (solarWindModel / DM_CONST / 1e-12 / freqf^2; the spherical basis
+        // stays 0 in that branch).
+        if (model.config().ipm == 0 || sw.observing_frequency_hz <= 1.0) {
+            cache.tdis2_seconds = 0.0;
+            cache.spherical_solar_wind = 0.0;
+        } else if (model.config().swm == 0) {
+            cache.tdis2_seconds = sw.delay_seconds;
+            cache.spherical_solar_wind = sw.spherical_factor;
+        } else if (model.config().swm == 1) {
+            const double dm_sun = solar_wind_model(model, input);
+            cache.tdis2_seconds = dm_sun / 2.41e-4 / 1.0e-12 / sw.observing_frequency_hz
+                                  / sw.observing_frequency_hz;
+            cache.spherical_solar_wind = 0.0;
+        } else {
+            cache.tdis2_seconds = 0.0;
+            cache.spherical_solar_wind = 0.0;
+        }
         // dm_delays.C:116: freqSSB = freqf (Hz, barycentric frame).
         cache.freq_ssb_hz = sw.observing_frequency_hz;
 
@@ -554,20 +596,12 @@ void stage_solar_system(const TimingModel& model,
         // -dmo adds its value. (`-dm` is also what the CLI's -setdm fills.)
         if (dmmodel == nullptr || !dmmodel->is_set) {
             for (const ToaFlag& flag : input.flags) {
-                if (flag.name == "dm") {
-                    const char* start = flag.value.c_str();
-                    char* end = nullptr;
-                    const double value = std::strtod(start, &end);
-                    if (end != start) {
+                if (flag.name == "dm" || flag.name == "dmo") {
+                    const char* start_flag = flag.value.c_str();
+                    char* end_flag = nullptr;
+                    const double value = std::strtod(start_flag, &end_flag);
+                    if (end_flag != start_flag) {
                         dmval = value; // sscanf("%lf") overwrite semantics
-                    }
-                }
-                if (flag.name == "dmo") {
-                    const char* start = flag.value.c_str();
-                    char* end = nullptr;
-                    const double value = std::strtod(start, &end);
-                    if (end != start) {
-                        dmval += value;
                     }
                 }
             }

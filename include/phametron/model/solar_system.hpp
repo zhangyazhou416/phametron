@@ -19,6 +19,7 @@
 namespace phametron {
 
 class TimingModel; // forward (dmx_step_value reads DMX/DMXR parameters)
+struct ToaInput;   // forward (solar_wind_model reads SAT/RAJ/DECJ)
 
 /// Inputs for the solar wind delay of one observation (all light seconds).
 struct SolarWindInput {
@@ -51,6 +52,14 @@ struct SolarWindResult {
                                    ///< frequency actually used (TEMPO2 obsn.freqSSB)
 };
 SolarWindResult compute_solar_wind_delay(const SolarWindInput& input);
+
+/// Xiaopeng You / Coles solar-wind model (TEMPO2 sw_delay.C solarWindModel,
+/// selected by par `SWM 1`): DM_sun along the line of sight (pc/cm^3) from
+/// the current-sheet tables $PHAMETRON/solarWindModel/CS<rotation>.txt.
+/// Throws FileNotFound when a CS file is absent (the shipped runtime has
+/// none of the CS tables — the reference itself exits with "Unable to open
+/// file" on SWM 1).
+double solar_wind_model(const TimingModel& model, const ToaInput& toa);
 
 /// Dispersion delay (TEMPO2 dm_delays.C tdis1): dmval/DM_CONST/1e-12/freqf^2
 /// with dmval = DM (+ DMX step when the SAT falls in a DMXR1/DMXR2 interval).

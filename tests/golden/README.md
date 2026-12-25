@@ -837,3 +837,46 @@ tempo2 -f dmpoly.par coefreq.tim -nofit -residuals && mv residuals.dat ref_dmpol
 tempo2 -f dmtfit.par coefreq.tim -writeres -outpar ref_dmtfit_out.par
 ctest --preset debug -R dmderiv_golden
 ```
+
+## G6-PLANETS — 行星质量反作用（M5z，g6_planets/）
+
+`DMASSPLANET<k>`（DEVIATIONS #52）：`dmassplanet.par`（DMASSPLANET5 = Jupiter
+质量偏移 1e-3 Msun + 3 频率 'coe' TOA `coe.tim`）残差参考
+`ref_dmassplanet_res.dat`；`dmassplanet_fit.par`（DMASSPLANET5 拟合旗标 1）
+参考 `ref_dmassplanet_{design.matrix,param.labels,out.par}`（`-writeres`
+生成）。
+
+- 残差：earth_ssb 位置/速度反作用后 ≤1e-11 s；
+- 设计矩阵 / param.labels：DMASSPLANET5 列（param_dmassplanet 4）逐值
+  rel <1e-5（参考 `%lg` 打印精度）；
+- outpar：DMASSPLANET5 / F0 / F1 拟合值与参考一致。
+
+复现：
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_planets/* "$tmp"/ && cd "$tmp"
+tempo2 -f dmassplanet.par coe.tim -nofit -residuals && mv residuals.dat ref_dmassplanet_res.dat
+tempo2 -f dmassplanet_fit.par coe.tim -writeres -outpar ref_dmassplanet_out.par
+ctest --preset debug -R miscpars_golden
+```
+
+## G6-ROBUST — 稳健拟合 ROBUST H/B/W（M5z，g6_robust/）
+
+`ROBUST H` / `B` / `W`（TKrobust.C 移植，DEVIATIONS #52）：`robust.par`
+（F0/F1 拟合旗标 1，BINARY BT）+ `robust.tim`（24 个 fake TOA）；参考三
+模式的 `-outpar`：`ref_robust_{H,B,W}_out.par`（带 `ROBUST <m>` 行追加）。
+
+- F0/F1 拟合值 rel ≤1.4e-16、误差列 rel ≤1e-14（含参考的误差 quirk：
+  e 取最后一次 Huber 循环迭代的 cvm）；
+- 注意参考 `-norescale` 只对 fitMode==1 生效（fitMode 0 恒重标）。
+
+复现：
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_robust/* "$tmp"/ && cd "$tmp"
+for m in H B W; do cp robust.par rr_$m.par && printf 'ROBUST %s\n' $m >> rr_$m.par; done
+tempo2 -f rr_H.par robust.tim -outpar ref_robust_H_out.par
+tempo2 -f rr_B.par robust.tim -outpar ref_robust_B_out.par
+tempo2 -f rr_W.par robust.tim -outpar ref_robust_W_out.par
+ctest --preset debug -R miscpars_golden
+```

@@ -141,6 +141,13 @@ struct PulsarParConfig {
     /// interplanetary (solar wind) delay — dm_delays.C:299 tdis2 = 0 and
     /// spherical_solar_wind = 0.
     int ipm = 1;
+    /// SWM (readParfile.C:199-200, default 0): 0 = spherical NE_SW model,
+    /// 1 = Xiaopeng You / Coles current-sheet model (sw_delay.C).
+    int swm = 0;
+    /// ROBUST (readParfile.C:177-187, default 0 = off): 'H' Huber, 'B'
+    /// Bisquare, 'W' Welsch (any other non-'0' char warns and uses Huber).
+    /// A literal ROBUST 0 stores 0 (disabled).
+    char robust = 0;
     /// IBOOT (readParfile.C:219-220): bootstrap count — stored only (no
     /// consumer in the reference core; the bootstrap.C tool reads it).
     int iboot = 0;

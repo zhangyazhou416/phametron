@@ -16,7 +16,8 @@
 namespace phametron {
 
 GlobalFitSolution solve_global_fit(const std::vector<DesignMatrix>& designs,
-                                   bool rescale_by_chisq)
+                                   bool rescale_by_chisq,
+                                   char robust)
 {
     if (designs.empty()) {
         PHAMETRON_THROW(InvalidState, "global fit: no models");
@@ -173,7 +174,12 @@ GlobalFitSolution solve_global_fit(const std::vector<DesignMatrix>& designs,
     }
     static_cast<void>(col);
 
-    result.solution = solve_least_squares_svd(assembled, rescale_by_chisq);
+    // psr[0].robust drives the global solve too (t2fit.C:484).
+    result.solution = robust != 0 ? solve_least_squares_robust(assembled,
+                                                               rescale_by_chisq,
+                                                               SolverKind::Svd,
+                                                               robust)
+                                  : solve_least_squares_svd(assembled, rescale_by_chisq);
     return result;
 }
 

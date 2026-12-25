@@ -214,9 +214,16 @@ int main(int argc, char** argv)
                             phametron::write_param_labels_file(design, "param.labels");
                         }
                     }
+                    // TEMPO2 t2fit.C:475: rescale_by_chisq = (fitMode==0 ||
+                    // (fitMode==1 && rescaleErrChisq==1)); -norescale only
+                    // clears rescaleErrChisq per pulsar (getInputs.C:163), so
+                    // an unweighted (fitMode 0) fit always rescales.
+                    const bool global_rescale =
+                        !session[0].model.config().weighted_fit || !options.norescale;
                     const phametron::GlobalFitSolution global =
                         phametron::solve_global_fit(std::move(designs),
-                                                    !options.norescale);
+                                                    global_rescale,
+                                                    session[0].model.config().robust);
                     for (std::size_t m = 0; m < session.size(); ++m) {
                         SessionModel& entry = session[m];
                         phametron::FitSolution mapped;
@@ -412,12 +419,36 @@ int main(int argc, char** argv)
                     } else if (options.writeres_flag) {
                         whitened = phametron::whiten_design_diagonal(design);
                     }
+                    // ROBUST <mode> (TKrobust.C): the reweighting runs on
+                    // the whitened system — the -dcf path passes the already
+                    // Cholesky-whitened matrix (errors 1), the plain path the
+                    // raw design (the robust solver whitens it itself).
+                    // TEMPO2 t2fit.C:309: rescale_by_chisq = (fitMode==0 ||
+                    // (fitMode==1 && rescaleErrChisq==1)); -norescale only
+                    // clears rescaleErrChisq (getInputs.C:163), so an
+                    // unweighted (fitMode 0) fit always rescales.
+                    const bool rescale_by_chisq =
+                        !model.config().weighted_fit || !options.norescale;
+                    const char robust_mode = model.config().robust;
                     const phametron::FitSolution solution =
-                        gls_fit ? phametron::solve_least_squares_svd(whitened,
-                                                                     !options.norescale)
-                                : phametron::solve_least_squares(design,
-                                                                 !options.norescale,
-                                                                 solver);
+                        gls_fit
+                            ? (robust_mode != 0
+                                   ? phametron::solve_least_squares_robust(
+                                       whitened,
+                                       rescale_by_chisq,
+                                       phametron::SolverKind::Svd,
+                                       robust_mode)
+                                   : phametron::solve_least_squares_svd(whitened,
+                                                                        rescale_by_chisq))
+                            : (robust_mode != 0
+                                   ? phametron::solve_least_squares_robust(
+                                       design,
+                                       rescale_by_chisq,
+                                       solver,
+                                       robust_mode)
+                                   : phametron::solve_least_squares(design,
+                                                                    rescale_by_chisq,
+                                                                    solver));
                     if (options.writeres_flag) {
                         // TKfit.C's writeResiduals block: param.labels,
                         // prefit.res, design.matrix, constraints.matrix,

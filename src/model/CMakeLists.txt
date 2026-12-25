@@ -30,6 +30,7 @@ set(PHAMETRON_MODEL_SOURCES
     wave.cpp
     ifunc_table.cpp
     solar_system.cpp
+    sw_delay.cpp
     troposphere.cpp
     timing_model.cpp
     toa_selection.cpp

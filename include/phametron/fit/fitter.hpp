@@ -114,6 +114,22 @@ FitSolution solve_least_squares_gls(const DesignMatrix& design,
 FitSolution
 solve_least_squares(const DesignMatrix& design, bool rescale_by_chisq, SolverKind kind);
 
+/// Robust reweighted least squares (port of TEMPO2 TKrobust.C, selected by
+/// the par `ROBUST <mode>`): 'H' Huber, 'B' Bisquare, 'W' Welsch; any other
+/// non-'0' char warns and falls back to Huber. Iterates the MAD scale
+/// sigma = median(|resid|)/0.6745 with Huber reweighting until convergence
+/// (|sigma_old - sigma| <= 1e-5, max 16 iterations), then does the final
+/// reweighted solve and reports robust_chisq = sigma^2 n^2 sum_phi_sq /
+/// sum_dphi^2. Uncertainties are sqrt(diag(cvm_loop) * robust_chisq/nfree)
+/// when rescaling, where cvm_loop is the last Huber-loop solve covariance
+/// (reference quirk: its outer `cvm` keeps the last loop iteration's matrix,
+/// not the final robust-weight solve); the returned covariance is the first
+/// plain-LS cvm (reference Ocvm = cvm_ls quirk).
+FitSolution solve_least_squares_robust(const DesignMatrix& design,
+                                       bool rescale_by_chisq,
+                                       SolverKind kind,
+                                       char robust_mode);
+
 /// Assemble the design matrix + residual vector for the model's fitted
 /// parameters (TEMPO2 t2Fit_getFitData + t2Fit_buildDesignMatrix port).
 /// `caches` must come from a fresh prefit pipeline run (residuals ready).
@@ -151,7 +167,8 @@ struct GlobalFitSolution {
 };
 
 GlobalFitSolution solve_global_fit(const std::vector<DesignMatrix>& designs,
-                                   bool rescale_by_chisq);
+                                   bool rescale_by_chisq,
+                                   char robust = 0);
 
 /// Postfit step of the TempoNest Fourier-GP fit (t2fit_postfit +
 /// subtractTNPoly, t2fit.C:560-745): with TNsubtractPoly&1 (the default),

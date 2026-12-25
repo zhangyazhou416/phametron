@@ -111,6 +111,14 @@ void apply_parameter_updates(TimingModel& model,
             add_value(model, name, val, err);
             continue;
         }
+        // --- DMASSPLANET<k> planet masses (t2UpdateFunc_simpleAdd) -----------
+        if (name.rfind("DMASSPLANET", 0) == 0 && name.size() > 11
+            && std::all_of(name.begin() + 11, name.end(), [](char c) {
+                   return std::isdigit(static_cast<unsigned char>(c));
+               })) {
+            add_value(model, name, val, err);
+            continue;
+        }
         // --- DMX steps (t2UpdateFunc_simpleAdd via param_dmx) ---------------
         if (name.rfind("DMX_", 0) == 0 && name.size() == 8) {
             add_value(model, name, val, err);

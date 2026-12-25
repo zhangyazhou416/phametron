@@ -1211,6 +1211,20 @@ double fit_column_value(ColumnFamily family, const ColumnContext& ctx)
             const double delt = (sat - posepoch + (etat + 0.0) / 86400.0) / 36525.0;
             return delt * delt * pmtrans_rcos2;
         }
+        // DMASSPLANET<k> planet-mass column (t2FitFunc_planet,
+        // t2fit_stdFitFuncs.C:194-198): dot(posPulsar, planet_ssb[k-1])
+        // where planet_ssb is the body's state w.r.t. SSB (light seconds,
+        // cached by the pipeline at the final ephemeris jd).
+        if (name.rfind("DMASSPLANET", 0) == 0 && name.size() > 11
+            && all_digits(name.substr(11))) {
+            const int k = std::stoi(name.substr(11));
+            if (k >= 1 && k <= 9) {
+                const PulsarSkyState sky = compute_sky_state(ctx.model);
+                const double* p = ctx.cache.planet_ssb[k - 1];
+                return sky.position[0] * p[0] + sky.position[1] * p[1]
+                       + sky.position[2] * p[2];
+            }
+        }
         // GW amplitude columns (t2fit_gw.C): GWM_AMP/A1/A2, GWCS_A1/A2.
         if (name == "GWM_AMP" || name == "GWM_A1" || name == "GWM_A2" || name == "GWCS_A1"
             || name == "GWCS_A2") {
@@ -2620,6 +2634,11 @@ FitColumnLabel fit_column_label(const DesignMatrix& design, std::size_t column_i
     // DM derivative parameters DM1..DM9 (param_dm, counter k).
     if (name.size() > 2 && name.rfind("DM", 0) == 0 && all_digits(name.substr(2))) {
         return make("param_dm", std::stoi(name.substr(2)));
+    }
+    // Planet-mass offsets DMASSPLANET1..9 (param_dmassplanet, 0-based counter).
+    if (name.rfind("DMASSPLANET", 0) == 0 && name.size() > 11
+        && all_digits(name.substr(11))) {
+        return make("param_dmassplanet", std::stoi(name.substr(11)) - 1);
     }
     // Glitch parameters GLF0_n, GLPH_n, ... (0-based array index).
     const GlitchParamRef glitch = parse_glitch_parameter(name);

@@ -457,6 +457,33 @@ void register_core_descriptors(ParameterRegistry& registry)
         registry.add(std::move(d));
     }
     {
+        // ROBUST <mode> (readParfile.C:177-187): the reference scans the
+        // rest of the line for the first character with ASCII > 47 (i.e.
+        // after skipping whitespace, the first non-space printable char):
+        // 'H' Huber, 'B' Bisquare, 'W' Welsch, '0' disables; anything else
+        // is kept and handled by the robust solver (warn + Huber).
+        // `ROBUST Huber` etc. use the first letter, like the reference.
+        ParameterDescriptor d;
+        d.name = "ROBUST";
+        d.kind = ParamKind::Config;
+        d.units = "";
+        d.description = "Robust fitting mode: 0 off, H Huber, B Bisquare, W Welsch";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            char mode = 0;
+            for (char c : line.value_text) {
+                if (static_cast<unsigned char>(c) > 47) {
+                    mode = c;
+                    break;
+                }
+            }
+            if (mode == '0') {
+                mode = 0;
+            }
+            model.config().robust = mode;
+        };
+        registry.add(std::move(d));
+    }
+    {
         // IPM (readParfile.C:197-198, default 1): 0 disables the solar-wind
         // (interplanetary) delay.
         ParameterDescriptor d;
@@ -467,6 +494,20 @@ void register_core_descriptors(ParameterRegistry& registry)
         d.apply = [](TimingModel& model, const ParsedParLine& line) {
             model.config().ipm =
                 static_cast<int>(parse_number_strict(line.value_text, "IPM value"));
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // SWM (readParfile.C:199-200, default 0): 0 = spherical NE_SW solar
+        // wind, 1 = Xiaopeng You / Coles current-sheet model (sw_delay.C).
+        ParameterDescriptor d;
+        d.name = "SWM";
+        d.kind = ParamKind::Config;
+        d.units = "";
+        d.description = "Solar wind model: 0 spherical NE_SW (default), 1 current-sheet";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            model.config().swm =
+                static_cast<int>(parse_number_strict(line.value_text, "SWM value"));
         };
         registry.add(std::move(d));
     }
@@ -585,6 +626,26 @@ void register_core_descriptors(ParameterRegistry& registry)
             ParameterValue value;
             value.name = "BRAKE";
             value.value = parse_number_strict(line.value_text, "BRAKE value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(d));
+    }
+    // DMASSPLANET<k> (readParfile.C:1078-1085): solar-system planet mass
+    // offsets (k = 1..9, Msun) for the ephemeris reflex correction and the
+    // planet-mass fit column (t2FitFunc_planet).
+    for (int k = 1; k <= 9; ++k) {
+        ParameterDescriptor d;
+        d.name = "DMASSPLANET" + std::to_string(k);
+        d.units = "Msun";
+        d.description = "Solar-system planet " + std::to_string(k)
+                        + " mass offset (ephemeris reflex)";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = normalize_param_name(line.name);
+            value.value = parse_number_strict(line.value_text, value.name + " value");
             value.is_set = true;
             value.is_fitted = line.fit_flag == 1;
             value.is_global_fit = line.fit_flag == 2;

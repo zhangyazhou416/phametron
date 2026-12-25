@@ -56,18 +56,23 @@ struct ToaCache {
     // --- barycentric_time stage ----------------------------------------------
     MJD barycentric_arrival_time{}; ///< BAT (TEMPO2's `bat`; TDB-ish scale)
     bool barycentric_time_ready = false;
-    double shklovskii_seconds = 0;        ///< TEMPO2 obsn.shklovskii (secularMotion;
-                                          ///  bbat = bat - shklovskii/86400)
-    double roemer_seconds = 0;            ///< TEMPO2 obsn.roemer
-    double shapiro_sun_seconds = 0;       ///< TEMPO2 obsn.shapiroDelaySun
-    double shapiro_planets_seconds = 0;   ///< TEMPO2 planetShapiro * sum(planet terms)
-    double tdis1_seconds = 0;             ///< ISM dispersion delay (obsn.tdis1; DM+DMX)
-    double tdis2_seconds = 0;             ///< solar wind delay (TEMPO2 obsn.tdis2)
-    double spherical_solar_wind = 0;      ///< delay per unit ne_sw
-                                          ///  (obsn.spherical_solar_wind; the
-                                          ///  SWGP/NE_SW column basis)
-    double troposphere_seconds = 0;       ///< tropospheric delay (TEMPO2
-                                          ///  obsn.troposphericDelay; tropo.C)
+    double shklovskii_seconds = 0;      ///< TEMPO2 obsn.shklovskii (secularMotion;
+                                        ///  bbat = bat - shklovskii/86400)
+    double roemer_seconds = 0;          ///< TEMPO2 obsn.roemer
+    double shapiro_sun_seconds = 0;     ///< TEMPO2 obsn.shapiroDelaySun
+    double shapiro_planets_seconds = 0; ///< TEMPO2 planetShapiro * sum(planet terms)
+    double tdis1_seconds = 0;           ///< ISM dispersion delay (obsn.tdis1; DM+DMX)
+    double tdis2_seconds = 0;           ///< solar wind delay (TEMPO2 obsn.tdis2)
+    double spherical_solar_wind = 0;    ///< delay per unit ne_sw
+                                        ///  (obsn.spherical_solar_wind; the
+                                        ///  SWGP/NE_SW column basis)
+    double troposphere_seconds = 0;     ///< tropospheric delay (TEMPO2
+                                        ///  obsn.troposphericDelay; tropo.C)
+    /// DMASSPLANET planet state vectors w.r.t. SSB (light seconds, lt-s/day)
+    /// at the final ephemeris jd — TEMPO2 obsn.planet_ssb[iplanet], fetched
+    /// when DMASSPLANET<k> is set (readEphemeris.C:207-219). Index 0..8 =
+    /// planets 1..9 (Mercury..Pluto).
+    double planet_ssb[9][6] = {};
     double psr_position[3] = { 0, 0, 0 }; ///< PM-propagated unit vector (obsn.psrPos)
     double observatory_earth[3] = { 0, 0, 0 }; ///< site position in the CRS
                                                ///< (light seconds; get_obsCoord)

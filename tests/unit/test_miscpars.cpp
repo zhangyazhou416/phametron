@@ -1,7 +1,9 @@
 // Miscellaneous small par keywords (M5z): IPM (solar-wind switch),
 // WHITE_NOISE_MODEL (JITTER / START_TIME_JITTER / TOAERR_ZERO),
 // AVERAGERES (avg.dat), BRAKE / TNBandDM / TNDMEvent / IBOOT (stored-only
-// parameters) and the JUMP TEL not-equal semantics.
+// parameters), the JUMP TEL not-equal semantics, SWM (current-sheet solar
+// wind), DMASSPLANET (ephemeris reflex) and ROBUST (Huber / Bisquare /
+// Welsch robust least squares).
 
 #include "check.hpp"
 
@@ -10,6 +12,7 @@
 #include "phametron/fit/fitter.hpp"
 #include "phametron/io/parfile.hpp"
 #include "phametron/io/timfile.hpp"
+#include "phametron/model/astrometry.hpp"
 #include "phametron/model/jump.hpp"
 #include "phametron/model/noise.hpp"
 #include "phametron/model/timing_model.hpp"
@@ -42,6 +45,30 @@ std::unique_ptr<phametron::Ephemeris> open_ephemeris(const phametron::TimingMode
         model.config().ephem.empty() ? std::string("DE405") : model.config().ephem;
     return phametron::Ephemeris::open(phametron::resolve_ephemeris_path(name),
                                       model.config().units != "TDB");
+}
+
+// Read the value and error columns of `keyword <value> <fitflag> <error>`
+// from a tempo2 -outpar file (returns {0, 0} when the keyword is absent).
+std::pair<double, double> read_ref_value_and_error(const std::string& path,
+                                                   const std::string& keyword)
+{
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) {
+        std::istringstream stream(line);
+        std::string name;
+        if (!(stream >> name) || name != keyword) {
+            continue;
+        }
+        double value = 0.0, flag = 0.0, error = 0.0;
+        if (stream >> value >> flag >> error) {
+            return { value, error };
+        }
+        if (stream >> value) {
+            return { value, 0.0 };
+        }
+    }
+    return { 0.0, 0.0 };
 }
 
 } // namespace
@@ -233,6 +260,159 @@ int main()
         }
         CHECK(rows == static_cast<int>(toas.size()));
         std::remove("avg.dat");
+    }
+
+    // --- SWM --------------------------------------------------------------------
+    testkit::section("SWM 1: current-sheet model port (missing CS table errors)");
+    {
+        // The shipped runtime tree has no CS*.txt current-sheet tables, so
+        // the reference itself exits with "Unable to open file ..." — the
+        // port raises the same FileNotFound naming the CS file.
+        std::string minimal;
+        {
+            std::ifstream in(fixture("minimal.par"));
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            minimal = ss.str();
+        }
+        const std::string par_path = temp_path("swm.par");
+        {
+            std::ofstream out(par_path);
+            out << minimal << "SWM 1\n";
+        }
+        const TimingModel model = read_par_file(par_path);
+        CHECK(model.config().swm == 1);
+        const TimFile tim = read_tim_file(fixture("minimal.tim"));
+        const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+        bool threw = false;
+        try {
+            compute_residuals(model, tim.toas, ephemeris.get());
+        } catch (const Error& error) {
+            const std::string what = error.what();
+            threw = what.find("Unable to open file") != std::string::npos
+                    && what.find("CS") != std::string::npos;
+        }
+        CHECK(threw);
+        std::remove(par_path.c_str());
+    }
+
+    // --- DMASSPLANET -----------------------------------------------------------
+    testkit::section("DMASSPLANET<k>: ephemeris reflex residual + fit column");
+    {
+        const std::string dir = std::string(PHAMETRON_TEST_DATA) + "/golden/g6_planets/";
+        // Residual: earth_ssb -= DMASSPLANET5 * planet_ssb(Jupiter).
+        const TimingModel model = read_par_file(dir + "dmassplanet.par");
+        const TimFile tim = read_tim_file(dir + "coe.tim");
+        const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+        const std::vector<ToaCache> caches =
+            compute_residuals(model, tim.toas, ephemeris.get());
+        std::ifstream ref_in(dir + "ref_dmassplanet_res.dat");
+        std::string line;
+        double worst = 0.0;
+        std::size_t row = 0;
+        while (std::getline(ref_in, line)) {
+            std::istringstream stream(line);
+            double x = 0, residual = 0, err = 0;
+            if ((stream >> x >> residual >> err) && row < caches.size()) {
+                worst = std::max(worst,
+                                 std::fabs(static_cast<double>(caches[row].residual.value)
+                                           - residual));
+                ++row;
+            }
+        }
+        CHECK(row == tim.toas.size());
+        CHECK(worst < 1.0e-11);
+        // The planet state is cached for the fit column.
+        CHECK(caches[0].planet_ssb[4][0] != 0.0);
+
+        // Fit column: dot(posPulsar, planet_ssb[k]); design parity vs the
+        // reference -writeres design.matrix (columns by label/counter).
+        TimingModel fmodel = read_par_file(dir + "dmassplanet_fit.par");
+        const std::unique_ptr<Ephemeris> fephemeris = open_ephemeris(fmodel);
+        const std::vector<ToaCache> fcaches =
+            compute_residuals(fmodel, tim.toas, fephemeris.get());
+        const DesignMatrix design = build_design_matrix(fmodel, tim.toas, fcaches);
+        const PulsarSkyState sky = compute_sky_state(fmodel);
+        double worst_col = 0.0;
+        for (std::size_t j = 0; j < design.columns.size(); ++j) {
+            const FitColumnLabel label = fit_column_label(design, j);
+            if (label.label != "param_dmassplanet" || label.counter != 4) {
+                continue;
+            }
+            for (std::size_t i = 0; i < fcaches.size(); ++i) {
+                const double expected = sky.position[0] * fcaches[i].planet_ssb[4][0]
+                                        + sky.position[1] * fcaches[i].planet_ssb[4][1]
+                                        + sky.position[2] * fcaches[i].planet_ssb[4][2];
+                CHECK(std::fabs(design.columns[j].values[i] - expected)
+                      < 1e-12 * std::max(1.0, std::fabs(expected)));
+            }
+            // Reference design matrix value (the DMASSPLANET5 column is the
+            // only nonzero beyond ZERO/F0/F1).
+            std::ifstream ref_design(dir + "ref_dmassplanet_design.matrix");
+            std::string line2;
+            while (std::getline(ref_design, line2)) {
+                std::istringstream stream(line2);
+                std::size_t i = 0, col = 0;
+                double raw = 0, white = 0;
+                if ((stream >> i >> col >> raw >> white) && col == 3) {
+                    if (i == 0) {
+                        worst_col = std::fabs(raw - design.columns[j].values[0])
+                                    / std::max(1.0, std::fabs(raw));
+                    }
+                }
+            }
+            CHECK(worst_col < 1e-5);
+        }
+    }
+
+    // --- ROBUST ----------------------------------------------------------------
+    testkit::section("ROBUST H/B/W: iterative robust fit vs tempo2 outpar golden");
+    {
+        const std::string dir = std::string(PHAMETRON_TEST_DATA) + "/golden/g6_robust/";
+        std::string base_text;
+        {
+            std::ifstream in(dir + "robust.par");
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            base_text = ss.str();
+        }
+        const TimFile tim = read_tim_file(dir + "robust.tim");
+        for (const char mode : { 'H', 'B', 'W' }) {
+            const std::string tag(1, mode);
+            const std::string par_path = temp_path("robust_" + tag + ".par");
+            {
+                std::ofstream out(par_path);
+                out << base_text << "ROBUST " << mode << "\n";
+            }
+            TimingModel model = read_par_file(par_path);
+            CHECK(model.config().robust == mode);
+            const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+            const std::vector<ToaCache> caches =
+                compute_residuals(model, tim.toas, ephemeris.get());
+            const DesignMatrix design = build_design_matrix(model, tim.toas, caches);
+            const FitSolution solution =
+                solve_least_squares_robust(design, true, SolverKind::Svd, mode);
+            apply_parameter_updates(model, design, solution);
+
+            const std::string ref = dir + "ref_robust_" + tag + "_out.par";
+            const auto f0_ref = read_ref_value_and_error(ref, "F0");
+            const auto f1_ref = read_ref_value_and_error(ref, "F1");
+            const double f0 = static_cast<double>(model.numeric_or("F0", 0.0L));
+            const double f1 = static_cast<double>(model.numeric_or("F1", 0.0L));
+            CHECK(f0_ref.first != 0.0 && f1_ref.first != 0.0);
+            CHECK(std::fabs(f0 - f0_ref.first) / std::fabs(f0_ref.first) < 1e-12);
+            CHECK(std::fabs(f1 - f1_ref.first) / std::fabs(f1_ref.first) < 1e-10);
+            // Errors: F0 err = e[F0]; F1 err is scaled by the stdFreq update
+            // (t2UpdateFunc_stdFreq), so compare the stored parameter errors.
+            const ParameterValue* f0_par = model.find_parameter("F0");
+            const ParameterValue* f1_par = model.find_parameter("F1");
+            CHECK(f0_par != nullptr && f1_par != nullptr);
+            const double f0_err = static_cast<double>(f0_par->uncertainty);
+            const double f1_err = static_cast<double>(f1_par->uncertainty);
+            CHECK(std::fabs(f0_err - f0_ref.second) / f0_ref.second < 1e-9);
+            CHECK(std::fabs(f1_err - f1_ref.second) / f1_ref.second < 1e-9);
+            std::remove(par_path.c_str());
+        }
     }
 
     const int status = testkit::report("test_miscpars");
