@@ -23,13 +23,13 @@ namespace {
 bool is_known_long_option(const std::string& name)
 {
     static const char* const kNames[] = {
-        "parfile",   "trace",     "log-level", "resid",    "outpar",    "dump-design",
-        "plot",      "plot-kind", "nofit",     "weighted", "clock",     "clkdir",
-        "ephemeris", "fit",       "set",       "nojump",   "norescale", "epoch",
-        "residuals", "writetim",  "newpar",    "qrfit",    "svdfit",    "dcf",
-        "chol",      "allglitch", "tempo1",    "debug",    "tcheck",    "npsr",
-        "nobs",      "filter",    "pass",      "del",      "select",    "modify",
-        "version",   "help",
+        "parfile",   "trace",       "log-level", "resid",    "outpar",    "dump-design",
+        "plot",      "plot-kind",   "nofit",     "weighted", "clock",     "clkdir",
+        "ephemeris", "fit",         "set",       "nojump",   "norescale", "epoch",
+        "residuals", "writetim",    "newpar",    "qrfit",    "svdfit",    "dcf",
+        "chol",      "allglitch",   "tempo1",    "debug",    "tcheck",    "npsr",
+        "nobs",      "filter",      "pass",      "del",      "select",    "modify",
+        "polyco",    "polyco_file", "pred",      "global",   "version",   "help",
     };
     for (const char* candidate : kNames) {
         if (name == candidate) {
@@ -135,6 +135,10 @@ void configure_cli(CLI::App& app, Options& options)
     app.add_option("--polyco_file",
                    options.polyco_file,
                    "leading string for polyco output file names");
+    app.add_option("--pred",
+                   options.pred_spec,
+                   "create a 2D Chebyshev predictor (t2pred.dat): \"site mjd1 "
+                   "mjd2 freq1 freq2 ntimecoeff nfreqcoeff seg_length(s)\"");
     app.add_flag("--allglitch",
                  options.allglitch,
                  "fit glitch parameters even outside the data span");

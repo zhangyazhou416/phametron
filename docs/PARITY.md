@@ -41,7 +41,7 @@ TEMPO2 乱的部分（上帝对象、全局变量、strcmp 分发、定长数组
 | 输出 | 残差/新 par/polyco 等 13 种文件，textOutput.C 2175 行 | `io` 写出器（格式兼容） | 文件逐值对拍 |
 | CLI | ~31 选项（tempo2.C 14 + preProcess.C 17）+ 插件入口 | `pham` 兼容核心集 | 脚本无感迁移 |
 | 多脉冲星全局拟合 | forceGlobalFit 全局变量 | `Session` 多模型 + GlobalFitContext | 全局拟合对拍 |
-| polyco 预测 | tempo2pred.c + polyco.C | `predict` 模块（**已落地 M5l**：TEMPO1 式 `-polyco` 逐式移植——atimfake 假 TOA 布局 + tzFit Chebyshev 拟合 + chebpc/pcshft，`polyco_new.dat`/`newpolyco.dat` 双文件输出；G8 golden：头字段/rphase/F0/DM/doppler 逐位一致，系数至相位求和舍入底；`-pred` Chebyshev 预测器待后续） | polyco 逐值对拍（G8 ✅） |
+| polyco 预测 | tempo2pred.c + polyco.C | `predict` 模块（**已落地 M5l**：TEMPO1 式 `-polyco` 逐式移植——atimfake 假 TOA 布局 + tzFit Chebyshev 拟合 + chebpc/pcshft，`polyco_new.dat`/`newpolyco.dat` 双文件输出；G8 golden：头字段/rphase/F0/DM/doppler 逐位一致，系数至相位求和舍入底；**`-pred` 已落地 M5s**：2D Chebyshev 预测器——ChebyModel/ChebyModelSet 构造/写 t2pred.dat/自检 + Cheby2D 变换、Clenshaw 求值、时间导数块与 T2Predictor 读取求值接口，G8-pred golden RMS/MAV 逐字符一致、系数段尺度相对差 <1e-17） | polyco 逐值对拍（G8 ✅）；pred 逐值对拍（G8-pred ✅） |
 
 ---
 
@@ -165,7 +165,8 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | `-residuals` | 同义：写 residuals.dat（`%.10g %.10g %.10g` = bat−PEPOCH、residual、err×1e−6，含删除行——与 textOutput.C 逐列一致） | ✅ |
 | `-writetim` | 同义：写 out.tim（FORMAT 1 + MODE 1，删除行 `C` 前缀，writeTim 布局） | ✅ |
 | `-gr plugin` / `-output plugin` | 计算类插件移植后可用；GUI 插件见 §11 | 延后 |
-| `-polyco "args"` / `-polyco_file` | 同义：TEMPO1 式 polyco 生成（polyco.C 逐式移植，M5l；`-pred` Chebyshev 预测器未做，显式未支持） | ✅ |
+| `-polyco "args"` / `-polyco_file` | 同义：TEMPO1 式 polyco 生成（polyco.C 逐式移植，M5l） | ✅ |
+| `-pred "args"` | 同义：2D Chebyshev 预测器（tempo2.C:425-500 逐式，写 t2pred.dat 后返回，M5s；G8-pred golden） | ✅ |
 | `-global g.par` | 同义：全局 par 并入每个脉冲星，fit flag 2 参数联合拟合（t2fit.C:356-534 增广装配逐式移植；M5m；golden G7 F0 逐位一致）。注：参考引擎的 JUMP fit flag 只认 0/1（flag 2 = 不拟合，readParfile.C:295-334），Phametron 同语义 | ✅ |
 | `-clock c` | 同义：覆盖 par CLK 目标实现 | ✅ |
 | `-clkdir d` | 同义：额外钟表搜索目录（先于 $TEMPO2/clock，badness 0） | ✅ |
@@ -201,7 +202,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | G5 fit | F0/F1/RAJ/DECJ/PX/DM 联合拟合、jump、DMX | M4 |
 | G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）；g6_covmodel/：-dcf MODEL 脚本族 + fitted-IFUNC（SIFUNC 门修复）回归；g6_tnfam/：TNBand/TNGroup/TNChrom/SWGP + NE_SW 拟合 golden；g6_tel/：TEL_DX 列与约束 golden） |
 | G7 global | 双脉冲星全局拟合、台站全局参数 | ✅ M5m（g7_global/：两脉冲星 + 全局 F0，F0 逐位一致、F1 机器精度、误差 10 位一致；CTEST test_global） |
-| G8 output | residuals/new.par/polyco 文件逐值 | ✅（residuals/out.tim M5c；polyco M5l：g8_polyco/ 头字段与 rphase 逐位一致，系数至舍入底） |
+| G8 output | residuals/new.par/polyco/pred 文件逐值 | ✅（residuals/out.tim M5c；polyco M5l：g8_polyco/ 头字段与 rphase 逐位一致，系数至舍入底；pred M5s：g8_pred/ RMS/MAV 一致，系数段尺度 <1e-17） |
 
 生成方式：用系统 TEMPO2 对 `tests/golden/data/` 跑出基准（脚本入库，可重生成）；
 比对工具逐值断言 < 1e-15，不一致者进 `docs/DEVIATIONS.md` 书面记录。

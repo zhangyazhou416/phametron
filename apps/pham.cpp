@@ -25,6 +25,7 @@
 #include "phametron/io/timfile.hpp"
 #include "phametron/model/noise.hpp"
 #include "phametron/pipeline/pipeline.hpp"
+#include "phametron/predict/chebyshev.hpp"
 #include "phametron/predict/polyco.hpp"
 
 #include <CLI/CLI.hpp>
@@ -241,6 +242,17 @@ int main(int argc, char** argv)
                     phametron::cli::parse_polyco_spec(options.polyco_spec);
                 spec.file_prefix = options.polyco_file;
                 phametron::write_polyco(model, ephemeris.get(), spec);
+            }
+            // 2D Chebyshev predictor (-pred, tempo2.C:425-500): also runs
+            // on the prefit model next to -polyco, writing t2pred.dat.
+            if (i == 0 && !options.pred_spec.empty()) {
+                const phametron::PredictorSpec spec =
+                    phametron::cli::parse_predictor_spec(options.pred_spec);
+                phametron::write_predictor(model, ephemeris.get(), spec);
+                // tempo2.C:496-498: the -pred mode returns straight after
+                // writing t2pred.dat (no fit, no residual outputs).
+                phametron::log::flush();
+                return 0;
             }
 
             model.config().weighted_fit =

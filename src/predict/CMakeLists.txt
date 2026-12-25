@@ -1,6 +1,7 @@
 # [L2] phametron_predict — polyco/predictor generation for folding tools.
 set(PHAMETRON_PREDICT_SOURCES
     polyco.cpp
+    chebyshev.cpp
 )
 add_library(phametron_predict ${PHAMETRON_PREDICT_SOURCES})
 add_library(phametron::predict ALIAS phametron_predict)

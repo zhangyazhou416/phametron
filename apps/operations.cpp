@@ -194,6 +194,50 @@ phametron::PolycoSpec parse_polyco_spec(const std::string& spec_text)
     return spec;
 }
 
+phametron::PredictorSpec parse_predictor_spec(const std::string& spec_text)
+{
+    // tempo2.C:439-453: sscanf("%s %s %s %s %s %d %d %s") — eight tokens.
+    std::istringstream stream(spec_text);
+    std::string site, s1, s2, s3, s4, s5;
+    int ntimecoeff = 0;
+    int nfreqcoeff = 0;
+    if (!(stream >> site >> s1 >> s2 >> s3 >> s4 >> ntimecoeff >> nfreqcoeff >> s5)) {
+        PHAMETRON_LOG_ERROR("cli",
+                            "error parsing --pred arguments! See pham -h. Have: \"{}\"",
+                            spec_text);
+        PHAMETRON_THROW(InvalidArgument,
+                        "error parsing --pred arguments! Have: \"{}\" (expected "
+                        "\"site mjd1 mjd2 freq1 freq2 ntimecoeff nfreqcoeff "
+                        "seg_length(s)\")",
+                        spec_text);
+    }
+    phametron::PredictorSpec spec;
+    spec.site = site;
+    spec.mjd_start = parse_set_value("MJD1", s1);
+    spec.mjd_end = parse_set_value("MJD2", s2);
+    spec.freq_start = parse_set_value("FREQ1", s3);
+    spec.freq_end = parse_set_value("FREQ2", s4);
+    spec.ntimecoeff = ntimecoeff;
+    spec.nfreqcoeff = nfreqcoeff;
+    if (spec.ntimecoeff % 2) {
+        spec.ntimecoeff++;
+        PHAMETRON_LOG_INFO("cli",
+                           "Adjusting number of coefficients (time axis) to {} "
+                           "(must be even)",
+                           spec.ntimecoeff);
+    }
+    if (spec.nfreqcoeff % 2) {
+        spec.nfreqcoeff++;
+        PHAMETRON_LOG_INFO("cli",
+                           "Adjusting number of coefficients (frequency axis) to {} "
+                           "(must be even)",
+                           spec.nfreqcoeff);
+    }
+    // seg_length / SECDAYl (38400 seconds -> days).
+    spec.segment_length = parse_set_value("SEG_LENGTH", s5) / 86400.0L;
+    return spec;
+}
+
 void sort_toas_by_sat(std::vector<ToaInput>& toas)
 {
     std::sort(toas.begin(), toas.end(), [](const ToaInput& a, const ToaInput& b) {

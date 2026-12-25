@@ -532,6 +532,27 @@ python3 -I phametron/tests/golden/compare_design.py t2_design.matrix pham_design
 
 后续组（G6 noise、G7 global…）随里程碑加入，流程相同。
 
+## G8-pred — 2D Chebyshev 预测器（M5s，g8_pred/）
+
+数据：`g8_pred/minimal.par` + `minimal.tim`（G1 自转 fixture，'@' 站，
+TZRMJD/TZRFRQ/TZRSITE 已设）。生成：
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g8_pred/minimal.par tests/data/golden/g8_pred/minimal.tim "$tmp"/ && cd "$tmp"
+tempo2 -f minimal.par minimal.tim -pred "@ 55264 55290 400 800 11 9 86400"   # -> t2pred.dat（参考入库 t2pred_ref.dat）
+phametron/build/debug/apps/pham -f minimal.par minimal.tim -pred "@ 55264 55290 400 800 11 9 86400"
+```
+
+实现（DEVIATIONS #38）：ChebyModel/ChebyModelSet 构造（节点 cos(π(i+½)/n)、
+4/(nx·ny) 正交变换、Clenshaw 求值、时间导数块、nx/2 双频色散常数拟合、每段
+10% 重叠、奇数 NCOEFF 自动进偶）、t2pred.dat 写出格式（%.34Lg / %.25Lg、
+每 3 系数换行）、自检网格（每段 5×NCOEFF 点）；`-pred` 写出后直接返回不拟合。
+
+M5s 结果（2026-12-25）：RMS/MAV 打印逐字符一致（1.22e-10 / 3.37e-10 s）；
+29 段系数在段尺度下相对差 <1e-17（参考 %.25Lg 打印底之下）；@ 站色散常数
+相对差 <1e-12；coe 站同构对拍差 1e-9~3e-8（相位求和舍入底，系数差同量级
+2e-20 段尺度）。CTEST 回归点：tests/unit/test_predictor.cpp。
+
 ## G8 — 输出文件逐值对拍（M5c 起落地）
 
 **residuals.dat（`-residuals`）**：pham `--residuals` 写出与 tempo2 逐列一致的

@@ -181,3 +181,12 @@ target_link_libraries(test_tel PRIVATE
     phametron_warnings
 )
 add_test(NAME tel_golden COMMAND test_tel)
+
+add_executable(test_predictor unit/test_predictor.cpp)
+target_compile_definitions(test_predictor PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_predictor PRIVATE
+    phametron::predict
+    phametron::io
+    phametron_warnings
+)
+add_test(NAME predictor_golden COMMAND test_predictor)

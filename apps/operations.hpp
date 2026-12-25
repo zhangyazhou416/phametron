@@ -13,6 +13,7 @@
 #include "phametron/model/timing_model.hpp"
 #include "phametron/model/toa.hpp"
 #include "phametron/pipeline/pipeline.hpp"
+#include "phametron/predict/chebyshev.hpp"
 #include "phametron/predict/polyco.hpp"
 
 #include <memory>
@@ -50,6 +51,13 @@ void merge_global_par(phametron::TimingModel& model, const std::string& path);
 /// Parse the -polyco argument string
 /// "MJD1 MJD2 NSPAN NCOEFF MAXHA SITE FREQ" (getInputs.C:206-208).
 phametron::PolycoSpec parse_polyco_spec(const std::string& spec_text);
+
+/// Parse the -pred argument string
+/// "sitename mjd1 mjd2 freq1 freq2 ntimecoeff nfreqcoeff seg_length(s)"
+/// (tempo2.C:439-453). Odd coefficient counts are bumped to even (the
+/// reference's "Adjusting ... must be even" behaviour); seg_length is
+/// converted seconds -> days.
+phametron::PredictorSpec parse_predictor_spec(const std::string& spec_text);
 
 /// Sort the TOA sequence ascending in SAT — the permanent obsn reordering
 /// the reference engine performs once before a -dcf cholesky fit
