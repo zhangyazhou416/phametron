@@ -18,6 +18,7 @@
 #include "phametron/core/time.hpp"
 #include "phametron/model/binary/binary_model.hpp"
 #include "phametron/model/component.hpp"
+#include "phametron/model/gw.hpp"
 #include "phametron/model/ifunc_table.hpp"
 #include "phametron/model/noise.hpp"
 #include "phametron/model/parameter.hpp"
@@ -140,6 +141,8 @@ public:
     /// The WAVE (fitwaves) sinusoidal expansion state, see model/wave.hpp.
     WaveState& wave() { return wave_; }
     const WaveState& wave() const { return wave_; }
+    GwState& gw() { return gw_; }
+    const GwState& gw() const { return gw_; }
 
     /// The IFUNC/DMMODEL/TEL-table states, see model/ifunc_table.hpp.
     IfuncState& ifunc_table() { return ifunc_table_; }
@@ -243,6 +246,7 @@ private:
     std::vector<std::string> unknown_lines_;
     NoiseParameters noise_;
     WaveState wave_;
+    GwState gw_;
     IfuncState ifunc_table_;
     DmoffsState dmoffs_table_;
     TelOffsetsState tel_offsets_;

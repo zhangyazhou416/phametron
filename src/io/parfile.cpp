@@ -5,6 +5,7 @@
 
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
+#include "phametron/model/gw.hpp"
 #include "phametron/model/ifunc_table.hpp"
 #include "phametron/model/jump.hpp"
 #include "phametron/model/wave.hpp"
@@ -159,6 +160,9 @@ void apply_par_line_to_model(TimingModel& model,
         }
         // CONSTRAIN NE_SW_* / other variants: parsed, ignored for now
         // (they gate diagnostics and niche fits).
+        return;
+    }
+    if (phametron::apply_gw_line(upper_name, raw_line, model)) {
         return;
     }
     if (phametron::apply_wave_line(upper_name, raw_line, model)) {

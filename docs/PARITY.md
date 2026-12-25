@@ -112,7 +112,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | 相位参考 | TZRMJD TZRFRQ TZRSITE、REFPHS mean/TZR、START FINISH TRACK | `PhaseReference`（显式策略枚举） |
 | 脉冲星演化 | GLITCH 系 GLEP GLPH GLF0 GLF1 GLF2 GLTD GLF0D（含 2/3 重，**已落地 M5d**：`GlitchComponent`，残差/拟合列逐位对拍，`-allglitch` 绕过数据跨度门控）+ NUDOT_EPOCH/AMP/TIME 切换族（**已落地 M5p**：相位项逐式、bare NUDOT_AMP 交替填充、无拟合列同参考；无参考二进制可对拍见 #35） | `GlitchComponent` |
 | 波形/插值 | WAVE 系、IFUNC、DMMODEL、TEL_DX/DY/DZ、TELX/Y/Z、QUAD_IFUNC | `TabulatedFunctionComponent` 族 |
-| 引力波 | GWSINGLE CGW H3 H4 NHARM STIG GWM 系 | `GravitationalWaveComponent` 族 |
+| 引力波 | GWSINGLE CGW H3 H4 NHARM STIG GWM 系 | `GwComponent`（**已落地 M5t**：GW_SINGLE/CGW_FREQ 连续波+脉冲星项、GWM 单/双幅、GWCS 宇宙弦、GWB 高斯暴——响应矩阵/归一/守卫逐式移植，G6-gw 9 变体残差逐位一致；GWECC 显式报错、GW 拟合列未移植（拟合 GW 参数显式报错）、H3/H4/NHARM/STIG/GWM_OMEGA 族未做） | 残差逐位对拍 ✅（G6-gw） |
 | 太阳风 | NE_SW NE_SW_SIN NE_SW_IFUNC SWGP | `SolarWindModel` |
 | 视线效应 | SHKLOVSKII(派生) DSHK A0 B0 KOM KIN 等 | 归属各组件；**DSHK 已落地 M5e**（`stage_shklovskii` 逐位移植 + stdPosition 列；PX 从 DSHK 链接的扩展随参数链接工作） |
 | 派生量 | SINI M2 MTOT GAMMA（由其他参数导出或拟合） | `ParameterDescriptor::update_after_fit` 链 |
@@ -200,7 +200,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | G3 clock | 多观测台、88 钟文件子集、闰秒边界 | ✅ M5h（g3_clocks/：gbt+pks 跨 MJD 57754 闰秒边界，8/8 差 ≤ 4.6e-13 s（打印 0.0000 μs）） |
 | G4 binary | 13 个二元模型各一组文献算例 | M3 |
 | G5 fit | F0/F1/RAJ/DECJ/PX/DM 联合拟合、jump、DMX | M4 |
-| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）；g6_covmodel/：-dcf MODEL 脚本族 + fitted-IFUNC（SIFUNC 门修复）回归；g6_tnfam/：TNBand/TNGroup/TNChrom/SWGP + NE_SW 拟合 golden；g6_tel/：TEL_DX 列与约束 golden） |
+| G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）；g6_covmodel/：-dcf MODEL 脚本族 + fitted-IFUNC（SIFUNC 门修复）回归；g6_tnfam/：TNBand/TNGroup/TNChrom/SWGP + NE_SW 拟合 golden；g6_tel/：TEL_DX 列与约束 golden；g6_gw/：GW 模型族残差 golden） |
 | G7 global | 双脉冲星全局拟合、台站全局参数 | ✅ M5m（g7_global/：两脉冲星 + 全局 F0，F0 逐位一致、F1 机器精度、误差 10 位一致；CTEST test_global） |
 | G8 output | residuals/new.par/polyco/pred 文件逐值 | ✅（residuals/out.tim M5c；polyco M5l：g8_polyco/ 头字段与 rphase 逐位一致，系数至舍入底；pred M5s：g8_pred/ RMS/MAV 一致，系数段尺度 <1e-17） |
 

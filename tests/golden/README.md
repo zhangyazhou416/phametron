@@ -532,6 +532,24 @@ python3 -I phametron/tests/golden/compare_design.py t2_design.matrix pham_design
 
 后续组（G6 noise、G7 global…）随里程碑加入，流程相同。
 
+## G6-gw — 引力波模型族（M5t，g6_gw/）
+
+数据：`g6_gw/*.par`（G1 自转 fixture + GW 段）+ `minimal.tim`，参考残差
+`ref_*.dat`（tempo2 -nofit -residuals）。变体：`gwm`（GWM_A1/A2 双幅响应矩阵）、
+`gwm1`（GWM_AMP 单幅 + PHI/DPHASE）、`gwm_ra`/`gwcs_ra`（非零 RAJ/DECJ 位置，
+覆盖响应矩阵一般几何——并验证 RAJ/DECJ 60 进制解析修复）、`gwcs`（宇宙弦分段
+宽度）、`gwb`（高斯暴）、`gws`/`gws2`（GW_SINGLE 含脉冲星距离项）、`cgw`
+（CGW 圆轨道双星）。
+
+实现（DEVIATIONS #39）：各 phaseW GW 块逐式移植（响应矩阵 e^+/e^x、
+2(1−cosΘ) 归一与零守卫、单幅 GWM 的 d/a/m 矢量几何、GWCS 分段多项式、GWB
+高斯包络、CW 脉冲星项及 CGW 的 omega_prime/h0_prime）；par 关键字特判
+（双值位置/APLUS/ACROSS、A1/A2 元素索引、fit 旗标）。
+
+M5t 结果（2026-12-25）：9 个变体残差与参考逐位一致（10 位打印底）。未做：
+GWECC（显式报错）、GW 拟合列（拟合 GW 参数显式报错）。CTEST 回归点：
+tests/unit/test_gw.cpp。
+
 ## G8-pred — 2D Chebyshev 预测器（M5s，g8_pred/）
 
 数据：`g8_pred/minimal.par` + `minimal.tim`（G1 自转 fixture，'@' 站，

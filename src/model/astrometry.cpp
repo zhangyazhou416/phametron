@@ -380,7 +380,9 @@ void register_astrometry_descriptors(ParameterRegistry& registry)
             }
             ParameterValue value;
             value.name = "RAJ";
-            value.value = parse_hms_turn(line.value_text) * M_PI / 180.0;
+            // turn_deg(hms_turn(...)) * pi / 180: hms_turn returns a TURN
+            // (fraction of 24h), turn_deg multiplies by 360 to get degrees.
+            value.value = parse_hms_turn(line.value_text) * 360.0 * M_PI / 180.0;
             value.text = line.value_text; // keep original for .par output
             value.is_set = true;
             value.is_fitted = line.fit_flag > 0;
@@ -398,7 +400,8 @@ void register_astrometry_descriptors(ParameterRegistry& registry)
         d.apply = [](TimingModel& model, const ParsedParLine& line) {
             ParameterValue value;
             value.name = "DECJ";
-            value.value = parse_dms_turn(line.value_text) * M_PI / 180.0;
+            // turn_deg(dms_turn(...)) * pi / 180 (same turn -> degree step).
+            value.value = parse_dms_turn(line.value_text) * 360.0 * M_PI / 180.0;
             value.text = line.value_text;
             value.is_set = true;
             value.is_fitted = line.fit_flag > 0;

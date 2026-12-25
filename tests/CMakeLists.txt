@@ -190,3 +190,13 @@ target_link_libraries(test_predictor PRIVATE
     phametron_warnings
 )
 add_test(NAME predictor_golden COMMAND test_predictor)
+
+add_executable(test_gw unit/test_gw.cpp)
+target_compile_definitions(test_gw PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+target_link_libraries(test_gw PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME gw_golden COMMAND test_gw)

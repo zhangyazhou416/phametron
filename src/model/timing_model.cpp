@@ -2,6 +2,7 @@
 
 #include "phametron/model/binary/binary_model.hpp"
 #include "phametron/model/glitch.hpp"
+#include "phametron/model/gw.hpp"
 #include "phametron/model/spindown.hpp"
 #include "phametron/model/timing_model.hpp"
 
@@ -19,6 +20,7 @@ TimingModel::TimingModel()
     phase_components_.push_back(std::make_unique<GlitchComponent>());
     phase_components_.push_back(std::make_unique<WaveComponent>());
     phase_components_.push_back(std::make_unique<IfuncComponent>());
+    phase_components_.push_back(std::make_unique<GwComponent>());
 }
 
 void TimingModel::set_parameter(ParameterValue value)
