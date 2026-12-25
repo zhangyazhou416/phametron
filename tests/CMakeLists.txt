@@ -250,3 +250,13 @@ target_link_libraries(test_binaryfit PRIVATE
     phametron_warnings
 )
 add_test(NAME binaryfit_golden COMMAND test_binaryfit)
+
+add_executable(test_ifunccon unit/test_ifunccon.cpp)
+target_compile_definitions(test_ifunccon PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_ifunccon PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME ifunccon_golden COMMAND test_ifunccon)

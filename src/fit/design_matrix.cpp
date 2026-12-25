@@ -1920,6 +1920,142 @@ DesignMatrix build_design_matrix(TimingModel& model,
                     }
                 }
             }
+
+            // CONSTRAIN IFUNC* polynomial/annual rows and the IFUNC rows of
+            // CONSTRAIN AUTO (readParfile.C:1357-1394; consFunc_ifunc /
+            // consFunc_ifunc_X0 / consFunc_ifunc_year at constraints.C:417-526;
+            // autoConstraints constraints.C:577-655). Each row constrains the
+            // fitted IFUNC table values V[k] only (the epochs T[k] are fixed
+            // table inputs):
+            //   Poly : ifunc_weights[k] * (T[k] - PEPOCH)^order  (0/1/2)
+            //   Year : ifunc_weights[k] * f_order(x),
+            //          x = 2*pi*(T[k] - PEPOCH)/365.25
+            //          (0 sin, 1 cos, 2 x sin, 3 x cos, 4 sin 2x, 5 cos 2x)
+            //   X0   : 1 on the first table column only (consFunc_ifunc_X0)
+            // ifunc_weights[k] = 1/ifuncN (computeConstraintWeights — the
+            // ToA-weighted alternative sits behind the undefined
+            // CONSTRAINT_WEIGHTS macro), the whole row scaled by
+            // CONSTRAINT_EFACTOR; RHS 0 (constraintValue).
+            //
+            // CONSTRAIN AUTO: the reference's autoConstraints RESETS the
+            // constraint list and rebuilds it from the fit flags
+            // (psr->nconstraints = 0), so under AUTO only the auto-derived
+            // rows are emitted (explicit IFUNC* lines are superseded).
+            // Gate: IFUNC fit flag 1 (or 2 on the first pulsar of a global
+            // fit). The rows follow the fit-flag groups:
+            //   offset -> Poly 0;  F0 -> Poly 1;  F1 -> Poly 2;
+            //   RAJ|DECJ -> Year 0,1;  PMRA|PMDEC -> Year 2,3;
+            //   PX -> Year 4,5.
+            if (!model.config().ifunc_constraints.empty()
+                || model.config().constrain_auto) {
+                const double efactor = model.config().constraint_efactor;
+                const long_double pepoch = model.numeric_or("PEPOCH", 0.0L);
+                // computeConstraintWeights: ifunc_weights[k] = 1/ifuncN.
+                const long_double w_bar = 1.0L / static_cast<long_double>(n);
+                const auto append_ifunc_row = [&](const IfuncConstraintRow& r) {
+                    if (design.data_rows == 0) {
+                        design.data_rows = nfit;
+                    }
+                    design.residuals.push_back(0.0);
+                    design.errors.push_back(1.0);
+                    design.x_days.push_back(0.0);
+                    design.observation_indices.push_back(SIZE_MAX);
+                    const std::size_t nparams = design.columns.size();
+                    for (std::size_t j = 0; j < nparams; ++j) {
+                        const FitColumn& column = design.columns[j];
+                        const std::size_t el = static_cast<std::size_t>(column.element);
+                        long_double weight = 0.0L;
+                        if (column.parameter_name == "IFUNC" && el < n) {
+                            // ifuncT is double in the reference: the epoch
+                            // subtraction promotes to long double.
+                            const long_double t =
+                                static_cast<long_double>(static_cast<double>(table.t[el]))
+                                - pepoch;
+                            if (r.kind == IfuncConstraintRow::Kind::X0) {
+                                weight = el == 0 ? 1.0L : 0.0L;
+                            } else if (r.kind == IfuncConstraintRow::Kind::Poly) {
+                                long_double p = 1.0L;
+                                for (int o = 0; o < r.order; ++o) {
+                                    p *= t;
+                                }
+                                weight = w_bar * p;
+                            } else { // Year
+                                // consFunc_ifunc_year: LD_PI is M_PI (a
+                                // double), so 2.0*LD_PI is formed in double
+                                // before the promotion to long double.
+                                const long_double x = (2.0 * M_PI) * t / 365.25;
+                                long_double f = 0.0L;
+                                switch (r.order) {
+                                case 0:
+                                    f = std::sin(x);
+                                    break;
+                                case 1:
+                                    f = std::cos(x);
+                                    break;
+                                case 2:
+                                    f = x * std::sin(x);
+                                    break;
+                                case 3:
+                                    f = x * std::cos(x);
+                                    break;
+                                case 4:
+                                    f = std::sin(2.0L * x);
+                                    break;
+                                case 5:
+                                    f = std::cos(2.0L * x);
+                                    break;
+                                default:
+                                    break;
+                                }
+                                weight = w_bar * f;
+                            }
+                        }
+                        design.columns[j].values.push_back(static_cast<double>(weight)
+                                                           * efactor);
+                    }
+                };
+                // Explicit CONSTRAIN IFUNC* families (ignored under AUTO —
+                // the reference's autoConstraints rebuilds the list).
+                if (!model.config().constrain_auto) {
+                    for (const IfuncConstraintRow& r : model.config().ifunc_constraints) {
+                        append_ifunc_row(r);
+                    }
+                }
+                if (model.config().constrain_auto) {
+                    // autoConstraints: `char ifunc = fitFlag[0]==1 ||
+                    // (ipsr==0 && fitFlag[0]==2)`. phametron's single-model
+                    // build sees flag 2 as is_global_fit.
+                    const bool auto_ifunc = gate->is_fitted || gate->is_global_fit;
+                    const auto parameter_fitted = [&](const char* name) {
+                        const ParameterValue* p = model.find_parameter(name);
+                        return p != nullptr && p->is_set
+                               && (p->is_fitted || p->is_global_fit);
+                    };
+                    if (auto_ifunc) {
+                        append_ifunc_row({ IfuncConstraintRow::Kind::Poly, 0 });
+                    }
+                    if (auto_ifunc && parameter_fitted("F0")) {
+                        append_ifunc_row({ IfuncConstraintRow::Kind::Poly, 1 });
+                    }
+                    if (auto_ifunc && parameter_fitted("F1")) {
+                        append_ifunc_row({ IfuncConstraintRow::Kind::Poly, 2 });
+                    }
+                    if (auto_ifunc
+                        && (parameter_fitted("RAJ") || parameter_fitted("DECJ"))) {
+                        append_ifunc_row({ IfuncConstraintRow::Kind::Year, 0 });
+                        append_ifunc_row({ IfuncConstraintRow::Kind::Year, 1 });
+                    }
+                    if (auto_ifunc
+                        && (parameter_fitted("PMRA") || parameter_fitted("PMDEC"))) {
+                        append_ifunc_row({ IfuncConstraintRow::Kind::Year, 2 });
+                        append_ifunc_row({ IfuncConstraintRow::Kind::Year, 3 });
+                    }
+                    if (auto_ifunc && parameter_fitted("PX")) {
+                        append_ifunc_row({ IfuncConstraintRow::Kind::Year, 4 });
+                        append_ifunc_row({ IfuncConstraintRow::Kind::Year, 5 });
+                    }
+                }
+            }
         }
     }
 

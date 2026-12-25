@@ -215,6 +215,38 @@ void apply_par_line_to_model(TimingModel& model,
                                 line_number);
             }
             model.config().ifunc_cov_files.push_back(filename);
+        } else if (upper_cname == "IFUNC_ONLYF0F1") {
+            // readParfile.C:1357-1361: the three polynomial rows
+            // (constraint_ifunc_0/1/2 — mean, linear, quadratic in
+            // T[k] - PEPOCH).
+            cfg.ifunc_constraints.push_back({ IfuncConstraintRow::Kind::Poly, 0 });
+            cfg.ifunc_constraints.push_back({ IfuncConstraintRow::Kind::Poly, 1 });
+            cfg.ifunc_constraints.push_back({ IfuncConstraintRow::Kind::Poly, 2 });
+        } else if (upper_cname == "IFUNC_XZERO") {
+            // readParfile.C:1363-1365: constraint_ifunc_x0 — anchor the
+            // first table value (column 0) to zero.
+            cfg.ifunc_constraints.push_back({ IfuncConstraintRow::Kind::X0, 0 });
+        } else if (upper_cname == "IFUNC_ONLYPHI0") {
+            // readParfile.C:1367-1369: constraint_ifunc_0 only (mean).
+            cfg.ifunc_constraints.push_back({ IfuncConstraintRow::Kind::Poly, 0 });
+        } else if (upper_cname == "IFUNC_NOF0F1") {
+            // readParfile.C:1371-1381: mean + the six annual rows.
+            cfg.ifunc_constraints.push_back({ IfuncConstraintRow::Kind::Poly, 0 });
+            for (int order = 0; order < 6; ++order) {
+                cfg.ifunc_constraints.push_back(
+                    { IfuncConstraintRow::Kind::Year, order });
+            }
+        } else if (upper_cname == "IFUNC") {
+            // readParfile.C:1384-1394: mean/linear/quadratic + the six
+            // annual rows (the full IFUNC constraint family).
+            for (int order = 0; order < 3; ++order) {
+                cfg.ifunc_constraints.push_back(
+                    { IfuncConstraintRow::Kind::Poly, order });
+            }
+            for (int order = 0; order < 6; ++order) {
+                cfg.ifunc_constraints.push_back(
+                    { IfuncConstraintRow::Kind::Year, order });
+            }
         } else if (upper_cname == "TEL_DX" || upper_cname == "TEL_DY"
                    || upper_cname == "TEL_DZ") {
             if (upper_cname == "TEL_DX") {
@@ -225,8 +257,8 @@ void apply_par_line_to_model(TimingModel& model,
                 model.config().constrain_tel_dz = true;
             }
         }
-        // Other CONSTRAIN variants (ifunc/dmmodel polynomial families,
-        // QIFUNC_*, etc.): parsed and ignored for now.
+        // Other CONSTRAIN variants (QIFUNC_* / quad_ifunc families, etc.):
+        // parsed and ignored for now (QIFUNC is not ported).
         return;
     }
     if (upper_name == "TNSHAPELETEVENT") {
@@ -806,11 +838,11 @@ void write_constraints_block(std::ostream& file, const TimingModel& model)
         file << "CONSTRAINT_EFACTOR " << cfg.constraint_efactor << "\n";
         return;
     }
-    bool has_constraints = cfg.constrain_dmmodel_mean || !cfg.dmmodel_constraints.empty()
-                           || !cfg.ne_sw_ifunc_constraints.empty()
-                           || !cfg.parameter_priors.empty()
-                           || !cfg.ifunc_cov_files.empty() || cfg.constrain_tel_dx
-                           || cfg.constrain_tel_dy || cfg.constrain_tel_dz;
+    bool has_constraints =
+        cfg.constrain_dmmodel_mean || !cfg.dmmodel_constraints.empty()
+        || !cfg.ifunc_constraints.empty() || !cfg.ne_sw_ifunc_constraints.empty()
+        || !cfg.parameter_priors.empty() || !cfg.ifunc_cov_files.empty()
+        || cfg.constrain_tel_dx || cfg.constrain_tel_dy || cfg.constrain_tel_dz;
     if (!has_constraints) {
         return;
     }

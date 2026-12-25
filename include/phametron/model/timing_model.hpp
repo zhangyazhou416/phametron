@@ -82,6 +82,30 @@ struct DmmodelConstraintRow {
     int order = 0;
 };
 
+/// One standard IFUNC constraint row (CONSTRAIN IFUNC* families —
+/// readParfile.C:1357-1394; autoConstraints' IFUNC rows — constraints.C:
+/// 577-655). Every row weighs the IFUNC table columns only (the table
+/// epochs T[k] are fixed, so the constraints are linear in the fitted
+/// table values V[k]) with ifunc_weights[k] = 1/ifuncN
+/// (computeConstraintWeights) times CONSTRAINT_EFACTOR:
+///   Poly  : ifunc_weights[k] * (T[k] - PEPOCH)^order   (order 0/1/2)
+///   Year  : ifunc_weights[k] * f_order(x),
+///           x = 2 pi (T[k] - PEPOCH)/365.25
+///           (0 sin, 1 cos, 2 x sin, 3 x cos, 4 sin 2x, 5 cos 2x)
+///   X0    : 1 on the first table column only (consFunc_ifunc_X0)
+/// The par spells the families:
+///   CONSTRAIN IFUNC            -> Poly 0, 1, 2 + Year 0..5
+///   CONSTRAIN IFUNC_ONLYF0F1   -> Poly 0, 1, 2
+///   CONSTRAIN IFUNC_ONLYPHI0   -> Poly 0
+///   CONSTRAIN IFUNC_NOF0F1     -> Poly 0 + Year 0..5
+///   CONSTRAIN IFUNC_XZERO      -> X0
+/// (CONSTRAIN IFUNC_COV is a separate Gaussian-prior block — ifunc_cov_files.)
+struct IfuncConstraintRow {
+    enum class Kind { Poly, Year, X0 };
+    Kind kind = Kind::Poly;
+    int order = 0; ///< Poly: 0/1/2; Year: 0..5
+};
+
 /// One CONSTRAIN NE_SW_IFUNC_SIN / _SIGMA line (readParfile.C:1277-1291):
 /// SIN: <mean> <amp> <t0> <period> <err>; SIGMA: <err>. One constraint row
 /// per table entry (RHS = (mean - amp cos(2 pi (T - t0)/p) - V)/err for SIN,
@@ -116,8 +140,12 @@ struct PulsarParConfig {
     bool global_fit = false;     ///< TEMPO2 -global: fit flag-2 parameters
                                  ///< jointly across the session's pulsars
     bool constrain_auto = false; ///< CONSTRAIN AUTO (autoConstraints)
-    bool constrain_dmmodel_mean = false;                      ///< CONSTRAIN DMMODEL_MEAN
-    std::vector<DmmodelConstraintRow> dmmodel_constraints;    ///< DMMODEL rows
+    bool constrain_dmmodel_mean = false;                   ///< CONSTRAIN DMMODEL_MEAN
+    std::vector<DmmodelConstraintRow> dmmodel_constraints; ///< DMMODEL rows
+    /// IFUNC constraint rows (CONSTRAIN IFUNC*/ONLYF0F1/XZERO/NOF0F1,
+    /// plus the rows CONSTRAIN AUTO derives from the fit flags); in par /
+    /// autoConstraints order, which is the order the design matrix appends.
+    std::vector<IfuncConstraintRow> ifunc_constraints;
     std::vector<NeSwIfuncConstraint> ne_sw_ifunc_constraints; ///< NE_SW_IFUNC
     std::vector<ParameterPrior> parameter_priors;             ///< CONSTRAIN PARAM lines
     /// CONSTRAIN IFUNC_COV files (readParfile.C:1294): one Gaussian-prior

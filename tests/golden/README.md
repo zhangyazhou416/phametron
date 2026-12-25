@@ -765,3 +765,30 @@ for m in btj btx ell1k mss ddh ell1h ddgr ddk; do
 done
 ctest --preset debug -R binaryfit_golden
 ```
+
+## G6-IFUNCCON — IFUNC 约束族与 CONSTRAIN AUTO 的 IFUNC 行（M5z，g6_ifunccon/）
+
+`CONSTRAIN IFUNC` / `IFUNC_ONLYF0F1` / `IFUNC_ONLYPHI0` / `IFUNC_NOF0F1` /
+`IFUNC_XZERO` 与 `CONSTRAIN AUTO`（DEVIATIONS #49）：`t2fit_ifunc_<variant>.par`
+（`g6_covmodel/ifunc_fit.par` 的副本——`SIFUNC 1 1` 表拟合——加一行约束）+ 共享
+`ifunc.tim`（12 条 '@' TOA）。每变体参考 `t2_ifunc_<variant>_{design.matrix,
+constraints.matrix,param.labels,out.par}`（tempo2 `-writeres -outpar`）。
+
+- 设计矩阵 / param.labels / constraints.matrix 按 (param 标签, counter) 逐值一致
+  （%lg 打印精度）；约束行数 9/3/1/7/1/3（IFUNC/ONLYF0F1/ONLYPHI0/NOF0F1/XZERO/AUTO）。
+- 拟合值用 SVD（参考无 LAPACK 走 SVD 分支）：IFUNC/NOF0F1/ONLYPHI0/XZERO 逐位；
+  ONLYF0F1/AUTO（3 条 Poly 约束）F1 rel ≤1.5e-5、表值 abs ≤1.1e-7（EFACTOR=1e15
+  病态舍入底，#44(a) 同类）。
+
+复现：
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_ifunccon/* "$tmp"/ && cd "$tmp"
+for n in IFUNC ONLYF0F1 ONLYPHI0 NOF0F1 XZERO AUTO; do
+  tempo2 -f t2fit_ifunc_${n}.par ifunc.tim -writeres -outpar t2_ifunc_${n}_out.par
+  mv design.matrix t2_ifunc_${n}_design.matrix
+  mv constraints.matrix t2_ifunc_${n}_constraints.matrix
+  mv param.labels t2_ifunc_${n}_param.labels
+done
+ctest --preset debug -R ifunccon_golden
+```
