@@ -31,7 +31,12 @@ struct SolarWindInput {
     double observing_frequency_hz;
     bool dilate_freq;     ///< TEMPO2 DILATEFREQ (default on)
     double einstein_rate; ///< 0 = no dilation (TEMPO2's sentinel)
+    double sat_days = 0;  ///< site arrival time (MJD; the sinusoid phase)
     double ne_sw;         ///< electron density at 1 AU (default 4)
+    double ne_sw_sin = 0; ///< solar-cycle sinusoid amplitude (NE_SW_SIN; the
+                          ///< reference adds -cos(2pi(sat-EPOCH)/PERIOD)*val
+                          ///  * spherical_factor to tdis2 when the param is
+                          ///  set — 0 = unset)
 };
 
 /// Spherical solar wind dispersion delay (seconds) — TEMPO2 dm_delays.C

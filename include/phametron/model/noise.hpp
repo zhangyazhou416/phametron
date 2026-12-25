@@ -70,6 +70,47 @@ struct NoiseParameters {
                                      ///  back into the .par as "TNECORR")
     std::vector<NoiseSpec> nsecorr;  ///< ESCORR/TNSECORR lines (stored only)
 
+    /// One TNBandNoise line: a band-limited Fourier-GP process acting only
+    /// on observations whose (MHz) observing frequency falls in
+    /// (lf, hf) — textOutput echoes the five fields back in order.
+    struct BandNoiseSpec {
+        double lf = 0;  ///< low frequency edge (MHz)
+        double hf = 0;  ///< high frequency edge (MHz)
+        double amp = 0; ///< log10 amplitude
+        double gam = 0; ///< spectral index
+        int c = 0;      ///< linear-frequency Fourier modes
+    };
+    std::vector<BandNoiseSpec> band; ///< TNBandNoise lines
+
+    /// One TNGroupNoise line: a Fourier-GP process on the flag-selected
+    /// subset (e.g. one backend/receiver group).
+    struct GroupNoiseSpec {
+        std::string flag_id;  ///< flag name as written (leading '-' kept on echo)
+        std::string flag_val; ///< flag value, exact match
+        double amp = 0;       ///< log10 amplitude
+        double gam = 0;       ///< spectral index
+        int c = 0;            ///< Fourier modes
+    };
+    std::vector<GroupNoiseSpec> group; ///< TNGroupNoise lines
+
+    /// SWGP: the enterprise solar-wind GP (harmonic basis multiplied by the
+    /// per-TOA spherical solar-wind prefactor).
+    double swgp_amp = 0; ///< SWGPAmp (log10)
+    double swgp_gam = 0; ///< SWGPGam (spectral index)
+    int swgp_c = 0;      ///< SWGPC (Fourier modes)
+
+    /// TNChrom: the chromatic Fourier-GP — the red-noise basis divided by
+    /// (freqSSB/1.4 GHz)^TNChromIdx.
+    double tn_chrom_amp = 0;        ///< TNChromAmp (log10)
+    double tn_chrom_gam = 0;        ///< TNChromGam (spectral index of the PRIOR;
+                                    ///  quirk: independent of the column's Idx)
+    int tn_chrom_c = 0;             ///< TNChromC
+    double tn_chrom_idx = 0;        ///< TNChromIdx / CHROM_INDEX (column exponent)
+    int tn_chrom_log_freqs = 0;     ///< TNChromFLog
+    double tn_chrom_log_factor = 0; ///< TNChromFLog_factor
+    int tn_subtract_chrom = 0;      ///< TNsubtractChrom
+    int tn_subtract_swgp = 0;       ///< TNsubtractSWGP
+
     // --- TempoNest spectral hyperparameters (readParfile.C:1784-1860) -------
     // TNRedAmp/Gam enable the Fourier-GP fit: 2*TNRedC linear + 2*TNRed_log_freqs
     // log-spaced sin/cos amplitudes become fitted columns with Gaussian-prior
@@ -113,6 +154,17 @@ struct NoiseParameters {
     std::vector<double> tn_white_err_sq; ///< accumulated err^2 (s^2)
 
     int tn_subtract_white = 0; ///< TNsubtractWhite (stored; residualtn only)
+
+    // Fitted-realisation state for the chromatic and solar-wind families
+    // (obsn.TNChromSignal / SWGPSignal): accumulated by their update
+    // handlers, reset at fit entry. The chromatic postfit projection
+    // (subtractTNPoly on the CM parameter) is a no-op unless CM itself is
+    // fitted (the reference's nParams>0 guard); the SWGP postfit removes
+    // the mean solar-wind amplitude when NE_SW is fitted.
+    std::vector<double> tn_chrom_signal;
+    std::vector<double> tn_chrom_err_sq;
+    std::vector<double> swgp_signal;
+    std::vector<double> swgp_err_sq;
 
     // Fitted-realisation state (obsn.TNRedSignal/TNDMSignal): accumulated by
     // the Fourier update handlers each fit iteration (zeroed at fit entry —

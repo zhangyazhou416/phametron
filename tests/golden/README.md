@@ -477,6 +477,19 @@ fitted-IFUNC（SIFUNC 1 1）F0 逐位一致、表值与误差逐位一致。CONS
 无可对拍 golden（参考约束函数读行外元素，#36）——单元测试以白噪声协方差的解析
 Cholesky 逐元素验证约束行装配。CTEST 回归点：tests/unit/test_covmodel.cpp。
 
+## G6-tnfam / G6-tel — TempoNest 噪声族 + TEL 拟合（M5r）
+
+数据：`g6_tnfam/`（g6_nestlike 的 24 '@' TOA 三组）：`band.par`（双 TNBandNoise）、
+`group.par`+`nestlike_flags.tim`（双 TNGroupNoise）、`chrom.par`+`coe.tim`
+（TNChrom*，freqSSB^Idx 分数）、`swgp.par`+`coe.tim`（`NE_SW 4.0 1` 拟合 +
+SWGPAmp/Gam/C 球面太阳风基）——四组 F0 均与参考逐位一致（误差 10 位）。
+
+`g6_tel/`：`tel.par`（`STEL_DX 1 1` + 三行 `TEL_DX<n>` 表 + `CONSTRAIN TEL_DX`）+
+`minimal.tim` → `t2.par`：TEL_DX 列与参考 design 矩阵数值一致；约束行
+(T[k]−PEPOCH)^order×1e15；F0 1e-12、误差 1e-5 内一致（未约束组合线性基与
+F0/F1 近共线，#16 类）。TELX 列（Maclaurin，STL_FBAT 门控）在 test_tel 中解析验证。
+CTEST 回归点：tests/unit/test_tnfam.cpp、tests/unit/test_tel.cpp。
+
 ## G5 — fitting（M4 验收）
 
 数据：`g5_fit/fit_f0f1.par`（F0/F1 拟合，BT 固定轨道）+ `g5_fit/injected.tim`

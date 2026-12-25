@@ -161,3 +161,23 @@ target_link_libraries(test_covmodel PRIVATE
     phametron_warnings
 )
 add_test(NAME covmodel_golden COMMAND test_covmodel)
+
+add_executable(test_tnfam unit/test_tnfam.cpp)
+target_compile_definitions(test_tnfam PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_tnfam PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME tnfam_golden COMMAND test_tnfam)
+
+add_executable(test_tel unit/test_tel.cpp)
+target_compile_definitions(test_tel PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+target_link_libraries(test_tel PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME tel_golden COMMAND test_tel)

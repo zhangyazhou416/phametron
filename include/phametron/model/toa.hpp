@@ -63,6 +63,9 @@ struct ToaCache {
     double shapiro_planets_seconds = 0;   ///< TEMPO2 planetShapiro * sum(planet terms)
     double tdis1_seconds = 0;             ///< ISM dispersion delay (obsn.tdis1; DM+DMX)
     double tdis2_seconds = 0;             ///< solar wind delay (TEMPO2 obsn.tdis2)
+    double spherical_solar_wind = 0;      ///< delay per unit ne_sw
+                                          ///  (obsn.spherical_solar_wind; the
+                                          ///  SWGP/NE_SW column basis)
     double troposphere_seconds = 0;       ///< tropospheric delay (TEMPO2
                                           ///  obsn.troposphericDelay; tropo.C)
     double psr_position[3] = { 0, 0, 0 }; ///< PM-propagated unit vector (obsn.psrPos)

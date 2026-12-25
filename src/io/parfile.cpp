@@ -86,6 +86,11 @@ void apply_par_line_to_model(TimingModel& model,
     if (phametron::apply_table_line(upper_name, raw_line, model)) {
         return;
     }
+    if (upper_name == "CONSTRAINT_EFACTOR") {
+        model.config().constraint_efactor = static_cast<double>(
+            parse_number_strict(parsed.value_text, "CONSTRAINT_EFACTOR value"));
+        return;
+    }
     if (upper_name == "CONSTRAIN") {
         std::istringstream stream(raw_line);
         std::string keyword;
@@ -138,6 +143,15 @@ void apply_par_line_to_model(TimingModel& model,
                                 line_number);
             }
             model.config().ifunc_cov_files.push_back(filename);
+        } else if (upper_cname == "TEL_DX" || upper_cname == "TEL_DY"
+                   || upper_cname == "TEL_DZ") {
+            if (upper_cname == "TEL_DX") {
+                model.config().constrain_tel_dx = true;
+            } else if (upper_cname == "TEL_DY") {
+                model.config().constrain_tel_dy = true;
+            } else {
+                model.config().constrain_tel_dz = true;
+            }
         } else if (upper_cname == "DMMODEL_X" || upper_cname == "DMMODEL_CMX") {
             PHAMETRON_THROW(NotImplemented,
                             "CONSTRAIN {} arrives with a later milestone",
@@ -388,11 +402,47 @@ void write_noise_block(std::ostream& file, const NoiseParameters& noise)
     if (noise.tn_subtract_white == 1) {
         file << "TNsubtractWhite 1\n";
     }
+    // TNGroupNoise/TNBandNoise lines (textOutput.C:1608-1623, between
+    // TNRedFLow and the TNsubtract* flags).
+    for (const NoiseParameters::GroupNoiseSpec& group : noise.group) {
+        file << "TNGroupNoise " << group.flag_id << " " << group.flag_val << " "
+             << group.amp << " " << group.gam << " " << group.c << "\n";
+    }
+    for (const NoiseParameters::BandNoiseSpec& b : noise.band) {
+        file << "TNBandNoise " << b.lf << " " << b.hf << " " << b.amp << " " << b.gam
+             << " " << b.c << "\n";
+    }
     if (noise.tn_subtract_red == 1) {
         file << "TNsubtractRed 1\n";
     }
     if (noise.tn_subtract_dm == 1) {
         file << "TNsubtractDM 1\n";
+    }
+    // SWGP block + TNsubtractSWGP (textOutput.C:1636-1653) and the chromatic
+    // block (textOutput.C:1548-1560; CHROM_INDEX is echoed when only the
+    // index is set).
+    if (noise.swgp_amp != 0 && noise.swgp_gam != 0) {
+        file << "SWGPAmp " << noise.swgp_amp << "\n";
+        file << "SWGPGam " << noise.swgp_gam << "\n";
+        file << "SWGPC " << noise.swgp_c << "\n";
+    }
+    if (noise.tn_subtract_swgp == 1) {
+        file << "TNsubtractSWGP 1\n";
+    }
+    if (noise.tn_chrom_amp != 0 && noise.tn_chrom_gam != 0) {
+        file << "TNChromAmp " << noise.tn_chrom_amp << "\n";
+        file << "TNChromGam " << noise.tn_chrom_gam << "\n";
+        file << "TNChromIdx " << noise.tn_chrom_idx << "\n";
+        file << "TNChromC " << noise.tn_chrom_c << "\n";
+        if (noise.tn_chrom_log_freqs > 0) {
+            file << "TNChromFLog " << noise.tn_chrom_log_freqs << "\n";
+            file << "TNChromFLog_factor " << noise.tn_chrom_log_factor << "\n";
+        }
+    } else if (noise.tn_chrom_idx != 0) {
+        file << "CHROM_INDEX " << noise.tn_chrom_idx << "\n";
+    }
+    if (noise.tn_subtract_chrom == 1) {
+        file << "TNsubtractChrom 1\n";
     }
 }
 

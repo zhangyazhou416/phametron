@@ -38,6 +38,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 
 namespace phametron {
 
@@ -402,6 +403,214 @@ void append_prior_row(DesignMatrix& design, int matched_column, double weight)
     }
 }
 
+/// Flag-name match for the TNGroupNoise gate: pham stores .tim flag names
+/// without the leading '-', spec lines keep it — the same equality relation
+/// flag_id_matches gives model/noise.cpp (local copy: anonymous-namespace
+/// there).
+bool tn_group_flag_matches(const std::string& toa_flag_name, const std::string& spec_id)
+{
+    std::string spec = spec_id;
+    if (!spec.empty() && spec.front() == '-') {
+        spec.erase(0, 1);
+    }
+    return toa_flag_name == spec;
+}
+
+/// --- TNChrom / SWGP / TNBand / TNGroup --------------------------------------
+/// t2FitFunc_nestlike_red_chrom / _swgp / _band / _group and their
+/// constraints_nestlike_* priors (all verbatim). The four families share the
+/// harmonic ladder freq = (ichan+1)/maxtspan and differ in the per-TOA gate.
+
+/// t2FitFunc_nestlike_red_chrom: the harmonic trig divided by
+/// (freqSSB/1.4 GHz)^TNChromIdx, with the TNsubtractPoly&2 Legendre
+/// orthogonalisation (order from TNsubtractPoly bits 24-31) against the
+/// chromatic frequency ladder.
+double tn_chrom_column(const TimingModel& model,
+                       const NoiseParameters& noise,
+                       const std::vector<ToaInput>& toas,
+                       const std::vector<ToaCache>& caches,
+                       int k,
+                       bool is_cos,
+                       double x,
+                       std::size_t obs)
+{
+    const double maxtspan = static_cast<double>(model.numeric_or("FINISH", 0.0L)
+                                                - model.numeric_or("START", 0.0L));
+    double freq = 0;
+    if (k >= noise.tn_chrom_c) { // log-frequency zone
+        const int subharm = k - noise.tn_chrom_c + 1;
+        freq = (1.0 / maxtspan) * std::pow(noise.tn_chrom_log_factor, -subharm);
+    } else {
+        freq = (static_cast<double>(k) + 1.0) / maxtspan;
+    }
+    double trig =
+        is_cos ? std::cos(2.0 * M_PI * freq * x) : std::sin(2.0 * M_PI * freq * x);
+    if ((noise.tn_subtract_poly & 2) != 0U) {
+        const double pepoch = static_cast<double>(model.numeric_or("PEPOCH", 0.0L));
+        const double a = static_cast<double>(model.numeric_or("START", 0.0L)) - pepoch;
+        const double b = static_cast<double>(model.numeric_or("FINISH", 0.0L)) - pepoch;
+        const double alpha = (b - a) / 2.0;
+        const double beta = (b + a) / 2.0;
+        const int order = static_cast<int>((noise.tn_subtract_poly >> 24) & 0xFFULL);
+        double c[4];
+        legendre_subtract_coeffs(toas,
+                                 caches,
+                                 freq,
+                                 is_cos,
+                                 alpha,
+                                 beta,
+                                 pepoch,
+                                 order,
+                                 c);
+        if (alpha != 0.0) {
+            const double xi_val = (x - beta) / alpha;
+            for (int n = 0; n < 4; ++n) {
+                trig -= c[n] * legendre_poly(xi_val, n);
+            }
+        }
+    }
+    // The chromatic prefactor: freqSSB (Hz; '@' TOAs carry MHz — the same
+    // reference unit quirk the DM nestlike column has).
+    const double freq_ssb = caches[obs].freq_ssb_hz;
+    return trig / std::pow(freq_ssb / 1.4e9, noise.tn_chrom_idx);
+}
+
+/// constraints_nestlike_red_chrom: the red prior's ladder/df structure with
+/// the chromatic amplitude — the spectral exponent is TNChromGam (the
+/// reference names it ChromIndex here; the COLUMN exponent is TNChromIdx).
+double tn_chrom_prior(const NoiseParameters& noise, int k, double maxtspan)
+{
+    const double chrom_amp = std::pow(10.0, noise.tn_chrom_amp);
+    const double chrom_index = noise.tn_chrom_gam;
+    const double chrom_flow = 1.0;
+    const double freq0 = chrom_flow * (1.0 / maxtspan);
+    double freq = (static_cast<double>(k) + 1.0) / maxtspan;
+    double df = freq0 / 86400.0; // per second
+    if (k == 0 && noise.tn_chrom_log_freqs > 0) {
+        df = (freq - freq0 * std::pow(noise.tn_chrom_log_factor, -1)) / 86400.0;
+    }
+    if (k >= noise.tn_chrom_c) { // log-frequency zone
+        const int subharm = k - noise.tn_chrom_c + 1;
+        freq = freq0 * std::pow(noise.tn_chrom_log_factor, -subharm);
+        if (subharm == noise.tn_chrom_log_freqs) {
+            df = freq / 86400.0;
+        } else {
+            df = (freq - freq0 * std::pow(noise.tn_chrom_log_factor, -subharm - 1))
+                 / 86400.0;
+        }
+    }
+    const double rho = (chrom_amp * chrom_amp) / 12.0 / (M_PI * M_PI)
+                       * std::pow(kFourierF1yr, -3.0)
+                       * std::pow(freq * 365.25, -chrom_index) * df;
+    return 1.0 / std::sqrt(rho);
+}
+
+/// constraints_nestlike_swgp: the enterprise-form power-law prior
+/// (1/(12 pi^2)) on the harmonic coefficients; the solar-wind geometry
+/// lives in the column, not the prior.
+double tn_swgp_prior(const NoiseParameters& noise, int k, double maxtspan)
+{
+    const double sw_amp = std::pow(10.0, noise.swgp_amp);
+    const double sw_index = noise.swgp_gam;
+    const double freq = (static_cast<double>(k) + 1.0) / maxtspan;
+    const double df = (1.0 / maxtspan) / 86400.0;
+    const double rho = (sw_amp * sw_amp) / 12.0 / (M_PI * M_PI)
+                       * std::pow(kFourierF1yr, -3.0) * std::pow(freq * 365.25, -sw_index)
+                       * df;
+    return 1.0 / std::sqrt(rho);
+}
+
+/// constraints_nestlike_band: the band prior adds an extra
+/// /(maxtspan*86400) to the red shape ("Copied from LL's code MJK2016").
+double tn_band_prior(const NoiseParameters& noise, int k, double maxtspan)
+{
+    // Locate the band owning global coefficient k.
+    int iband = 0;
+    int ichan = k;
+    while (iband < static_cast<int>(noise.band.size())
+           && ichan >= noise.band[static_cast<std::size_t>(iband)].c) {
+        ichan -= noise.band[static_cast<std::size_t>(iband)].c;
+        ++iband;
+    }
+    const NoiseParameters::BandNoiseSpec& spec = noise.band[static_cast<std::size_t>(
+        std::min(iband, static_cast<int>(noise.band.size()) - 1))];
+    const double band_amp = std::pow(10.0, spec.amp);
+    const double band_spec = spec.gam;
+    const double freq = (static_cast<double>(ichan) + 1.0) / maxtspan;
+    const double rho = (band_amp * band_amp / 12.0 / (M_PI * M_PI))
+                       * std::pow(kFourierF1yr, -3.0)
+                       * std::pow(freq * 365.25, -band_spec) / (maxtspan * 24 * 60 * 60);
+    return 1.0 / std::sqrt(rho);
+}
+
+/// constraints_nestlike_group: the same shape as the band prior over the
+/// flag-selected groups.
+double tn_group_prior(const NoiseParameters& noise, int k, double maxtspan)
+{
+    int igroup = 0;
+    int ichan = k;
+    while (igroup < static_cast<int>(noise.group.size())
+           && ichan >= noise.group[static_cast<std::size_t>(igroup)].c) {
+        ichan -= noise.group[static_cast<std::size_t>(igroup)].c;
+        ++igroup;
+    }
+    const NoiseParameters::GroupNoiseSpec& spec = noise.group[static_cast<std::size_t>(
+        std::min(igroup, static_cast<int>(noise.group.size()) - 1))];
+    const double group_amp = std::pow(10.0, spec.amp);
+    const double group_spec = spec.gam;
+    const double freq = (static_cast<double>(ichan) + 1.0) / maxtspan;
+    const double rho = (group_amp * group_amp / 12.0 / (M_PI * M_PI))
+                       * std::pow(kFourierF1yr, -3.0)
+                       * std::pow(freq * 365.25, -group_spec) / (maxtspan * 24 * 60 * 60);
+    return 1.0 / std::sqrt(rho);
+}
+
+/// Generic family appender for the four new TN families: `count` harmonic
+/// columns (sin k, cos k) valued by `basis`, then interleaved prior rows
+/// valued by `prior` — the same layout append_fourier_family gives the
+/// red/dm families.
+void append_tn_family(
+    DesignMatrix& design,
+    const TimingModel& model,
+    const NoiseParameters& noise,
+    const std::vector<ToaInput>& toas,
+    const std::vector<ToaCache>& caches,
+    double pepoch,
+    const char* sin_name,
+    const char* cos_name,
+    int count,
+    const std::function<double(std::size_t obs, int k, bool is_cos, double x)>& basis,
+    const std::function<double(int k)>& prior)
+{
+    const std::size_t nfit = design.data_row_count();
+    const std::size_t existing_rows = design.residuals.size();
+    const char* names[2] = { sin_name, cos_name };
+    const int base_column = static_cast<int>(design.columns.size());
+    for (int which = 0; which < 2; ++which) {
+        for (int k = 0; k < count; ++k) {
+            FitColumn column;
+            column.parameter_name = names[which];
+            column.element = k;
+            column.values.assign(existing_rows, 0.0);
+            for (std::size_t row = 0; row < nfit; ++row) {
+                const std::size_t obs = design.observation_indices[row];
+                const double x = static_cast<double>(
+                    caches[obs].barycentric_arrival_time.days - pepoch);
+                column.values[row] = basis(obs, k, which == 1, x);
+            }
+            design.columns.push_back(std::move(column));
+        }
+    }
+    for (int k = 0; k < count; ++k) {
+        const double weight = prior(k);
+        append_prior_row(design, base_column + k, weight);         // sin k
+        append_prior_row(design, base_column + count + k, weight); // cos k
+    }
+    (void)model;
+    (void)noise;
+    (void)toas;
+}
+
 /// Append one Fourier family: sin columns k=0..count-1, then cos columns
 /// k=0..count-1 (t2Fit_fillFitInfo_INNER's enum walk), then one prior row
 /// per amplitude (sin k, cos k interleaved — fillFitInfo's constraint
@@ -712,9 +921,9 @@ ColumnFamily fit_column_family(const std::string& name)
     // WAVE_OM / DMMODEL are gate parameters: their fit flags enable the
     // fitwaves / table columns (dedicated blocks below), never columns of
     // their own.
-    if (name == "WAVE_OM" || name == "DMMODEL" || name == "IFUNC" || name == "START"
-        || name == "FINISH" || name == "ELONG" || name == "ELAT" || name == "PMELONG"
-        || name == "PMELAT") {
+    if (name == "WAVE_OM" || name == "DMMODEL" || name == "IFUNC" || name == "TEL_DX"
+        || name == "TEL_DY" || name == "TEL_DZ" || name == "START" || name == "FINISH"
+        || name == "ELONG" || name == "ELAT" || name == "PMELONG" || name == "PMELAT") {
         // Range markers / read-time-converted values: no columns (START/
         // FINISH are "not actually fitted for", t2fit.C; ELONG family is
         // converted to RAJ/DECJ at read time).
@@ -731,6 +940,109 @@ ColumnFamily fit_column_family(const std::string& name)
     }
     return ColumnFamily::Std; // F*/positions/DM + binary params (value-side
                               // throws when neither applies)
+}
+
+/// The pulsar unit vector the TEL columns multiply: cache.psr_position for
+/// chain sites; for barycentric '@' TOAs (where the solar-system stage is
+/// skipped and psr_position stays zero) the reference's posPulsar is
+/// rebuilt from RAJ/DECJ directly (vectorPulsar.C has no PM term).
+const double* tel_pulsar_vector(const ColumnContext& ctx, double fallback[3])
+{
+    if (ctx.cache.psr_position[0] != 0.0 || ctx.cache.psr_position[1] != 0.0
+        || ctx.cache.psr_position[2] != 0.0) {
+        return ctx.cache.psr_position;
+    }
+    const double ra = static_cast<double>(ctx.model.numeric_or("RAJ", 0.0L));
+    const double dec = static_cast<double>(ctx.model.numeric_or("DECJ", 0.0L));
+    fallback[0] = std::cos(ra) * std::cos(dec);
+    fallback[1] = std::sin(ra) * std::cos(dec);
+    fallback[2] = std::sin(dec);
+    return fallback;
+}
+
+/// TELX/TELY/TELZ (t2FitFunc_telPos): the Maclaurin terms of the telescope
+/// position for the STL_FBAT satellite sites — term k in 0..3 multiplies
+/// posPulsar[axis] by dt^(k+1)/(k+1)! with dt = bbat - TELEPOCH (days).
+double tel_pos_column(const ColumnContext& ctx, const std::string& name)
+{
+    std::string base = name;
+    int k = 0;
+    if (base.size() == 5 && base[4] >= '1' && base[4] <= '3') {
+        k = base[4] - '0';
+        base.resize(4);
+    }
+    if (ctx.toa.observatory_id != "STL_FBAT") {
+        return 0.0;
+    }
+    int axis = 0;
+    if (base == "TELX") {
+        axis = 0;
+    } else if (base == "TELY") {
+        axis = 1;
+    } else {
+        axis = 2;
+    }
+    const long_double telepoch = ctx.model.find_parameter("TELEPOCH") != nullptr
+                                     ? ctx.model.numeric_or("TELEPOCH", 0.0L)
+                                     : 0.0L;
+    const long_double dt = ctx.cache.barycentric_arrival_time.days - telepoch;
+    long_double arg = dt;
+    for (int i = 0; i < k; ++i) {
+        arg *= dt;
+    }
+    double scale = 1.0;
+    if (k == 2) {
+        scale = 0.5;
+    } else if (k == 3) {
+        scale = 1.0 / 6.0;
+    }
+    arg *= scale;
+    double fallback[3];
+    return tel_pulsar_vector(ctx, fallback)[axis] * static_cast<double>(arg);
+}
+
+/// TEL_DX/DY/DZ element k (t2FitFunc_telPos_delta): the offset basis for the
+/// telescope-position table — selector -1: STL_FBAT only,
+/// posPulsar/SPEED_LIGHT*1000; selector 2: 1 inside [T[k], T[k+1]);
+/// otherwise posPulsar * ifunc(T, sat, N, k).
+double tel_delta_column(const ColumnContext& ctx, const std::string& name, int k)
+{
+    const int axis = name == "TEL_DX" ? 0 : (name == "TEL_DY" ? 1 : 2);
+    const std::string axis_key = axis == 0 ? "TEL_DX" : (axis == 1 ? "TEL_DY" : "TEL_DZ");
+    const TelOffsetsState& tables = ctx.model.tel_offsets();
+    const TelOffsetAxis& table =
+        axis == 0 ? tables.dx : (axis == 1 ? tables.dy : tables.dz);
+    const int n = static_cast<int>(table.t.size());
+    if (n == 0) {
+        return 0.0;
+    }
+    const ParameterValue* selector = ctx.model.find_parameter(axis_key);
+    const int mode = selector != nullptr ? static_cast<int>(selector->value) : 0;
+    double fallback[3];
+    const double pos = tel_pulsar_vector(ctx, fallback)[axis];
+    if (mode == -1) {
+        if (ctx.toa.observatory_id == "STL_FBAT") {
+            return pos / 299792458.0 * 1000.0;
+        }
+        return 0.0;
+    }
+    if (mode == 2) {
+        const double sat = static_cast<double>(ctx.toa.site_arrival_time.days);
+        if (static_cast<std::size_t>(k) + 1 < table.t.size()
+            && static_cast<double>(table.t[static_cast<std::size_t>(k)]) <= sat
+            && sat < static_cast<double>(table.t[static_cast<std::size_t>(k) + 1])) {
+            return pos;
+        }
+        return 0.0;
+    }
+    if (k >= n) {
+        return 0.0;
+    }
+    return pos
+           * ifunc_basis(table.t,
+                         static_cast<long double>(ctx.toa.site_arrival_time.days),
+                         static_cast<std::size_t>(n),
+                         static_cast<std::size_t>(k));
 }
 
 double fit_column_value(ColumnFamily family, const ColumnContext& ctx)
@@ -779,6 +1091,25 @@ double fit_column_value(ColumnFamily family, const ColumnContext& ctx)
         if (name == "DM") {
             return fit_column_std_dm(ctx.cache);
         }
+        // t2FitFunc_ne_sw / t2FitFunc_ne_sw_sin (t2fit_solarwind.C): the
+        // per-TOA spherical solar-wind prefactor, plain and with the
+        // yearly-cycle cosine (t2fit_solarwind.h: epoch 58818.0, period
+        // 4018.0 days).
+        if (name == "NE_SW") {
+            return ctx.cache.spherical_solar_wind;
+        }
+        if (name == "NE_SW_SIN") {
+            constexpr double kSolarCycleEpoch = 58818.0;
+            constexpr double kSolarCyclePeriod = 4018.0;
+            const double sat_days = static_cast<double>(ctx.toa.site_arrival_time.days);
+            return -std::cos(2.0 * M_PI * (sat_days - kSolarCycleEpoch)
+                             / kSolarCyclePeriod)
+                   * ctx.cache.spherical_solar_wind;
+        }
+        // TELX/TELY/TELZ Maclaurin columns (t2FitFunc_telPos).
+        if (name.rfind("TEL", 0) == 0 && name.rfind("TEL_", 0) != 0) {
+            return tel_pos_column(ctx, name);
+        }
         // Binary parameters dispatch to the model's derivative branch
         // (t2FitFunc_binaryModels).
         if (ctx.model.binary_model() != nullptr) {
@@ -821,6 +1152,16 @@ DesignMatrix build_design_matrix(TimingModel& model,
         fit_noise.tn_jitter_group = build_ecorr_jitter_groups(fit_noise, toas);
         fit_noise.tn_white_signal.assign(toas.size(), 0.0);
         fit_noise.tn_white_err_sq.assign(toas.size(), 0.0);
+    }
+    // t2fit_prefit resets the chromatic and solar-wind realisations too.
+    if (fit_noise.tn_chrom_amp != 0 && fit_noise.tn_chrom_gam != 0
+        && fit_noise.tn_chrom_idx != 0) {
+        fit_noise.tn_chrom_signal.assign(toas.size(), 0.0);
+        fit_noise.tn_chrom_err_sq.assign(toas.size(), 0.0);
+    }
+    if (fit_noise.swgp_amp != 0 && fit_noise.swgp_gam != 0) {
+        fit_noise.swgp_signal.assign(toas.size(), 0.0);
+        fit_noise.swgp_err_sq.assign(toas.size(), 0.0);
     }
     const std::size_t ndata = toas.size();
     design.residuals.reserve(ndata);
@@ -1163,7 +1504,16 @@ DesignMatrix build_design_matrix(TimingModel& model,
         }
     }
 
-    if (red_enabled || dm_enabled || ecorr_enabled) {
+    // The new TN families (chrom/swgp/band/group) each require the augmented
+    // assembly too — they may appear without any TNRed/TNDM/ECORR block.
+    const bool chrom_enabled =
+        noise.tn_chrom_amp != 0 && noise.tn_chrom_gam != 0 && noise.tn_chrom_idx != 0;
+    const bool swgp_enabled =
+        noise.swgp_amp != 0 && noise.swgp_gam != 0 && noise.swgp_c > 0;
+    const bool band_enabled = !noise.band.empty();
+    const bool group_enabled = !noise.group.empty();
+    if (red_enabled || dm_enabled || ecorr_enabled || chrom_enabled || swgp_enabled
+        || band_enabled || group_enabled) {
         const double maxtspan = static_cast<double>(model.numeric_or("FINISH", 0.0L)
                                                     - model.numeric_or("START", 0.0L));
         design.data_rows = nfit;
@@ -1202,6 +1552,142 @@ DesignMatrix build_design_matrix(TimingModel& model,
                                   "TNREDDMCOS",
                                   dm_count,
                                   maxtspan);
+        }
+        // enum position param_red_chrom_sin/cos (after the DM columns):
+        // the chromatic Fourier-GP, gated on TNChromAmp && Gam && Idx.
+        const int chrom_count =
+            chrom_enabled ? noise.tn_chrom_c + noise.tn_chrom_log_freqs : 0;
+        if (chrom_count > 0) {
+            append_tn_family(
+                design,
+                model,
+                noise,
+                toas,
+                caches,
+                static_cast<double>(pepoch),
+                "TNCHROMSIN",
+                "TNCHROMCOS",
+                chrom_count,
+                [&](std::size_t obs, int k, bool is_cos, double x) {
+                    return tn_chrom_column(model, noise, toas, caches, k, is_cos, x, obs);
+                },
+                [&noise, &maxtspan](int k) {
+                    return tn_chrom_prior(noise, k, maxtspan);
+                });
+        }
+        // param_swgp_sin/cos: the solar-wind GP — harmonic basis times the
+        // per-TOA spherical solar-wind prefactor (gated SWGPAmp && Gam).
+        if (swgp_enabled) {
+            append_tn_family(
+                design,
+                model,
+                noise,
+                toas,
+                caches,
+                static_cast<double>(pepoch),
+                "SWGPSIN",
+                "SWGPCOS",
+                noise.swgp_c,
+                [&](std::size_t obs, int k, bool is_cos, double x) {
+                    const double freq = (static_cast<double>(k) + 1.0) / maxtspan;
+                    const double trig = is_cos ? std::cos(2.0 * M_PI * freq * x)
+                                               : std::sin(2.0 * M_PI * freq * x);
+                    // The reference stores spherical_solar_wind per
+                    // observation; '@' TOAs carry 0 (dm_delays skips them).
+                    return trig * caches[obs].spherical_solar_wind;
+                },
+                [&noise, &maxtspan](int k) { return tn_swgp_prior(noise, k, maxtspan); });
+        }
+        // param_band_red_sin/cos: band-limited GPs — global coefficient k
+        // walks (iband, ichan); the basis is gated on the OBSERVING
+        // frequency (MHz, obsn.freq) lying inside (LF, HF).
+        const int band_count = [&noise]() {
+            int total = 0;
+            for (const NoiseParameters::BandNoiseSpec& b : noise.band) {
+                total += b.c;
+            }
+            return total;
+        }();
+        if (band_count > 0) {
+            append_tn_family(
+                design,
+                model,
+                noise,
+                toas,
+                caches,
+                static_cast<double>(pepoch),
+                "TNBANDSIN",
+                "TNBANDCOS",
+                band_count,
+                [&](std::size_t obs, int k, bool is_cos, double x) {
+                    int iband = 0;
+                    int ichan = k;
+                    while (iband < static_cast<int>(noise.band.size())
+                           && ichan >= noise.band[static_cast<std::size_t>(iband)].c) {
+                        ichan -= noise.band[static_cast<std::size_t>(iband)].c;
+                        ++iband;
+                    }
+                    const NoiseParameters::BandNoiseSpec& spec =
+                        noise.band[static_cast<std::size_t>(
+                            std::min(iband, static_cast<int>(noise.band.size()) - 1))];
+                    const double freq_mhz = toas[obs].observing_frequency_mhz;
+                    if (!(freq_mhz > spec.lf && freq_mhz < spec.hf)) {
+                        return 0.0;
+                    }
+                    const double freq = (static_cast<double>(ichan) + 1.0) / maxtspan;
+                    return is_cos ? std::cos(2.0 * M_PI * freq * x)
+                                  : std::sin(2.0 * M_PI * freq * x);
+                },
+                [&noise, &maxtspan](int k) { return tn_band_prior(noise, k, maxtspan); });
+        }
+        // param_group_red_sin/cos: flag-group GPs.
+        const int group_count = [&noise]() {
+            int total = 0;
+            for (const NoiseParameters::GroupNoiseSpec& g : noise.group) {
+                total += g.c;
+            }
+            return total;
+        }();
+        if (group_count > 0) {
+            append_tn_family(
+                design,
+                model,
+                noise,
+                toas,
+                caches,
+                static_cast<double>(pepoch),
+                "TNGROUPSIN",
+                "TNGROUPCOS",
+                group_count,
+                [&](std::size_t obs, int k, bool is_cos, double x) {
+                    int igroup = 0;
+                    int ichan = k;
+                    while (igroup < static_cast<int>(noise.group.size())
+                           && ichan >= noise.group[static_cast<std::size_t>(igroup)].c) {
+                        ichan -= noise.group[static_cast<std::size_t>(igroup)].c;
+                        ++igroup;
+                    }
+                    const NoiseParameters::GroupNoiseSpec& spec =
+                        noise.group[static_cast<std::size_t>(
+                            std::min(igroup, static_cast<int>(noise.group.size()) - 1))];
+                    bool in_group = false;
+                    for (const ToaFlag& flag : toas[obs].flags) {
+                        if (tn_group_flag_matches(flag.name, spec.flag_id)
+                            && flag.value == spec.flag_val) {
+                            in_group = true;
+                            break;
+                        }
+                    }
+                    if (!in_group) {
+                        return 0.0;
+                    }
+                    const double freq = (static_cast<double>(ichan) + 1.0) / maxtspan;
+                    return is_cos ? std::cos(2.0 * M_PI * freq * x)
+                                  : std::sin(2.0 * M_PI * freq * x);
+                },
+                [&noise, &maxtspan](int k) {
+                    return tn_group_prior(noise, k, maxtspan);
+                });
         }
         if (ecorr_enabled) {
             append_ecorr_jitter_constraints(design, noise, toas, jitter_columns);
@@ -1392,12 +1878,102 @@ DesignMatrix build_design_matrix(TimingModel& model,
                         double weight = 0.0;
                         if (column.parameter_name == "DMMODELDM"
                             && static_cast<std::size_t>(column.element) < n_dm) {
-                            weight = 1.0; // dmoffsDM_weight defaults 1
+                            // dmoffsDM_weight defaults 1 * CONSTRAINT_EFACTOR
+                            // (standardConstraintFunctions wraps every
+                            // standard constraint in EFACTOR).
+                            weight = 1.0 * model.config().constraint_efactor;
                         }
                         design.columns[j].values.push_back(weight);
                     }
                 }
             }
+        }
+    }
+
+    // --- TEL_DX/TEL_DY/TEL_DZ columns (t2fit.C param_tel_dx.. + params) ----
+    // One column per table entry (minus one when the selector value is 2),
+    // gated on the axis parameter's fit flag. Each axis carries its own
+    // CONSTRAINT TEL_DX/DY/DZ rows (0/1/2: weights (T[k]-PEPOCH)^order on
+    // table column k, times CONSTRAINT_EFACTOR).
+    {
+        const auto& tables = model.tel_offsets();
+        struct AxisDef {
+            const char* name;
+            const TelOffsetAxis* table;
+            bool constrained;
+        };
+        const AxisDef axes[3] = {
+            { "TEL_DX", &tables.dx, model.config().constrain_tel_dx },
+            { "TEL_DY", &tables.dy, model.config().constrain_tel_dy },
+            { "TEL_DZ", &tables.dz, model.config().constrain_tel_dz },
+        };
+        const long_double pepoch_tel = model.numeric_or("PEPOCH", 0.0L);
+        for (const AxisDef& axis_def : axes) {
+            const ParameterValue* gate = model.find_parameter(axis_def.name);
+            const TelOffsetAxis& table = *axis_def.table;
+            const std::size_t n = table.t.size();
+            const bool fitted = gate != nullptr && gate->is_set && gate->is_fitted;
+            if (!fitted || n == 0) {
+                continue;
+            }
+            const int mode = static_cast<int>(gate->value);
+            const std::size_t n_columns = mode == 2 && n > 1 ? n - 1 : n;
+            if (design.data_rows == 0) {
+                design.data_rows = nfit;
+            }
+            const std::size_t base_column = design.columns.size();
+            for (std::size_t k = 0; k < n_columns; ++k) {
+                FitColumn column;
+                column.parameter_name = axis_def.name;
+                column.element = static_cast<int>(k);
+                column.values.assign(design.residuals.size(), 0.0);
+                for (std::size_t row = 0; row < nfit; ++row) {
+                    const std::size_t obs = design.observation_indices[row];
+                    const ColumnContext ctx{
+                        model,
+                        toas[obs],
+                        caches[obs],
+                        axis_def.name,
+                        obs,
+                        static_cast<double>(caches[obs].barycentric_arrival_time.days - pepoch)
+                    };
+                    column.values[row] =
+                        tel_delta_column(ctx, axis_def.name, static_cast<int>(k));
+                }
+                design.columns.push_back(std::move(column));
+            }
+            if (axis_def.constrained) {
+                // Rows order 0, 1, 2: each column k weighted
+                // (T[k] - PEPOCH)^order * EFACTOR (constraints.C
+                // consFunc_tel_dx, the same for dy/dz).
+                for (int order = 0; order <= 2; ++order) {
+                    design.residuals.push_back(0.0);
+                    design.errors.push_back(1.0);
+                    design.x_days.push_back(0.0);
+                    design.observation_indices.push_back(SIZE_MAX);
+                    const std::size_t nparams = design.columns.size();
+                    for (std::size_t j = 0; j < nparams; ++j) {
+                        double weight = 0.0;
+                        const FitColumn& column = design.columns[j];
+                        if (column.parameter_name == axis_def.name
+                            && static_cast<std::size_t>(column.element) < n) {
+                            const long_double dt =
+                                table.t[static_cast<std::size_t>(column.element)]
+                                - pepoch_tel;
+                            long_double w = 1.0L;
+                            for (int o = 0; o < order; ++o) {
+                                w *= dt;
+                            }
+                            weight = static_cast<double>(
+                                w
+                                * static_cast<long_double>(
+                                    model.config().constraint_efactor));
+                        }
+                        design.columns[j].values.push_back(weight);
+                    }
+                }
+            }
+            (void)base_column;
         }
     }
 

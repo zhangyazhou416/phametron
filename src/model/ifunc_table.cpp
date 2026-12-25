@@ -197,6 +197,74 @@ void register_ifunc_table_descriptors(ParameterRegistry& registry)
         dmoffs_state(model) = DmoffsState{};
     };
     registry.add(std::move(d));
+
+    // --- TELX/TELY/TELZ telescope-position Taylor parameters ---------------
+    // t2FitFunc_telPos: 4 Maclaurin terms per axis; shortlabels TELX, TELX1,
+    // TELX2, TELX3 (the bare name is term 0). Values are lt-s / day^order.
+    auto add_tel_axis = [&registry](const char* base, const char* description) {
+        for (int k = 0; k < 4; ++k) {
+            ParameterDescriptor td;
+            td.name = std::string(base) + (k == 0 ? "" : std::to_string(k));
+            td.units = "lt-s/day^" + std::to_string(k);
+            td.description = description;
+            td.apply = [](TimingModel& model, const ParsedParLine& line) {
+                ParameterValue value;
+                value.name = normalize_param_name(line.name);
+                value.value = parse_number_strict(line.value_text, value.name + " value");
+                value.is_set = true;
+                value.is_fitted = line.fit_flag == 1;
+                value.is_global_fit = line.fit_flag == 2;
+                model.set_parameter(std::move(value));
+            };
+            registry.add(std::move(td));
+        }
+    };
+    add_tel_axis("TELX", "Telescope X position (lt-s) Taylor term");
+    add_tel_axis("TELY", "Telescope Y position (lt-s) Taylor term");
+    add_tel_axis("TELZ", "Telescope Z position (lt-s) Taylor term");
+
+    {
+        // TELEPOCH: epoch of the TELX/TELY/TELZ Maclaurin expansion.
+        ParameterDescriptor td;
+        td.name = "TELEPOCH";
+        td.units = "MJD";
+        td.description = "Epoch of the telescope-position Taylor expansion";
+        td.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = "TELEPOCH";
+            value.value = parse_number_strict(line.value_text, "TELEPOCH value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(td));
+    }
+    // TEL_DX/TEL_DY/TEL_DZ: interpolation selector for the TEL_DX<n> tables
+    // (value 0/1 linear, 2 left-value, -1 the special STL_FBAT basis) and
+    // the fit gate of the telescope-offset columns. STEL_DX/DY/DZ are the
+    // readParfile aliases (they set the same parameter).
+    auto add_tel_selector = [&registry](const char* name, const char* alias) {
+        ParameterDescriptor td;
+        td.name = name;
+        td.aliases = { alias };
+        td.units = "";
+        td.description = "Telescope offset interpolation selector / fit gate";
+        td.apply = [name](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = name;
+            value.value =
+                parse_number_strict(line.value_text, std::string(name) + " value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag == 1;
+            value.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(td));
+    };
+    add_tel_selector("TEL_DX", "STEL_DX");
+    add_tel_selector("TEL_DY", "STEL_DY");
+    add_tel_selector("TEL_DZ", "STEL_DZ");
 }
 
 bool apply_table_line(const std::string& upper_name,

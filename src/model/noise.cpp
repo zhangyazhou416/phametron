@@ -137,6 +137,32 @@ void tn_subtract_white_set(TimingModel& m, double v)
 {
     m.noise().tn_subtract_white = static_cast<int>(v);
 }
+void tn_subtract_chrom_set(TimingModel& m, double v)
+{
+    m.noise().tn_subtract_chrom = static_cast<int>(v);
+}
+void tn_subtract_swgp_set(TimingModel& m, double v)
+{
+    m.noise().tn_subtract_swgp = static_cast<int>(v);
+}
+void swgp_amp_field(TimingModel& m, double v) { m.noise().swgp_amp = v; }
+void swgp_gam_field(TimingModel& m, double v) { m.noise().swgp_gam = v; }
+void swgp_c_set(TimingModel& m, double v) { m.noise().swgp_c = static_cast<int>(v); }
+void tn_chrom_amp_field(TimingModel& m, double v) { m.noise().tn_chrom_amp = v; }
+void tn_chrom_gam_field(TimingModel& m, double v) { m.noise().tn_chrom_gam = v; }
+void tn_chrom_idx_field(TimingModel& m, double v) { m.noise().tn_chrom_idx = v; }
+void tn_chrom_c_set(TimingModel& m, double v)
+{
+    m.noise().tn_chrom_c = static_cast<int>(v);
+}
+void tn_chrom_log_freqs_set(TimingModel& m, double v)
+{
+    m.noise().tn_chrom_log_freqs = static_cast<int>(v);
+}
+void tn_chrom_log_factor_field(TimingModel& m, double v)
+{
+    m.noise().tn_chrom_log_factor = v;
+}
 void tn_subtract_poly_set(TimingModel& m, double v)
 {
     // readParfile: strtoull & 0xFF for the flags, preserving the stored
@@ -244,6 +270,77 @@ void register_noise_descriptors(ParameterRegistry& registry)
     registry.add(make_scalar_noise_descriptor("TNDMFLog_factor", tn_dm_log_factor_field));
     registry.add(make_scalar_noise_descriptor("TNsubtractDM", tn_subtract_dm_set));
     registry.add(make_scalar_noise_descriptor("TNsubtractWhite", tn_subtract_white_set));
+    registry.add(make_scalar_noise_descriptor("TNsubtractChrom", tn_subtract_chrom_set));
+    registry.add(make_scalar_noise_descriptor("TNsubtractSWGP", tn_subtract_swgp_set));
+    registry.add(make_scalar_noise_descriptor("SWGPAmp", swgp_amp_field));
+    registry.add(make_scalar_noise_descriptor("SWGPGam", swgp_gam_field));
+    registry.add(make_scalar_noise_descriptor("SWGPC", swgp_c_set));
+    registry.add(make_scalar_noise_descriptor("TNChromAmp", tn_chrom_amp_field));
+    registry.add(make_scalar_noise_descriptor("TNChromGam", tn_chrom_gam_field));
+    registry.add(make_scalar_noise_descriptor("TNChromC", tn_chrom_c_set));
+    // CHROM_INDEX is the readParfile alias for TNChromIdx.
+    ParameterDescriptor chrom_idx;
+    chrom_idx.name = "TNChromIdx";
+    chrom_idx.aliases = { "CHROM_INDEX" };
+    chrom_idx.units = "";
+    chrom_idx.description = "chromatic index of the TNChrom column prefactor";
+    chrom_idx.apply = [](TimingModel& model, const ParsedParLine& line) {
+        model.noise().tn_chrom_idx =
+            static_cast<double>(parse_number_strict(line.value_text, "TNChromIdx value"));
+    };
+    registry.add(std::move(chrom_idx));
+    registry.add(make_scalar_noise_descriptor("TNChromFLog", tn_chrom_log_freqs_set));
+    registry.add(
+        make_scalar_noise_descriptor("TNChromFLog_factor", tn_chrom_log_factor_field));
+
+    // TNBandNoise <lf> <hf> <amp> <gam> <c> (readParfile.C:1944-1952).
+    ParameterDescriptor band;
+    band.name = "TNBandNoise";
+    band.units = "";
+    band.description =
+        "band-limited Fourier-GP process: <lf_MHz> <hf_MHz> <log10A> <gam> <C>";
+    band.apply = [](TimingModel& model, const ParsedParLine& line) {
+        if (line.extra.size() < 4) {
+            PHAMETRON_THROW(ParFileError,
+                            "TNBandNoise needs '<lf> <hf> <amp> <gam> <c>' on the line");
+        }
+        NoiseParameters::BandNoiseSpec spec;
+        spec.lf =
+            static_cast<double>(parse_number_strict(line.value_text, "TNBandNoise lf"));
+        spec.hf =
+            static_cast<double>(parse_number_strict(line.extra[0], "TNBandNoise hf"));
+        spec.amp =
+            static_cast<double>(parse_number_strict(line.extra[1], "TNBandNoise amp"));
+        spec.gam =
+            static_cast<double>(parse_number_strict(line.extra[2], "TNBandNoise gam"));
+        spec.c = static_cast<int>(parse_number_strict(line.extra[3], "TNBandNoise c"));
+        model.noise().band.push_back(spec);
+    };
+    registry.add(std::move(band));
+
+    // TNGroupNoise <flagID> <flagVal> <amp> <gam> <c> (readParfile.C:1961-1968).
+    ParameterDescriptor group;
+    group.name = "TNGroupNoise";
+    group.units = "";
+    group.description =
+        "flag-group Fourier-GP process: <flagID> <flagVal> <log10A> <gam> <C>";
+    group.apply = [](TimingModel& model, const ParsedParLine& line) {
+        if (line.extra.size() < 4) {
+            PHAMETRON_THROW(ParFileError,
+                            "TNGroupNoise needs '<flagID> <flagVal> <amp> <gam> <c>' "
+                            "on the line");
+        }
+        NoiseParameters::GroupNoiseSpec spec;
+        spec.flag_id = line.value_text;
+        spec.flag_val = line.extra[0];
+        spec.amp =
+            static_cast<double>(parse_number_strict(line.extra[1], "TNGroupNoise amp"));
+        spec.gam =
+            static_cast<double>(parse_number_strict(line.extra[2], "TNGroupNoise gam"));
+        spec.c = static_cast<int>(parse_number_strict(line.extra[3], "TNGroupNoise c"));
+        model.noise().group.push_back(spec);
+    };
+    registry.add(std::move(group));
     registry.add(make_scalar_noise_descriptor("TNsubtractPoly", tn_subtract_poly_set));
     registry.add(
         make_scalar_noise_descriptor("TNRedSubPolyOrd", tn_red_sub_poly_ord_set));

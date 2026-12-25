@@ -110,6 +110,19 @@ SolarWindResult compute_solar_wind_delay(const SolarWindInput& input)
                            * std::acos(ctheta) / r / std::sqrt(1.0 - ctheta * ctheta)
                            / freqf / freqf;
     out.delay_seconds = input.ne_sw * out.spherical_factor;
+    // dm_delays.C:316-318: the yearly solar-cycle modulation when NE_SW_SIN
+    // is set (-cos(2pi(sat-EPOCH)/PERIOD) * value, EPOCH/PERIOD the
+    // t2fit_solarwind.h constants 58818.0/4018.0).
+    if (input.ne_sw_sin != 0.0) {
+        constexpr double kSolarCycleEpoch = 58818.0;
+        constexpr double kSolarCyclePeriod = 4018.0;
+        const double sin_term =
+            -std::cos(2.0 * M_PI
+                      * (static_cast<double>(input.sat_days) - kSolarCycleEpoch)
+                      / kSolarCyclePeriod)
+            * input.ne_sw_sin;
+        out.delay_seconds += sin_term * out.spherical_factor;
+    }
     return out;
 }
 

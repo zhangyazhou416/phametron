@@ -306,6 +306,34 @@ void apply_parameter_updates(TimingModel& model,
             }
             continue;
         }
+        // --- TELX/TELY/TELZ Maclaurin terms (t2UpdateFunc_simpleMinus) -------
+        if ((name.rfind("TELX", 0) == 0 || name.rfind("TELY", 0) == 0
+             || name.rfind("TELZ", 0) == 0)
+            && name.rfind("TEL_", 0) != 0) {
+            ParameterValue& parameter = mutable_parameter(model, name);
+            parameter.value -= val;
+            parameter.is_set = true;
+            if (err >= 0) {
+                parameter.uncertainty = err;
+            }
+            continue;
+        }
+        // --- TEL_DX/TEL_DY/TEL_DZ table updates (t2UpdateFunc_telPos_delta):
+        // table value v[k] -= val, error e[k] = err ---------------------------
+        if (name == "TEL_DX" || name == "TEL_DY" || name == "TEL_DZ") {
+            TelOffsetsState& tables = model.tel_offsets();
+            TelOffsetAxis& axis = name == "TEL_DX"   ? tables.dx
+                                  : name == "TEL_DY" ? tables.dy
+                                                     : tables.dz;
+            const std::size_t k = static_cast<std::size_t>(column.element);
+            if (k < axis.v.size()) {
+                axis.v[k] -= val;
+                if (err >= 0) {
+                    axis.e[k] = err;
+                }
+            }
+            continue;
+        }
         // --- DMMODEL table updates (t2UpdateFunc_dmmodelDM/CM): DM[k] += val,
         // CM[k] = val ----------------------------------------------------------
         if (name == "DMMODELDM" || name == "DMMODELCM") {
@@ -380,15 +408,43 @@ void apply_parameter_updates(TimingModel& model,
         // projection removed from F0/F1/DM) — the only mainline consumer.
         const bool is_red_fourier = name == "TNREDSIN" || name == "TNREDCOS";
         const bool is_dm_fourier = name == "TNREDDMSIN" || name == "TNREDDMCOS";
-        if (is_red_fourier || is_dm_fourier) {
+        // The band and group families accumulate into the SAME
+        // TNRedSignal/TNRedErr accumulators as the red family
+        // (t2UpdateFunc_nestlike_band/_group both add into TNRedSignal).
+        const bool is_band_fourier = name == "TNBANDSIN" || name == "TNBANDCOS";
+        const bool is_group_fourier = name == "TNGROUPSIN" || name == "TNGROUPCOS";
+        // The chromatic and solar-wind families keep their own accumulators
+        // (TNChromSignal / SWGPSignal; their postfit projections differ).
+        const bool is_chrom_fourier = name == "TNCHROMSIN" || name == "TNCHROMCOS";
+        const bool is_swgp_fourier = name == "SWGPSIN" || name == "SWGPCOS";
+        if (is_red_fourier || is_dm_fourier || is_band_fourier || is_group_fourier
+            || is_chrom_fourier || is_swgp_fourier) {
             NoiseParameters& fit_noise = model.noise();
-            std::vector<double>& signal =
-                is_dm_fourier ? fit_noise.tn_dm_signal : fit_noise.tn_red_signal;
+            std::vector<double>& signal = is_dm_fourier      ? fit_noise.tn_dm_signal
+                                          : is_chrom_fourier ? fit_noise.tn_chrom_signal
+                                          : is_swgp_fourier  ? fit_noise.swgp_signal
+                                                             : fit_noise.tn_red_signal;
             signal.resize(design.data_row_count(), 0.0);
             const std::size_t rows = design.data_row_count();
             for (std::size_t row = 0; row < rows; ++row) {
                 const std::size_t obs = design.observation_indices[row];
                 signal[obs] += design.columns[column_index].values[row] * val;
+            }
+            continue;
+        }
+
+        // --- NE_SW / NE_SW_SIN (t2UpdateFunc_simpleAdd) ----------------------
+        // NE_SW lives in the config; the fitted ParameterValue (and its
+        // error) is the storage. NE_SW_IFUNC updates arrive with that table.
+        if (name == "NE_SW" || name == "NE_SW_SIN") {
+            ParameterValue& value = mutable_parameter(model, name);
+            value.value += val;
+            value.is_set = true;
+            if (err >= 0) {
+                value.uncertainty = err;
+            }
+            if (name == "NE_SW") {
+                model.config().ne_sw = static_cast<double>(value.value);
             }
             continue;
         }
@@ -531,6 +587,56 @@ void subtract_tn_poly_family(TimingModel& model,
 
 } // namespace
 
+/// subtractSWGPMeanSW (t2fit.C:775-823): with NE_SW fitted, project the
+/// SWGP realisation onto the spherical solar-wind basis — one weighted
+/// one-parameter LS of SWGPSignal against spherical_solar_wind (weights =
+/// the inflated toaErr, since the reference whitens by obsn.toaErr here
+/// regardless of fitMode) — then add the fitted amplitude to NE_SW and
+/// remove the contribution from the realisation. With NE_SW unfitted the
+/// reference returns early (the mean stays in the realisation).
+void subtract_swgp_mean_sw(TimingModel& model,
+                           const std::vector<ToaInput>& toas,
+                           const std::vector<ToaCache>& caches)
+{
+    const ParameterValue* ne_sw = model.find_parameter("NE_SW");
+    if (ne_sw == nullptr || !ne_sw->is_fitted) {
+        return;
+    }
+    const NoiseParameters& noise = model.noise();
+    if (noise.swgp_signal.size() < toas.size()) {
+        return;
+    }
+    // Weighted one-parameter normal equations: (J^T W J) a = J^T W y with
+    // W = diag(1/err^2) — the whitened-array TKleastSquares call reduces to
+    // exactly this scalar solve.
+    double jt_wj = 0.0;
+    double jt_wy = 0.0;
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        if (toas[i].is_deleted) {
+            continue;
+        }
+        const double err = toas[i].toa_uncertainty_us * 1.0e-6;
+        if (err <= 0) {
+            continue;
+        }
+        const double basis = caches[i].spherical_solar_wind;
+        const double w = 1.0 / (err * err);
+        jt_wj += w * basis * basis;
+        jt_wy += w * basis * noise.swgp_signal[i];
+    }
+    if (jt_wj == 0.0) {
+        return;
+    }
+    const double amplitude = jt_wy / jt_wj;
+    ParameterValue& ne_sw_mutable = *model.find_parameter("NE_SW");
+    ne_sw_mutable.value += amplitude;
+    model.config().ne_sw = static_cast<double>(ne_sw_mutable.value);
+    NoiseParameters& mutable_noise = model.noise();
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        mutable_noise.swgp_signal[i] -= caches[i].spherical_solar_wind * amplitude;
+    }
+}
+
 void subtract_tn_poly(TimingModel& model,
                       const std::vector<ToaInput>& toas,
                       const std::vector<ToaCache>& caches)
@@ -566,6 +672,15 @@ void subtract_tn_poly(TimingModel& model,
             fitted.emplace_back(0, "DM");
         }
         subtract_tn_poly_family(model, noise, toas, caches, false, fitted);
+    }
+    // t2fit_postfit's chromatic branch: subtractTNPoly(param_cm) — the
+    // reference guards on nParams > 0 (fitted CM elements) and this driver
+    // runs only for param_f (with its +1 constant); with no fitted CM the
+    // branch is a no-op. Phametron does not carry CM columns yet (DEVIATIONS
+    // #37), so the guard always fires here — recorded, not silently skipped.
+    // The SWGP branch: subtractSWGPMeanSW.
+    if (noise.swgp_amp != 0 && noise.swgp_gam != 0) {
+        subtract_swgp_mean_sw(model, toas, caches);
     }
 }
 

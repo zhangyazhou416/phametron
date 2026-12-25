@@ -90,6 +90,12 @@ struct PulsarParConfig {
     /// block per file over the IFUNC table, the covariance Cholesky factor
     /// as the constraint rows.
     std::vector<std::string> ifunc_cov_files;
+    /// CONSTRAINT_EFACTOR (initialise.C default 1e15): multiplies the
+    /// standard (ifunc / dmmodel / tel) constraint weights.
+    double constraint_efactor = 1.0e15;
+    bool constrain_tel_dx = false; ///< CONSTRAIN TEL_DX (0/1/2 rows)
+    bool constrain_tel_dy = false;
+    bool constrain_tel_dz = false;
     bool all_glitch_fit = false; ///< TEMPO2 -allglitch (forceAlwaysFitForGlitches):
                                  ///< fit glitch params even outside the data span
     bool ecl_coord = false;      ///< ecliptic coordinate par (ELONG/ELAT family seen)

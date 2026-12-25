@@ -345,15 +345,46 @@ void register_core_descriptors(ParameterRegistry& registry)
     }
     {
         ParameterDescriptor d;
-        d.name = "NE_SW";
-        d.kind = ParamKind::Config;
-        d.units = "cm^-3";
-        d.description = "Solar wind electron density at 1 AU (spherical model)";
-        d.apply = [](TimingModel& model, const ParsedParLine& line) {
-            model.config().ne_sw =
-                static_cast<double>(parse_number_strict(line.value_text, "NE_SW value"));
+        // NE_SW (readValue into param_ne_sw): fittable — the column is the
+        // per-TOA spherical solar-wind prefactor. The value feeds both the
+        // ParameterValue (fit storage / update target) and the config field
+        // the residual path reads.
+        ParameterDescriptor ne_sw;
+        ne_sw.name = "NE_SW";
+        ne_sw.units = "cm^-3";
+        ne_sw.description = "Solar wind electron density at 1 AU (spherical model)";
+        ne_sw.apply = [](TimingModel& model, const ParsedParLine& line) {
+            const long_double value = parse_number_strict(line.value_text, "NE_SW value");
+            model.config().ne_sw = static_cast<double>(value);
+            ParameterValue stored;
+            stored.name = "NE_SW";
+            stored.value = value;
+            stored.is_set = true;
+            stored.is_fitted = line.fit_flag == 1;
+            stored.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(stored));
         };
-        registry.add(std::move(d));
+        registry.add(std::move(ne_sw));
+    }
+    {
+        // NE_SW_SIN (t2fit_solarwind.C): yearly solar-cycle modulation of
+        // the solar-wind density; the residual path adds
+        // -cos(2pi(sat-EPOCH)/PERIOD) * value * spherical_factor to tdis2.
+        ParameterDescriptor ne_sw_sin;
+        ne_sw_sin.name = "NE_SW_SIN";
+        ne_sw_sin.units = "cm^-3";
+        ne_sw_sin.description =
+            "Solar-cycle sinusoid amplitude of the solar-wind density";
+        ne_sw_sin.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue stored;
+            stored.name = "NE_SW_SIN";
+            stored.value = parse_number_strict(line.value_text, "NE_SW_SIN value");
+            stored.is_set = true;
+            stored.is_fitted = line.fit_flag == 1;
+            stored.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(stored));
+        };
+        registry.add(std::move(ne_sw_sin));
     }
     // DM: parsed and stored from M1 (dispersion physics lands with the DM
     // work; the value is available to components from here on).

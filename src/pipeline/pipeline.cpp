@@ -127,6 +127,7 @@ void stage_solar_system(const TimingModel& model,
             cache.roemer_seconds = 0.0;
             cache.shapiro_sun_seconds = 0.0;
             cache.barycentric_time_ready = true;
+            cache.spherical_solar_wind = 0.0; // dm_delays skips '@' TOAs
             if (static_cast<long long>(i) == traced_index) {
                 trace_add(cache,
                           "barycentric_time",
@@ -281,6 +282,11 @@ void stage_solar_system(const TimingModel& model,
                 : 0.0;
 
         // Solar wind (dm_delays.C tdis2, spherical model with NE_SW default 4).
+        const ParameterValue* ne_sw_sin_param = model.find_parameter("NE_SW_SIN");
+        const double ne_sw_sin_value =
+            ne_sw_sin_param != nullptr && ne_sw_sin_param->is_set
+                ? static_cast<double>(ne_sw_sin_param->value)
+                : 0.0;
         const SolarWindInput sw_input{ cache.psr_position,
                                        cache.sun_ssb,
                                        cache.earth_ssb,
@@ -291,9 +297,12 @@ void stage_solar_system(const TimingModel& model,
                                        input.observing_frequency_mhz * 1.0e6,
                                        model.config().dilate_freq,
                                        cache.einstein_rate,
-                                       model.config().ne_sw };
+                                       static_cast<double>(input.site_arrival_time.days),
+                                       model.config().ne_sw,
+                                       ne_sw_sin_value };
         const SolarWindResult sw = compute_solar_wind_delay(sw_input);
         cache.tdis2_seconds = sw.delay_seconds;
+        cache.spherical_solar_wind = sw.spherical_factor;
         // dm_delays.C:116: freqSSB = freqf (Hz, barycentric frame).
         cache.freq_ssb_hz = sw.observing_frequency_hz;
 
