@@ -59,6 +59,10 @@ struct IfuncState {
     std::vector<long_double> t; ///< table epochs (MJD)
     std::vector<long_double> v; ///< values (seconds)
     std::vector<long_double> e; ///< table errors
+    /// ifunc_weights: parser default 1.0 per row; computeConstraintWeights
+    /// resets them to 1/ifuncN when a fit carries constraints (textOutput.C
+    /// writes this array to ifunc.dat).
+    std::vector<long_double> weights;
 };
 
 /// DMMODEL DM/CM offset tables (dmoffsDM_* / dmoffsCM_*).
@@ -69,6 +73,11 @@ struct DmoffsState {
     std::vector<long_double> cm;
     std::vector<long_double> e_dm; ///< dmoffsDM_error
     std::vector<long_double> e_cm; ///< dmoffsCM_error
+    /// dmoffsDM_weight / dmoffsCM_weight: parser default 1.0; reset to
+    /// 1/nDM and 1/nCM by computeConstraintWeights when a fit has
+    /// constraints (written to <PSR>.dm / <PSR>.cm).
+    std::vector<long_double> dm_weights;
+    std::vector<long_double> cm_weights;
 };
 
 /// One telescope-position offset table (t/v/e per axis).

@@ -392,8 +392,8 @@ sinc 子空间与 F0 线性列近共线）；**DMMODEL F0 逐位一致**、表�
 6.3e-12 pc/cm³（被 ZERO 列吸收——[表均值, ZERO] 简并族的求解器分裂，
 物理等价）。CTEST 回归点：tests/unit/test_table.cpp。
 
-**待后续**：CONSTRAIN IFUNC_COV（协方差文件路径）、IFUNC_1/2 多项式阶、
-TELX 拟合列、QUAD_IFUNC、NE_SW_IFUNC。
+**后续已落地**：CONSTRAIN IFUNC_COV（M5q #36）、TELX 拟合列（M5r #37）、
+QUAD_IFUNC（M5z #53）、NE_SW_IFUNC（M5u #40）、侧输出文件（M5z #58）。
 
 ## G6-ecorr — ECORR/TNSECORR 逐 epoch jitter（M5o，g6_ecorr/）
 
@@ -1014,3 +1014,38 @@ DEVIATIONS #57：`base.par`（@ events 自转模型）配合：
 全部残差与参考逐值一致（≤1e-10）；directives out.tim 与参考 writeTim
 逐字节一致。CTEST 回归点：tests/unit/test_timfile.cpp（解析断言）与
 tests/unit/test_tim_golden.cpp（tim_golden）。
+
+## G6-OUTPUTS — 侧输出文件与诊断（M5z，g6_outputs/）
+
+DEVIATIONS #58：textOutput 的旁路文件与 `-writeres`/`-debug` 诊断：
+
+- `ref_ifunc_static.dat`（g6_ifunc/ifunc.par 静态表，权 1.000）/
+  `ref_ifunc_fit.dat`（g6_ifunccon/t2fit_ifunc_IFUNC.par 拟合后，权 0.200 +
+  拟合 V/E）；
+- `ref_px_dm.dat` / `ref_px_cm.dat`（g6_m5u/px.par 拟合后，权 0.5000）；
+- `ref_clockOffset.dat`（g6_small/co.par）、`ref_telescopeXYZ.dat`
+  （g6_tel/stl_earth.par）；
+- `ref_qifunc_global_covar.cvm` / `ref_qifunc_aplus_across.cvm`
+  （g7_global/global_qifunc.par 双脉冲星全局拟合：8 列 solve-order 相关矩阵 +
+  `# jj indexParam indexCounter label GLOBAL|<pulsar>`；QIFUNC_p 9 对协方差 +
+  `# globalNfit = 8`，仅 p==0 写）；
+- TempoNest meta：`nestlike_dm_fit.par`（DM 拟合变体）与
+  `ref_nestlike_*` / `ref_chrom_*` / `ref_swgp.meta`；
+  `chrom_cm_zero.par`（TNChromC 0 + CM 拟合，验证 TNChrom
+  subtractTNPoly(CM) 分支与 outE ×1e6 参考微秒白化 quirk）→
+  `ref_chrom_cm_zero_tnredcm_subtract.meta`；
+- `ref_qif_pc_fit_cvm.matrix`（g6_quad/qif_pc_fit.par `-debug` SVD 归一化
+  协方差下三角，逐行 abs ≤1e-5）。
+
+全部旁路文件与参考文本逐字节一致；全局相关矩阵非零项 rel ≤1e-5（参考 `%g`
+6 位打印底）、~1e-15 近零项绝对差 ≤5e-15。`adesign.matrix` / `awhite.res`
+按 TKfit QR 加速分支语义写出（安装参考二进制无 LAPACK 的 SVD 分支不产生，
+单测按增广系统内容断言）。CTEST 回归点：tests/unit/test_outputs.cpp
+（outputs_golden）与 tests/unit/test_fit.cpp（诊断格式）。参考命令：
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_tnfam/chrom.par \
+    tests/data/golden/g6_tnfam/coe.tim "$tmp"/ && cd "$tmp"
+tempo2 -f chrom.par coe.tim -writeres   # tnred*.meta
+ctest --preset debug -R outputs_golden
+```

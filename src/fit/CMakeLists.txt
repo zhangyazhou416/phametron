@@ -8,6 +8,7 @@ set(PHAMETRON_FIT_SOURCES
     covariance_model.cpp
     robust.cpp
     updates.cpp
+    output_files.cpp
 )
 add_library(phametron_fit ${PHAMETRON_FIT_SOURCES})
 add_library(phametron::fit ALIAS phametron_fit)

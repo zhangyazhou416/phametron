@@ -150,9 +150,25 @@ void match_jumps(const TimingModel& model,
 
 /// Apply solved updates to the model (TEMPO2 update-function semantics:
 /// per-parameter unit conversions and the F0 multiplicative form).
+/// `write_diagnostics` mirrors the reference's writeResiduals&4: the
+/// TempoNest Fourier update handlers emit tnred.meta / tnreddm.meta /
+/// swgp.meta at k==0 on their SIN column (t2fit_nestlike.C:336-458).
 void apply_parameter_updates(TimingModel& model,
                              const DesignMatrix& design,
-                             const FitSolution& solution);
+                             const FitSolution& solution,
+                             bool write_diagnostics = false);
+
+/// One solve-order column of a global fit (the reference's
+/// fitinfo.output.indexParam/indexCounter/indexPsr arrays). The output
+/// global_covar.cvm header walks these in solve order:
+/// `# jj indexParam indexCounter param_name GLOBAL|<pulsar>`.
+struct GlobalFitColumn {
+    std::string label;       ///< e.g. "param_f" (label_str[paramIndex])
+    int index_param = -1;    ///< reference enum label numeric value
+    int counter = 0;         ///< paramCounters entry
+    bool is_global = false;  ///< true: indexPsr == -1 (printed as GLOBAL)
+    std::string pulsar_name; ///< owning pulsar for local columns
+};
 
 /// Solve the multi-model (-global) fit: each design carries
 /// [locals..., globals...] columns (the globals marked is_global, LAST per
@@ -164,11 +180,14 @@ void apply_parameter_updates(TimingModel& model,
 struct GlobalFitSolution {
     FitSolution solution;
     std::vector<std::vector<std::size_t>> model_column_map;
+    /// Solve-order column metadata ([globals, model-0 locals, ...]).
+    std::vector<GlobalFitColumn> columns;
 };
 
 GlobalFitSolution solve_global_fit(const std::vector<DesignMatrix>& designs,
                                    bool rescale_by_chisq,
-                                   char robust = 0);
+                                   char robust = 0,
+                                   const std::vector<std::string>& pulsar_names = {});
 
 /// Postfit step of the TempoNest Fourier-GP fit (t2fit_postfit +
 /// subtractTNPoly, t2fit.C:560-745): with TNsubtractPoly&1 (the default),
@@ -180,7 +199,8 @@ GlobalFitSolution solve_global_fit(const std::vector<DesignMatrix>& designs,
 /// after apply_parameter_updates.
 void subtract_tn_poly(TimingModel& model,
                       const std::vector<ToaInput>& toas,
-                      const std::vector<ToaCache>& caches);
+                      const std::vector<ToaCache>& caches,
+                      bool write_diagnostics = false);
 
 /// Dump the design matrix to a text file: one `i j value white` line per
 /// cell, rows separated by blank lines (the `--dump-design` format).
@@ -196,6 +216,11 @@ struct FitColumnLabel {
 };
 FitColumnLabel fit_column_label(const DesignMatrix& design, std::size_t column_index);
 
+/// Numeric value of the reference tempo2.h `enum label` entry named by
+/// `label` ("param_ZERO" -> 163, "param_f" -> 2, ...). Used by the
+/// global_covar.cvm headers; -1 when the label is not a reference enum name.
+int reference_param_label_index(const std::string& label);
+
 /// The diagonal-whitened form of a design matrix (the non-GLS path):
 /// data rows divided by `errors`, constraint rows passed through raw.
 DesignMatrix whiten_design_diagonal(const DesignMatrix& design);
@@ -210,12 +235,18 @@ DesignMatrix whiten_design_diagonal(const DesignMatrix& design);
 ///   param.vals         `outP[i]` (%g)
 ///   cov.matrix         unscaled covariance (%g), when solution.covariance
 ///                      is populated
+///   adesign.matrix     `i j value` whitened data + raw constraint rows
+///                      (TKfit.C's QR acceleration branch, writeResiduals&2)
+///   awhite.res         `i value` whitened data + constraint RHS
+///   cvm.matrix         normalized lower triangle `%+.8f ` when `debug` and
+///                      the solver exposed a covariance (TKfit's debugFlag)
 /// `design` is the unwhitened system and `whitened` its whitened copy
 /// (diagonal errors or the -dcf Cholesky factor). Files are written into
 /// the current working directory, matching the reference.
 void write_fit_diagnostic_files(const DesignMatrix& design,
                                 const DesignMatrix& whitened,
-                                const FitSolution& solution);
+                                const FitSolution& solution,
+                                bool debug = false);
 
 /// Write only param.labels (t2fit.C writes it before whitening; used by the
 /// -global path where no per-pulsar diagnostic solve exists).

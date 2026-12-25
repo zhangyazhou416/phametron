@@ -226,7 +226,7 @@ int main()
             return std::string(getcwd(buffer.data(), buffer.size()));
         }();
         CHECK(chdir(dir) == 0);
-        write_fit_diagnostic_files(design, whitened, sol);
+        write_fit_diagnostic_files(design, whitened, sol, true);
 
         auto read_all = [](const char* path) {
             std::ifstream in(path);
@@ -332,6 +332,60 @@ int main()
                 const double expected = std::sqrt(std::fabs(cov[j][j])) * rescale;
                 CHECK(std::fabs(expected - sol.uncertainties[j])
                       <= 1e-5 * std::fabs(sol.uncertainties[j]) + 1e-12);
+            }
+        }
+        // adesign.matrix / awhite.res: whitened data rows followed by the
+        // raw constraint row (TKfit's augmented QR system).
+        {
+            std::istringstream in(read_all("adesign.matrix"));
+            std::string line;
+            for (std::size_t i = 0; i < 5; ++i) {
+                for (std::size_t j = 0; j < 3; ++j) {
+                    std::getline(in, line);
+                    std::istringstream cell(line);
+                    std::size_t ii = 99, jj = 99;
+                    double value = 0;
+                    CHECK(static_cast<bool>(cell >> ii >> jj >> value));
+                    CHECK(ii == i && jj == j);
+                    const double expected = i < 4 ? whitened.columns[j].values[i]
+                                                  : design.columns[j].values[i];
+                    CHECK(std::fabs(value - expected)
+                          <= 1e-5 * std::fabs(expected) + 1e-12);
+                }
+                CHECK(std::getline(in, line));
+                CHECK(line.empty());
+            }
+        }
+        {
+            std::istringstream in(read_all("awhite.res"));
+            std::string line;
+            for (std::size_t i = 0; i < 5; ++i) {
+                std::getline(in, line);
+                std::istringstream cell(line);
+                std::size_t ii = 99;
+                double value = 0;
+                CHECK(static_cast<bool>(cell >> ii >> value));
+                CHECK(ii == i);
+                const double expected =
+                    i < 4 ? whitened.residuals[i] : design.residuals[i];
+                CHECK(std::fabs(value - expected) <= 1e-5 * std::fabs(expected) + 1e-12);
+            }
+        }
+        // cvm.matrix (-debug): normalized covariance lower triangle.
+        {
+            std::istringstream in(read_all("cvm.matrix"));
+            std::string line;
+            for (std::size_t i = 0; i < 3; ++i) {
+                CHECK(std::getline(in, line));
+                std::istringstream row(line);
+                for (std::size_t j = 0; j <= i; ++j) {
+                    double value = 0;
+                    CHECK(static_cast<bool>(row >> value));
+                    const double expected = sol.covariance[i * 3 + j]
+                                            / std::sqrt(sol.covariance[i * 3 + i]
+                                                        * sol.covariance[j * 3 + j]);
+                    CHECK(std::fabs(value - expected) <= 1e-7);
+                }
             }
         }
         CHECK(chdir(old_cwd.c_str()) == 0);

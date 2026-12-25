@@ -11,6 +11,7 @@
 #include "phametron/model/ifunc_table.hpp"
 #include "phametron/model/quad.hpp"
 #include "phametron/model/shapelet.hpp"
+#include "phametron/model/spindown.hpp"
 #include "phametron/model/wave.hpp"
 
 #include "internal/log_macros.hpp"
@@ -51,9 +52,80 @@ void add_value(TimingModel& model, const std::string& name, double value, double
 
 } // namespace
 
+namespace {
+
+/// double prefit value of a canonical parameter (reference
+/// psr.param[...].prefit[k]); 0 when the parameter was never set.
+double saved_prefit(const TimingModel& model, const char* name)
+{
+    const ParameterValue* parameter = model.find_parameter(name);
+    return parameter != nullptr ? static_cast<double>(parameter->prefit_value) : 0.0;
+}
+
+/// t2UpdateFunc_nestlike_red's tnred.meta block (writeResiduals&4).
+void write_tnred_meta(const TimingModel& model)
+{
+    const double maxtspan = static_cast<double>(model.numeric_or("FINISH", 0.0L)
+                                                - model.numeric_or("START", 0.0L));
+    const double red_flow = std::pow(10.0, model.noise().tn_red_flow);
+    const double freq = red_flow * 1.0 / maxtspan;
+    std::FILE* out = std::fopen("tnred.meta", "w");
+    if (out == nullptr) {
+        return;
+    }
+    std::fprintf(out, "RED_OMEGA %lg\n", freq * 2.0 * M_PI);
+    std::fprintf(out,
+                 "RED_EPOCH %lg\n",
+                 static_cast<double>(model.numeric_or("PEPOCH", 0.0L)));
+    std::fclose(out);
+}
+
+/// t2UpdateFunc_nestlike_red_dm / _red_chrom's shared tnreddm.meta block.
+void write_tnreddm_meta(const TimingModel& model)
+{
+    const double maxtspan = static_cast<double>(model.numeric_or("FINISH", 0.0L)
+                                                - model.numeric_or("START", 0.0L));
+    const double freq = 1.0 / maxtspan;
+    std::FILE* out = std::fopen("tnreddm.meta", "w");
+    if (out == nullptr) {
+        return;
+    }
+    std::fprintf(out, "REDDM_OMEGA %lg\n", freq * 2.0 * M_PI);
+    std::fprintf(out,
+                 "REDDM_EPOCH %lg\n",
+                 static_cast<double>(model.numeric_or("PEPOCH", 0.0L)));
+    std::fprintf(out,
+                 "REDDM_DMEPOCH %lg\n",
+                 static_cast<double>(model.numeric_or("DMEPOCH", 0.0L)));
+    std::fprintf(out, "REDDM_DM %lg\n", saved_prefit(model, "DM"));
+    std::fprintf(out, "REDDM_DM1 %lg\n", saved_prefit(model, "DM1"));
+    std::fprintf(out, "REDDM_DM2 %lg\n", saved_prefit(model, "DM2"));
+    std::fclose(out);
+}
+
+/// t2UpdateFunc_nestlike_swgp's swgp.meta block.
+void write_swgp_meta(const TimingModel& model)
+{
+    const double maxtspan = static_cast<double>(model.numeric_or("FINISH", 0.0L)
+                                                - model.numeric_or("START", 0.0L));
+    const double freq = 1.0 / maxtspan;
+    std::FILE* out = std::fopen("swgp.meta", "w");
+    if (out == nullptr) {
+        return;
+    }
+    std::fprintf(out, "SWGP_OMEGA %lg\n", freq * 2.0 * M_PI);
+    std::fprintf(out,
+                 "SWGP_EPOCH %lg\n",
+                 static_cast<double>(model.numeric_or("PEPOCH", 0.0L)));
+    std::fclose(out);
+}
+
+} // namespace
+
 void apply_parameter_updates(TimingModel& model,
                              const DesignMatrix& design,
-                             const FitSolution& solution)
+                             const FitSolution& solution,
+                             bool write_diagnostics)
 {
     // Column 0 is the DC offset: TEMPO2 stores it in psr.offset for the
     // summary print and never applies it to any parameter.
@@ -868,6 +940,20 @@ void apply_parameter_updates(TimingModel& model,
         const bool is_swgp_fourier = name == "SWGPSIN" || name == "SWGPCOS";
         if (is_red_fourier || is_dm_fourier || is_band_fourier || is_group_fourier
             || is_chrom_fourier || is_swgp_fourier) {
+            // -writeres/-debug (writeResiduals&4): the nestlike update
+            // functions write their frequency/epoch metadata at k==0 on the
+            // SIN column (t2fit_nestlike.C:336-458).
+            if (write_diagnostics && column.element == 0) {
+                if (name == "TNREDSIN") {
+                    write_tnred_meta(model);
+                } else if (name == "TNREDDMSIN") {
+                    write_tnreddm_meta(model);
+                } else if (name == "TNCHROMSIN") {
+                    write_tnreddm_meta(model);
+                } else if (name == "SWGPSIN") {
+                    write_swgp_meta(model);
+                }
+            }
             NoiseParameters& fit_noise = model.noise();
             std::vector<double>& signal = is_dm_fourier      ? fit_noise.tn_dm_signal
                                           : is_chrom_fourier ? fit_noise.tn_chrom_signal
@@ -920,18 +1006,25 @@ void apply_parameter_updates(TimingModel& model,
 
 namespace {
 
+enum class SubtractTnFamily {
+    Red, ///< param_f   (t2FitFunc_stdFreq + constant)
+    Dm,  ///< param_dm  (t2FitFunc_stdDm)
+    Cm,  ///< param_cm  (t2FitFunc_stdCm)
+};
+
 /// One family's postfit projection: refit <fit columns> + [constant] against
 /// the accumulated realisation (whitened by the TOA errors), apply the
 /// solution to the parameters, and remove the projection from the
 /// realisation. Verbatim subtractTNPoly(t2fit.C:605-745) behaviour for one
 /// param label; `fitted_names` maps the fitted k's to update-dispatch names
-/// (F0/F1/DM) in k order.
+/// (F0/F1/DM/CM...) in k order.
 void subtract_tn_poly_family(TimingModel& model,
                              NoiseParameters& noise,
                              const std::vector<ToaInput>& toas,
                              const std::vector<ToaCache>& caches,
-                             bool red_family,
-                             const std::vector<std::pair<int, std::string>>& fitted_names)
+                             SubtractTnFamily family,
+                             const std::vector<std::pair<int, std::string>>& fitted_names,
+                             bool write_diagnostics)
 {
     // Fit rows: t2Fit_getFitData's selection (the bounds were written back
     // by build_design_matrix, so they are set here).
@@ -971,12 +1064,13 @@ void subtract_tn_poly_family(TimingModel& model,
         return;
     }
 
-    // Design: one column per fitted k (stdFreq/stdDm conventions), plus the
-    // constant term for the spin family (t2fit.C:658-666).
+    // Design: one column per fitted k (stdFreq/stdDm/stdCm conventions),
+    // plus the constant term for the spin family (t2fit.C:658-666).
     DesignMatrix design;
     design.residuals.resize(rows.size());
     design.errors.resize(rows.size());
     design.observation_indices = rows;
+    const bool red_family = family == SubtractTnFamily::Red;
     const int family_column_base = static_cast<int>(fitted_names.size());
     const int ncolumns = family_column_base + (red_family ? 1 : 0);
     for (int j = 0; j < ncolumns; ++j) {
@@ -992,13 +1086,20 @@ void subtract_tn_poly_family(TimingModel& model,
             const std::size_t obs = rows[r];
             const double x = static_cast<double>(caches[obs].barycentric_arrival_time.days
                                                  - model.numeric_or("PEPOCH", 0.0L));
-            if (red_family) {
-                column.values[r] =
-                    is_constant ? 1.0 : fit_column_std_freq(model, x, column.element);
+            if (is_constant) {
+                column.values[r] = 1.0;
+            } else if (family == SubtractTnFamily::Red) {
+                column.values[r] = fit_column_std_freq(model, x, column.element);
+            } else if (family == SubtractTnFamily::Dm) {
+                column.values[r] = column.element == 0
+                                       ? fit_column_std_dm(caches[obs])
+                                       : fit_column_std_dm_k(model,
+                                                             toas[obs],
+                                                             caches[obs],
+                                                             column.element);
             } else {
-                ColumnContext ctx{ model, toas[obs], caches[obs], std::string("DM"),
-                                   obs,   x };
-                column.values[r] = fit_column_value(ColumnFamily::Std, ctx);
+                column.values[r] =
+                    fit_column_std_cm(model, toas[obs], caches[obs], column.element);
             }
         }
         design.columns.push_back(std::move(column));
@@ -1007,11 +1108,51 @@ void subtract_tn_poly_family(TimingModel& model,
     for (std::size_t r = 0; r < rows.size(); ++r) {
         const std::size_t obs = rows[r];
         design.residuals[r] =
-            red_family ? noise.tn_red_signal[obs] : noise.tn_dm_signal[obs];
+            family == SubtractTnFamily::Red
+                ? noise.tn_red_signal[obs]
+                : (family == SubtractTnFamily::Dm ? noise.tn_dm_signal[obs]
+                                                  : noise.tn_chrom_signal[obs]);
         design.errors[r] = toas[obs].toa_uncertainty_us * 1.0e-6;
     }
 
     const FitSolution solution = solve_least_squares_svd(design, false);
+
+    // -writeres/-debug (writeResiduals&4): tnred[_dm|_cm]_subtract.meta
+    // records the projected amplitudes/errors for each fitted element
+    // (t2fit.C:714-759). The reference opens the file after the solve and
+    // before the update loop (an empty fit list still leaves an empty file
+    // for the always-run spin family).
+    std::FILE* metafile = nullptr;
+    const char* meta_label =
+        family == SubtractTnFamily::Red
+            ? "param_f"
+            : (family == SubtractTnFamily::Dm ? "param_dm" : "param_cm");
+    if (write_diagnostics) {
+        const char* meta_name =
+            family == SubtractTnFamily::Red
+                ? "tnred_subtract.meta"
+                : (family == SubtractTnFamily::Dm ? "tnreddm_subtract.meta"
+                                                  : "tnredcm_subtract.meta");
+        metafile = std::fopen(meta_name, "w");
+    }
+    for (std::size_t j = 0; j < fitted_names.size(); ++j) {
+        if (metafile != nullptr) {
+            // Reference whitening in subtractTNPoly divides both the
+            // realisation and the design columns by obsn.toaErr in
+            // MICROSECONDS while the realisation stays in seconds, so its
+            // covariance (outE) is 1e6 times the seconds-based uncertainty
+            // phametron's solver reports (outP is scale-invariant).
+            std::fprintf(metafile,
+                         "%s %d %lg %lg\n",
+                         meta_label,
+                         fitted_names[j].first,
+                         solution.updates[j],
+                         solution.uncertainties[j] * 1.0e6);
+        }
+    }
+    if (metafile != nullptr) {
+        std::fclose(metafile);
+    }
 
     // Apply the fitted-parameter updates in k order (the constant term's
     // solution is discarded — t2fit.C's update loop walks param fitFlags).
@@ -1029,7 +1170,11 @@ void subtract_tn_poly_family(TimingModel& model,
     apply_parameter_updates(model, update_design, update_solution);
 
     // Remove the projected polynomial from the stored realisation.
-    std::vector<double>& signal = red_family ? noise.tn_red_signal : noise.tn_dm_signal;
+    std::vector<double>& signal =
+        family == SubtractTnFamily::Red
+            ? noise.tn_red_signal
+            : (family == SubtractTnFamily::Dm ? noise.tn_dm_signal
+                                              : noise.tn_chrom_signal);
     for (std::size_t j = 0; j < fitted_names.size(); ++j) {
         const FitColumn& column = design.columns[static_cast<std::size_t>(j)];
         const double out = solution.updates[j];
@@ -1042,9 +1187,8 @@ void subtract_tn_poly_family(TimingModel& model,
 } // namespace
 
 /// subtractSWGPMeanSW (t2fit.C:775-823): with NE_SW fitted, project the
-/// SWGP realisation onto the spherical solar-wind basis — one weighted
-/// one-parameter LS of SWGPSignal against spherical_solar_wind (weights =
-/// the inflated toaErr, since the reference whitens by obsn.toaErr here
+/// SWGP realisation onto the spherical solar-wind basis (weights = the
+/// inflated toaErr, since the reference whitens by obsn.toaErr here
 /// regardless of fitMode) — then add the fitted amplitude to NE_SW and
 /// remove the contribution from the realisation. With NE_SW unfitted the
 /// reference returns early (the mean stays in the realisation).
@@ -1093,7 +1237,8 @@ void subtract_swgp_mean_sw(TimingModel& model,
 
 void subtract_tn_poly(TimingModel& model,
                       const std::vector<ToaInput>& toas,
-                      const std::vector<ToaCache>& caches)
+                      const std::vector<ToaCache>& caches,
+                      bool write_diagnostics)
 {
     NoiseParameters& noise = model.noise();
     if (noise.tn_red_signal.size() < toas.size()) {
@@ -1102,39 +1247,74 @@ void subtract_tn_poly(TimingModel& model,
     if (noise.tn_dm_signal.size() < toas.size()) {
         noise.tn_dm_signal.resize(toas.size(), 0.0);
     }
+    if (noise.tn_chrom_signal.size() < toas.size()) {
+        noise.tn_chrom_signal.resize(toas.size(), 0.0);
+    }
     const std::uint64_t postfit_flag = noise.tn_subtract_poly & 1;
 
-    // t2fit_postfit: red noise family (param_f: stdFreq columns + constant,
-    // t2UpdateFunc_stdFreq), then the DM family (param_dm: stdDm column,
-    // t2UpdateFunc_simpleAdd).
+    // t2fit_postfit (t2fit.C:585-618): red family, DM family, SWGP mean
+    // projection, then the chromatic CM family. Each subtractTNPoly call is
+    // gated by TNsubtractPoly&1 internally; param_f always solves (its
+    // constant term gives nParams >= 1), DM/CM only when an element is
+    // fitted (the reference's `nParams > 0 || param==param_f` guard).
     if (noise.tn_red_amp != 0 && noise.tn_red_gam != 0 && postfit_flag != 0U) {
         std::vector<std::pair<int, std::string>> fitted;
-        if (model.find_parameter("F0") != nullptr
-            && model.find_parameter("F0")->is_fitted) {
-            fitted.emplace_back(0, "F0");
+        for (int k = 0; k < kMaxFrequencyDerivatives; ++k) {
+            const std::string name = "F" + std::to_string(k);
+            const ParameterValue* parameter = model.find_parameter(name);
+            if (parameter != nullptr && parameter->is_fitted) {
+                fitted.emplace_back(k, name);
+            }
         }
-        if (model.find_parameter("F1") != nullptr
-            && model.find_parameter("F1")->is_fitted) {
-            fitted.emplace_back(1, "F1");
-        }
-        subtract_tn_poly_family(model, noise, toas, caches, true, fitted);
+        subtract_tn_poly_family(model,
+                                noise,
+                                toas,
+                                caches,
+                                SubtractTnFamily::Red,
+                                fitted,
+                                write_diagnostics);
     }
     if (noise.tn_dm_amp != 0 && noise.tn_dm_gam != 0 && postfit_flag != 0U) {
         std::vector<std::pair<int, std::string>> fitted;
-        if (model.find_parameter("DM") != nullptr
-            && model.find_parameter("DM")->is_fitted) {
-            fitted.emplace_back(0, "DM");
+        for (int k = 0; k < 10; ++k) {
+            const std::string name = k == 0 ? "DM" : "DM" + std::to_string(k);
+            const ParameterValue* parameter = model.find_parameter(name);
+            if (parameter != nullptr && parameter->is_fitted) {
+                fitted.emplace_back(k, name);
+            }
         }
-        subtract_tn_poly_family(model, noise, toas, caches, false, fitted);
+        if (!fitted.empty()) {
+            subtract_tn_poly_family(model,
+                                    noise,
+                                    toas,
+                                    caches,
+                                    SubtractTnFamily::Dm,
+                                    fitted,
+                                    write_diagnostics);
+        }
     }
-    // t2fit_postfit's chromatic branch: subtractTNPoly(param_cm) — the
-    // reference guards on nParams > 0 (fitted CM elements) and this driver
-    // runs only for param_f (with its +1 constant); with no fitted CM the
-    // branch is a no-op. Phametron does not carry CM columns yet (DEVIATIONS
-    // #37), so the guard always fires here — recorded, not silently skipped.
-    // The SWGP branch: subtractSWGPMeanSW.
     if (noise.swgp_amp != 0 && noise.swgp_gam != 0) {
         subtract_swgp_mean_sw(model, toas, caches);
+    }
+    if (noise.tn_chrom_amp != 0 && noise.tn_chrom_gam != 0 && noise.tn_chrom_idx != 0
+        && postfit_flag != 0U) {
+        std::vector<std::pair<int, std::string>> fitted;
+        for (int k = 0; k < 10; ++k) {
+            const std::string name = k == 0 ? "CM" : "CM" + std::to_string(k);
+            const ParameterValue* parameter = model.find_parameter(name);
+            if (parameter != nullptr && parameter->is_fitted) {
+                fitted.emplace_back(k, name);
+            }
+        }
+        if (!fitted.empty()) {
+            subtract_tn_poly_family(model,
+                                    noise,
+                                    toas,
+                                    caches,
+                                    SubtractTnFamily::Cm,
+                                    fitted,
+                                    write_diagnostics);
+        }
     }
 }
 

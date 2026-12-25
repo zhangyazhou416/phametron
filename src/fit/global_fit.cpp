@@ -17,7 +17,8 @@ namespace phametron {
 
 GlobalFitSolution solve_global_fit(const std::vector<DesignMatrix>& designs,
                                    bool rescale_by_chisq,
-                                   char robust)
+                                   char robust,
+                                   const std::vector<std::string>& pulsar_names)
 {
     if (designs.empty()) {
         PHAMETRON_THROW(InvalidState, "global fit: no models");
@@ -180,6 +181,37 @@ GlobalFitSolution solve_global_fit(const std::vector<DesignMatrix>& designs,
                                                                SolverKind::Svd,
                                                                robust)
                                   : solve_least_squares_svd(assembled, rescale_by_chisq);
+
+    // Solve-order column metadata for global_covar.cvm / aplus_across.cvm
+    // (the reference's fitinfo.output.indexParam/indexCounter/indexPsr):
+    // globals first (indexPsr == -1), then each model's locals.
+    result.columns.reserve(total_params);
+    {
+        const std::size_t lead_locals = designs[0].columns.size() - n_globals;
+        for (std::size_t c = 0; c < n_globals; ++c) {
+            const FitColumnLabel label = fit_column_label(designs[0], lead_locals + c);
+            result.columns.push_back(
+                GlobalFitColumn{ label.label,
+                                 reference_param_label_index(label.label),
+                                 label.counter,
+                                 true,
+                                 std::string() });
+        }
+        for (std::size_t m = 0; m < designs.size(); ++m) {
+            const std::size_t n_locals = designs[m].columns.size() - n_globals;
+            const std::string pulsar_name =
+                m < pulsar_names.size() ? pulsar_names[m] : std::string();
+            for (std::size_t j = 0; j < n_locals; ++j) {
+                const FitColumnLabel label = fit_column_label(designs[m], j);
+                result.columns.push_back(
+                    GlobalFitColumn{ label.label,
+                                     reference_param_label_index(label.label),
+                                     label.counter,
+                                     false,
+                                     pulsar_name });
+            }
+        }
+    }
     return result;
 }
 

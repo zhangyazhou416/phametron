@@ -206,6 +206,12 @@ int main(int argc, char** argv)
             for (std::size_t m = 0; m < session.size(); ++m) {
                 session[m].model.config().global_first_model = (m == 0);
             }
+            // solve_global_fit's column metadata carries the pulsar name
+            // for each local column (global_covar.cvm headers).
+            std::vector<std::string> session_names(session.size());
+            for (std::size_t m = 0; m < session.size(); ++m) {
+                session_names[m] = session[m].model.config().pulsar_name;
+            }
             if (options.list_params) {
                 for (SessionModel& entry : session) {
                     phametron::cli::print_parameter_listing(entry.model,
@@ -214,6 +220,7 @@ int main(int argc, char** argv)
                 }
             }
 
+            std::unique_ptr<phametron::GlobalFitSolution> last_global_solution;
             bool do_fit =
                 !options.nofit && phametron::has_fitted_parameters(session[0].model);
             if (!do_fit && options.nofit && !session[0].model.config().f_jump_flag.empty()
@@ -258,9 +265,14 @@ int main(int argc, char** argv)
                     const bool global_rescale =
                         !session[0].model.config().weighted_fit || !options.norescale;
                     const phametron::GlobalFitSolution global =
-                        phametron::solve_global_fit(std::move(designs),
+                        phametron::solve_global_fit(designs,
                                                     global_rescale,
-                                                    session[0].model.config().robust);
+                                                    session[0].model.config().robust,
+                                                    session_names);
+                    if (iteration + 1 == nits) {
+                        last_global_solution =
+                            std::make_unique<phametron::GlobalFitSolution>(global);
+                    }
                     for (std::size_t m = 0; m < session.size(); ++m) {
                         SessionModel& entry = session[m];
                         phametron::FitSolution mapped;
@@ -277,10 +289,12 @@ int main(int argc, char** argv)
                         mapped.nparams = global.solution.nparams;
                         phametron::apply_parameter_updates(entry.model,
                                                            designs[m],
-                                                           mapped);
+                                                           mapped,
+                                                           options.writeres_flag);
                         phametron::subtract_tn_poly(entry.model,
                                                     entry.tim.toas,
-                                                    entry.caches);
+                                                    entry.caches,
+                                                    options.writeres_flag);
                     }
                 }
             }
@@ -319,10 +333,14 @@ int main(int argc, char** argv)
                 if (!model_options.outpar_path.empty() && session.size() > 1) {
                     model_options.outpar_path += "_" + std::to_string(m + 1);
                 }
+                phametron::cli::GlobalOutputContext global_output;
+                global_output.solution = (m == 0) ? last_global_solution.get() : nullptr;
+                global_output.first_model = (m == 0);
                 phametron::cli::write_outputs(entry.model,
                                               entry.tim,
                                               entry.caches,
-                                              model_options);
+                                              model_options,
+                                              &global_output);
             }
         } catch (const phametron::Error&) {
             ++session_failures;
@@ -498,16 +516,25 @@ int main(int argc, char** argv)
                         // TKfit.C's writeResiduals block: param.labels,
                         // prefit.res, design.matrix, constraints.matrix,
                         // postfit.res, param.vals, cov.matrix.
-                        phametron::write_fit_diagnostic_files(design, whitened, solution);
+                        phametron::write_fit_diagnostic_files(design,
+                                                              whitened,
+                                                              solution,
+                                                              options.debug);
                         PHAMETRON_LOG_INFO("cli",
                                            "wrote -writeres diagnostics to the "
                                            "current directory");
                     }
-                    phametron::apply_parameter_updates(model, design, solution);
+                    phametron::apply_parameter_updates(model,
+                                                       design,
+                                                       solution,
+                                                       options.writeres_flag);
                     // t2fit_postfit: the Fourier-GP realisation's polynomial
                     // projection leaves F0/F1/DM before the next iteration's
                     // residuals (and the reported post-fit values).
-                    phametron::subtract_tn_poly(model, tim.toas, caches);
+                    phametron::subtract_tn_poly(model,
+                                                tim.toas,
+                                                caches,
+                                                options.writeres_flag);
                 }
                 // post-fit residuals at the updated parameters. -pre keeps
                 // the pre-fit residuals (tempo2.C:617 onlypre skips the

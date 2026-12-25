@@ -33,6 +33,22 @@ double fit_column_std_position(const TimingModel& model,
                                const ToaCache& cache,
                                const std::string& canonical_name);
 
+/// t2FitFunc_stdDm k = 0 (the constant DM column).
+double fit_column_std_dm(const ToaCache& cache);
+
+/// t2FitFunc_stdDm k >= 1 (DM1..DM9 derivative columns).
+double fit_column_std_dm_k(const TimingModel& model,
+                           const ToaInput& toa,
+                           const ToaCache& cache,
+                           int k);
+
+/// t2FitFunc_stdCm: chromatic frequency power law times the DM-style
+/// derivative series (k = 0 is CM, k >= 1 is CM1..CM9).
+double fit_column_std_cm(const TimingModel& model,
+                         const ToaInput& toa,
+                         const ToaCache& cache,
+                         int k);
+
 // ---------------------------------------------------------------------------
 // Table-driven column dispatch (t2fit.C fillFitInfo's param->derivative
 // switch, table-shaped): every fitted parameter maps to one family, and

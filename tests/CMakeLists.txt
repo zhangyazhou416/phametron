@@ -331,3 +331,13 @@ target_link_libraries(test_tim_golden PRIVATE
     phametron_warnings
 )
 add_test(NAME tim_golden COMMAND test_tim_golden)
+
+add_executable(test_outputs unit/test_outputs.cpp)
+target_compile_definitions(test_outputs PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_outputs PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME outputs_golden COMMAND test_outputs)

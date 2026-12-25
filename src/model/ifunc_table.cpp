@@ -423,10 +423,12 @@ bool apply_table_line(const std::string& upper_name,
             table.t.resize(static_cast<std::size_t>(number), 0.0L);
             table.v.resize(static_cast<std::size_t>(number), 0.0L);
             table.e.resize(static_cast<std::size_t>(number), 0.0L);
+            table.weights.resize(static_cast<std::size_t>(number), 1.0L);
         }
         table.t[static_cast<std::size_t>(number) - 1] = t;
         table.v[static_cast<std::size_t>(number) - 1] = v;
         table.e[static_cast<std::size_t>(number) - 1] = e;
+        table.weights[static_cast<std::size_t>(number) - 1] = 1.0L;
         return true;
     }
 
@@ -440,11 +442,13 @@ bool apply_table_line(const std::string& upper_name,
             tables.dm.push_back(v);
             tables.e_dm.push_back(0.0L); // readParfile stores 0 (the file
                                          // err lands in the CM slot)
+            tables.dm_weights.push_back(1.0L);
         }
         if (upper_name != "_DM") {
             tables.cm_mjd.push_back(t);
             tables.cm.push_back(upper_name == "DMOFF" ? 0.0L : v);
             tables.e_cm.push_back(upper_name == "DMOFF" ? 0.0L : e);
+            tables.cm_weights.push_back(1.0L);
         }
         return true;
     }

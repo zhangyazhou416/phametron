@@ -231,6 +231,38 @@ double fit_column_std_dm_k(const TimingModel& model,
            / series_factor;
 }
 
+/// t2FitFunc_stdCm (t2fit_stdFitFuncs.C:217-234): chromatic frequency
+/// power law (freqSSB/1.4e9)^(-TNChromIdx) times the DM-style derivative
+/// series (yrs^k/k! for TAYLOR, yrs^k for POLY); obsn.freq == 0 is the
+/// infinite-frequency no-op guard.
+double fit_column_std_cm(const TimingModel& model,
+                         const ToaInput& toa,
+                         const ToaCache& cache,
+                         int k)
+{
+    if (toa.observing_frequency_mhz == 0) {
+        return 0.0;
+    }
+    const long_double base =
+        1.0L / powl(cache.freq_ssb_hz / 1.4e9, model.noise().tn_chrom_idx);
+    if (k == 0) {
+        return static_cast<double>(base);
+    }
+    double series_factor = 1.0;
+    if (!model.config().dm_series_poly) {
+        for (int i = 1; i <= k; ++i) {
+            series_factor *= i;
+        }
+    }
+    const ParameterValue* dmepoch = model.find_parameter("DMEPOCH");
+    const long_double epoch = (dmepoch != nullptr && dmepoch->is_set)
+                                  ? dmepoch->value
+                                  : model.spin_reference_epoch().days;
+    const double yrs =
+        static_cast<double>((toa.site_arrival_time.days - epoch) / 365.25L);
+    return static_cast<double>(base * pow(yrs, k) / series_factor);
+}
+
 /// t2FitFunc_dmsinusoids (t2fit_dmother.C:46-59): the annual DM sinusoid
 /// column — long-double 1/(DM_CONST·pow(freqSSB/1e6, 2)) times
 /// sin/cos(2·pi/365.25·(sat − DMEPOCH)) (long-double trig; DMEPOCH defaults
@@ -1198,28 +1230,7 @@ double fit_column_value(ColumnFamily family, const ColumnContext& ctx)
             || (name.size() > 2 && name.rfind("CM", 0) == 0
                 && all_digits(name.substr(2)))) {
             const int k = name == "CM" ? 0 : std::stoi(name.substr(2));
-            if (ctx.toa.observing_frequency_mhz == 0) {
-                return 0.0;
-            }
-            const long_double base =
-                1.0L
-                / powl(ctx.cache.freq_ssb_hz / 1.4e9, ctx.model.noise().tn_chrom_idx);
-            if (k == 0) {
-                return static_cast<double>(base);
-            }
-            double series_factor = 1.0;
-            if (!ctx.model.config().dm_series_poly) {
-                for (int i = 1; i <= k; ++i) {
-                    series_factor *= i;
-                }
-            }
-            const ParameterValue* dmepoch = ctx.model.find_parameter("DMEPOCH");
-            const long_double epoch = (dmepoch != nullptr && dmepoch->is_set)
-                                          ? dmepoch->value
-                                          : ctx.model.spin_reference_epoch().days;
-            const double yrs =
-                static_cast<double>((ctx.toa.site_arrival_time.days - epoch) / 365.25L);
-            return static_cast<double>(base * pow(yrs, k) / series_factor);
+            return fit_column_std_cm(ctx.model, ctx.toa, ctx.cache, k);
         }
         // CHROMX_#### (t2FitFunc_chromx, t2fit_dmother.C:25-36): inside
         // (CHROMXR1_n, CHROMXR2_n) the weight is
@@ -3119,6 +3130,31 @@ DesignMatrix build_design_matrix(TimingModel& model,
                 static_cast<int>(j) == row.matched_column ? row.weight : 0.0);
         }
     }
+    // computeConstraintWeights (constraints.C:249-258): the reference calls
+    // it whenever the fit has any constraints (classical or nestlike
+    // prior); with CONSTRAINT_WEIGHTS undefined it simply resets the
+    // IFUNC/DMMODEL table weights to uniform 1/N. textOutput.C writes those
+    // arrays to ifunc.dat / <PSR>.dm / <PSR>.cm. With no constraints the
+    // parser defaults (1.0) survive.
+    if (design.residuals.size() > design.data_row_count()) {
+        IfuncState& ifunc_table = model.ifunc_table();
+        if (!ifunc_table.t.empty()) {
+            ifunc_table.weights.assign(
+                ifunc_table.t.size(),
+                1.0L / static_cast<long_double>(ifunc_table.t.size()));
+        }
+        DmoffsState& dm_table = model.dmoffs_table();
+        if (!dm_table.dm_mjd.empty()) {
+            dm_table.dm_weights.assign(
+                dm_table.dm_mjd.size(),
+                1.0L / static_cast<long_double>(dm_table.dm_mjd.size()));
+        }
+        if (!dm_table.cm_mjd.empty()) {
+            dm_table.cm_weights.assign(
+                dm_table.cm_mjd.size(),
+                1.0L / static_cast<long_double>(dm_table.cm_mjd.size()));
+        }
+    }
     return design;
 }
 
@@ -3180,6 +3216,192 @@ std::string glitch_label(const GlitchParamRef& ref)
 }
 
 } // namespace
+
+namespace {
+
+/// tempo2.h `enum label` order (label_str[] positions). Kept verbatim so
+/// global_covar.cvm's indexParam column matches the reference enum values
+/// (param_f = 2, param_quad_ifunc_p = 110, param_ZERO = 163, ...).
+const char* const kReferenceParamLabels[] = { "param_raj",
+                                              "param_decj",
+                                              "param_f",
+                                              "param_pepoch",
+                                              "param_posepoch",
+                                              "param_dmepoch",
+                                              "param_dm",
+                                              "param_cm",
+                                              "param_pmra",
+                                              "param_pmdec",
+                                              "param_pmra2",
+                                              "param_pmdec2",
+                                              "param_px",
+                                              "param_sini",
+                                              "param_pb",
+                                              "param_fb",
+                                              "param_t0",
+                                              "param_a1",
+                                              "param_om",
+                                              "param_pmrv",
+                                              "param_ecc",
+                                              "param_edot",
+                                              "param_e2dot",
+                                              "param_xpbdot",
+                                              "param_pbdot",
+                                              "param_pb2dot",
+                                              "param_a1dot",
+                                              "param_a2dot",
+                                              "param_omdot",
+                                              "param_om2dot",
+                                              "param_orbpx",
+                                              "param_tasc",
+                                              "param_eps1",
+                                              "param_eps2",
+                                              "param_m2",
+                                              "param_gamma",
+                                              "param_mtot",
+                                              "param_glep",
+                                              "param_glph",
+                                              "param_glf0",
+                                              "param_glf1",
+                                              "param_glf2",
+                                              "param_expep",
+                                              "param_expph",
+                                              "param_exptau",
+                                              "param_expindex",
+                                              "param_gausep",
+                                              "param_gausamp",
+                                              "param_gaussig",
+                                              "param_gausindex",
+                                              "param_glf0d",
+                                              "param_gltd",
+                                              "param_start",
+                                              "param_finish",
+                                              "param_track",
+                                              "param_bp",
+                                              "param_bpp",
+                                              "param_tzrmjd",
+                                              "param_tzrfrq",
+                                              "param_fddc",
+                                              "param_fddi",
+                                              "param_fd",
+                                              "param_dr",
+                                              "param_dtheta",
+                                              "param_tspan",
+                                              "param_bpjep",
+                                              "param_bpjph",
+                                              "param_bpja1",
+                                              "param_bpjec",
+                                              "param_bpjom",
+                                              "param_bpjpb",
+                                              "param_wave_om",
+                                              "param_kom",
+                                              "param_kin",
+                                              "param_shapmax",
+                                              "param_dth",
+                                              "param_a0",
+                                              "param_b0",
+                                              "param_xomdot",
+                                              "param_afac",
+                                              "param_eps1dot",
+                                              "param_eps2dot",
+                                              "param_tres",
+                                              "param_trestn",
+                                              "param_wave_dm",
+                                              "param_waveepoch_dm",
+                                              "param_dshk",
+                                              "param_ephver",
+                                              "param_daop",
+                                              "param_iperharm",
+                                              "param_dmassplanet",
+                                              "param_dphaseplanet",
+                                              "param_waveepoch",
+                                              "param_ifunc",
+                                              "param_clk_offs",
+                                              "param_dmx",
+                                              "param_dmxr1",
+                                              "param_dmxr2",
+                                              "param_dmmodel",
+                                              "param_gwsingle",
+                                              "param_cgw",
+                                              "param_quad_om",
+                                              "param_h3",
+                                              "param_h4",
+                                              "param_nharm",
+                                              "param_stig",
+                                              "param_telx",
+                                              "param_tely",
+                                              "param_telz",
+                                              "param_telEpoch",
+                                              "param_quad_ifunc_p",
+                                              "param_quad_ifunc_c",
+                                              "param_tel_dx",
+                                              "param_tel_dy",
+                                              "param_tel_dz",
+                                              "param_tel_vx",
+                                              "param_tel_vy",
+                                              "param_tel_vz",
+                                              "param_tel_x0",
+                                              "param_tel_y0",
+                                              "param_tel_z0",
+                                              "param_gwm_amp",
+                                              "param_gwcs_amp",
+                                              "param_gwecc",
+                                              "param_gwb_amp",
+                                              "param_dm_sin1yr",
+                                              "param_dm_cos1yr",
+                                              "param_brake",
+                                              "param_stateSwitchT",
+                                              "param_df1",
+                                              "param_red_sin",
+                                              "param_red_cos",
+                                              "param_jitter",
+                                              "param_red_dm_sin",
+                                              "param_red_dm_cos",
+                                              "param_red_chrom_sin",
+                                              "param_red_chrom_cos",
+                                              "param_swgp_sin",
+                                              "param_swgp_cos",
+                                              "param_band_red_sin",
+                                              "param_band_red_cos",
+                                              "param_sx",
+                                              "param_sxr1",
+                                              "param_sxr2",
+                                              "param_sxer",
+                                              "param_group_red_sin",
+                                              "param_group_red_cos",
+                                              "param_ne_sw",
+                                              "param_shapevent",
+                                              "param_orbifunc",
+                                              "param_gltd2",
+                                              "param_gltd3",
+                                              "param_glf0d2",
+                                              "param_glf0d3",
+                                              "param_ne_sw_sin",
+                                              "param_ne_sw_ifunc",
+                                              "param_chromx",
+                                              "param_chromxr1",
+                                              "param_chromxr2",
+                                              "param_nudot_epoch",
+                                              "param_nudot_amp",
+                                              "param_nudot_transition_time",
+                                              "param_LAST",
+                                              "param_ZERO",
+                                              "param_JUMP",
+                                              "param_FDJUMP" };
+
+} // namespace
+
+int reference_param_label_index(const std::string& label)
+{
+    for (std::size_t i = 0;
+         i < sizeof(kReferenceParamLabels) / sizeof(kReferenceParamLabels[0]);
+         ++i) {
+        if (label == kReferenceParamLabels[i]) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
 
 FitColumnLabel fit_column_label(const DesignMatrix& design, std::size_t column_index)
 {
@@ -3474,7 +3696,8 @@ void write_param_labels_file(const DesignMatrix& design, const std::string& path
 
 void write_fit_diagnostic_files(const DesignMatrix& design,
                                 const DesignMatrix& whitened,
-                                const FitSolution& solution)
+                                const FitSolution& solution,
+                                bool debug)
 {
     const std::size_t nrows = design.residuals.size();
     const std::size_t ndata = design.data_row_count();
@@ -3517,6 +3740,27 @@ void write_fit_diagnostic_files(const DesignMatrix& design,
         }
         std::fclose(out);
     }
+    // TKfit.C's QR acceleration branch (writeResiduals&2): the augmented
+    // system = whitened data rows followed by the raw constraint rows, and
+    // the augmented right-hand side = whitened data + constraint RHS.
+    if (std::FILE* out = std::fopen("adesign.matrix", "w")) {
+        for (std::size_t i = 0; i < nrows; ++i) {
+            for (std::size_t j = 0; j < nparams; ++j) {
+                const double value = i < ndata ? whitened.columns[j].values[i]
+                                               : design.columns[j].values[i];
+                std::fprintf(out, "%zu %zu %lg\n", i, j, value);
+            }
+            std::fprintf(out, "\n");
+        }
+        std::fclose(out);
+    }
+    if (std::FILE* out = std::fopen("awhite.res", "w")) {
+        for (std::size_t i = 0; i < nrows; ++i) {
+            const double value = i < ndata ? whitened.residuals[i] : design.residuals[i];
+            std::fprintf(out, "%zu %lg\n", i, value);
+        }
+        std::fclose(out);
+    }
     write_param_labels_file(design, "param.labels");
 
     // --- postfit.res (data - design * outP, raw and whitened) ---
@@ -3555,6 +3799,27 @@ void write_fit_diagnostic_files(const DesignMatrix& design,
                 std::fprintf(out, "\n");
             }
             std::fclose(out);
+        }
+        // -debug (debugFlag==1, TKfit.C:395-413): normalized covariance
+        // lower triangle `%+.8f ` per entry (correlation matrix).
+        if (debug) {
+            const std::size_t n = solution.nparams;
+            if (solution.covariance.size() >= n * n) {
+                if (std::FILE* out = std::fopen("cvm.matrix", "w")) {
+                    for (std::size_t i = 0; i < n; ++i) {
+                        for (std::size_t j = 0; j <= i; ++j) {
+                            const double cii = solution.covariance[i * n + i];
+                            const double cjj = solution.covariance[j * n + j];
+                            std::fprintf(out,
+                                         "%+.8f ",
+                                         solution.covariance[i * n + j]
+                                             / std::sqrt(cii * cjj));
+                        }
+                        std::fprintf(out, "\n");
+                    }
+                    std::fclose(out);
+                }
+            }
         }
     }
 }

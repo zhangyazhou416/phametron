@@ -7,6 +7,7 @@
 #include "phametron/core/error.hpp"
 #include "phametron/core/log.hpp"
 #include "phametron/ephemeris/ephemeris.hpp"
+#include "phametron/fit/output_files.hpp"
 #include "phametron/io/parfile.hpp"
 #include "phametron/io/residual_file.hpp"
 #include "phametron/io/timfile_writer.hpp"
@@ -631,7 +632,8 @@ void print_parameter_listing(const phametron::TimingModel& model,
 void write_outputs(const phametron::TimingModel& model,
                    const phametron::TimFile& tim,
                    const std::vector<phametron::ToaCache>& caches,
-                   const Options& options)
+                   const Options& options,
+                   const GlobalOutputContext* global)
 {
     if (!options.resid_path.empty()) {
         phametron::write_resid_file(tim.toas, caches, options.resid_path);
@@ -673,12 +675,16 @@ void write_outputs(const phametron::TimingModel& model,
                                   &model);
         PHAMETRON_LOG_INFO("cli", "wrote out.tim (-writetim)");
     }
+    // textOutput.C side files: ifunc.dat / clockOffset.dat /
+    // telescopeXYZ.dat / <PSR>.dm / <PSR>.cm.
+    phametron::write_parameter_table_outputs(model);
     // Quadrupolar IFUNC summary outputs written by the reference's
-    // textOutput (textOutput.C:669-703 and 1202-1223): aplus_t2.dat /
+    // textOutput (textOutput.C:669-703 and 1050-1100): aplus_t2.dat /
     // across_t2.dat (`%.2f %.10g %.10g`, the current table T/V/E — after a
     // fit the E column carries the fitted table uncertainties) and
-    // aplus_across.cvm (the reference loops over idx < globalNfit; for a
-    // non-global run globalNfit is 0, so only the banner is written).
+    // aplus_across.cvm (for a non-global run globalNfit is 0, so only the
+    // banner is written; a -global fit writes the QIFUNC_p/c covariance
+    // entries for the lead pulsar).
     const phametron::ParameterValue* qif_p = model.find_parameter("QIFUNC_p");
     const phametron::ParameterValue* qif_c = model.find_parameter("QIFUNC_c");
     const bool qif_p_set = qif_p != nullptr && qif_p->is_set;
@@ -710,10 +716,24 @@ void write_outputs(const phametron::TimingModel& model,
         }
     }
     if (qif_p_set || qif_c_set) {
-        if (std::FILE* out = std::fopen("aplus_across.cvm", "w")) {
-            std::fprintf(out, "# globalNfit = 0\n");
-            std::fclose(out);
+        if (global == nullptr) {
+            if (std::FILE* out = std::fopen("aplus_across.cvm", "w")) {
+                std::fprintf(out, "# globalNfit = 0\n");
+                std::fclose(out);
+            }
+        } else if (global->first_model) {
+            if (global->solution != nullptr) {
+                // Writes global_covar.cvm and (with QIFUNC_p/c set)
+                // aplus_across.cvm with the real covariance entries.
+                phametron::write_global_covariance_outputs(model, *global->solution);
+            } else if (std::FILE* out = std::fopen("aplus_across.cvm", "w")) {
+                std::fprintf(out, "# globalNfit = 0\n");
+                std::fclose(out);
+            }
         }
+    } else if (global != nullptr && global->first_model && global->solution != nullptr) {
+        // global_covar.cvm is written even when no QIFUNC table is present.
+        phametron::write_global_covariance_outputs(model, *global->solution);
     }
 }
 

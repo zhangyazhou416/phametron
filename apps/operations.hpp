@@ -110,11 +110,22 @@ void log_residual_summary(const std::vector<ToaInput>& toas,
 /// (-tcheck): one line per stage with its elapsed milliseconds.
 void print_stage_timings(const std::vector<StageTiming>& timings);
 
+/// Global-fit output context: present for every pulsar of a -global
+/// session. Only the first model carries the solved covariance (the
+/// reference writes global_covar.cvm / aplus_across.cvm only when p==0).
+struct GlobalOutputContext {
+    const phametron::GlobalFitSolution* solution = nullptr;
+    bool first_model = false;
+};
+
 /// Write the requested output files: --resid, -residuals, --plot, -o,
-/// -newpar and -writetim.
+/// -newpar, -writetim, the textOutput side files (ifunc.dat,
+/// clockOffset.dat, telescopeXYZ.dat, <PSR>.dm/.cm, aplus_t2/across_t2),
+/// and — with a global context — global_covar.cvm / aplus_across.cvm.
 void write_outputs(const TimingModel& model,
                    const TimFile& tim,
                    const std::vector<ToaCache>& caches,
-                   const Options& options);
+                   const Options& options,
+                   const GlobalOutputContext* global = nullptr);
 
 } // namespace phametron::cli
