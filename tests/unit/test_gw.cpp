@@ -70,17 +70,13 @@ void check_golden(const std::string& name)
 }
 
 /// Two-pass GWECC comparison (the reference formResiduals runs twice; the
-/// second pass feeds the first pass's residuals into GWECC's eccRes).
-/// With `exact` false, a constant residual offset is allowed — the
-/// reference's REFPHS TZR synthetic observation continues the GWECC RK4
-/// state, which pham does not model (DEVIATIONS #41); the shape still has
-/// to match.
-void check_golden_shape(const std::string& name, bool exact = false)
+/// second pass feeds the first pass's residuals into GWECC's eccRes, and its
+/// REFPHS TZR synthetic observation continues the RK4 state). Every TOA must
+/// match the committed reference (10-digit residuals.dat format).
+void check_golden_shape(const std::string& name)
 {
     const phametron::TimingModel model = phametron::read_par_file(fixture(name + ".par"));
     const phametron::TimFile tim = phametron::read_tim_file(fixture("minimal.tim"));
-    // The reference runs formResiduals twice; its second pass feeds the
-    // first pass's residuals into GWECC's eccRes. Mirror that here.
     std::vector<phametron::ToaCache> caches =
         phametron::compute_residuals(model, tim.toas, nullptr);
     std::vector<phametron::Seconds> first_pass(caches.size());
@@ -92,10 +88,9 @@ void check_golden_shape(const std::string& name, bool exact = false)
     const std::vector<double> ref =
         read_reference_residuals(fixture("ref_" + name + ".dat"));
     CHECK(ref.size() == tim.toas.size());
-    const double offset = exact ? 0.0 : (caches[0].residual.value - ref[0]);
     double worst = 0;
     for (std::size_t i = 0; i < tim.toas.size() && i < ref.size(); ++i) {
-        const double diff = std::fabs((caches[i].residual.value - offset) - ref[i]);
+        const double diff = std::fabs(caches[i].residual.value - ref[i]);
         if (diff > worst) {
             worst = diff;
         }
@@ -165,7 +160,7 @@ int main()
     check_golden("cgw");
 
     testkit::section("G6-gw golden: GWECC eccentric binary (coalescing)");
-    check_golden_shape("gwecc", true);  // PSRTERM 0, source coalesces at last TOA
+    check_golden_shape("gwecc");        // PSRTERM 0, source coalesces at last TOA
     check_golden_shape("gwecc1");       // PSRTERM 1, Earth - pulsar
     check_golden_shape("gwecc2");       // PSRTERM 2, pulsar only
     check_golden_shape("gwecc_nocoal"); // no coalescence over the span

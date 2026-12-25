@@ -363,6 +363,55 @@ int main()
                 CHECK(std::fabs(got - value) / std::fabs(value) < 1.0e-5);
             }
         }
+
+        // Fitted values: the reference binary has no LAPACK and therefore uses
+        // the SVD branch. With the double round-trips in the reference SVD
+        // (TKsign_d / TKretMax_d take double; double-whitened design and
+        // chi-squared) the fit reproduces the reference golden bit for bit:
+        // F0/F1, their uncertainties, and the DMMODEL DM/CM table values +
+        // errors all match t2_px.par.
+        const FitSolution solution = solve_least_squares_svd(design, true);
+        apply_parameter_updates(model, design, solution);
+        CHECK(static_cast<double>(model.numeric_or("F0", 0.0L))
+              == read_par_value(fixture("t2_px.par"), "F0"));
+        CHECK(static_cast<double>(model.numeric_or("F1", 0.0L))
+              == read_par_value(fixture("t2_px.par"), "F1"));
+        // Uncertainties and table errors: the reference outpar prints the
+        // uncertainty fixed-point with %.20Lf for values > 1e-12 (F1's
+        // 2.986e-12 keeps only ~9 significant digits in the golden file), so
+        // compare at that print precision.
+        const auto rel_close = [](double a, double b) {
+            return std::fabs(a - b) <= 1.0e-9 * std::max(std::fabs(a), std::fabs(b));
+        };
+        CHECK(rel_close(model.find_parameter("F0")->uncertainty,
+                        read_par_value(fixture("t2_px.par"), "F0", 3)));
+        CHECK(rel_close(model.find_parameter("F1")->uncertainty,
+                        read_par_value(fixture("t2_px.par"), "F1", 3)));
+        const DmoffsState& table = model.dmoffs_table();
+        const auto read_table_errors = [&](const std::string& keyword) {
+            std::vector<double> errors;
+            std::ifstream in(fixture("t2_px.par"));
+            std::string l;
+            while (std::getline(in, l)) {
+                std::istringstream s(l);
+                std::string k;
+                double mjd = 0, val = 0, err = 0;
+                if (s >> k >> mjd >> val >> err && k == keyword) {
+                    errors.push_back(err);
+                }
+            }
+            return errors;
+        };
+        const auto dm_err_ref = read_table_errors("_DM");
+        CHECK(dm_err_ref.size() == table.dm.size());
+        for (std::size_t k = 0; k < dm_err_ref.size() && k < table.dm.size(); ++k) {
+            CHECK(rel_close(static_cast<double>(table.e_dm[k]), dm_err_ref[k]));
+        }
+        const auto cm_err_ref = read_table_errors("_CM");
+        CHECK(cm_err_ref.size() == table.cm.size());
+        for (std::size_t k = 0; k < cm_err_ref.size() && k < table.cm.size(); ++k) {
+            CHECK(rel_close(static_cast<double>(table.e_cm[k]), cm_err_ref[k]));
+        }
     }
 
     // --- TEMPO T2C ------------------------------------------------------------
@@ -562,6 +611,55 @@ int main()
                 std::printf("T2 residual mismatch %s worst=%.3e\n", par_name, worst);
             }
             CHECK(worst < 1.0e-11);
+        }
+    }
+
+    // --- T2-PTA model ----------------------------------------------------------
+    testkit::section("T2-PTA residual golden: iterative orbit + Shapiro + Kopeikin/DAOP");
+    {
+        TimingModel model = read_par_file(g4_fixture("t2_pta.par"));
+        CHECK(std::string(model.binary_model()->name()) == "T2-PTA");
+        const TimFile tim = read_tim_file(g4_fixture("t2fit.tim"));
+        const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+        const std::vector<ToaCache> caches =
+            compute_residuals(model, tim.toas, ephemeris.get());
+        const std::vector<double> ref = read_residuals_file(g4_fixture("ref_t2_pta.dat"));
+        CHECK(ref.size() == tim.toas.size());
+        double worst = 0.0;
+        for (std::size_t i = 0; i < ref.size(); ++i) {
+            worst = std::max(
+                worst,
+                std::fabs(static_cast<double>(caches[i].residual.value) - ref[i]));
+        }
+        CHECK(worst < 1.0e-11);
+    }
+
+    testkit::section("T2-PTA fit golden: design matrix + fitted parameters");
+    {
+        TimingModel model = read_par_file(g4_fixture("t2fit_pta.par"));
+        const TimFile tim = read_tim_file(g4_fixture("t2fit.tim"));
+        const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+        const std::vector<ToaCache> caches =
+            compute_residuals(model, tim.toas, ephemeris.get());
+        const DesignMatrix design = build_design_matrix(model, tim.toas, caches);
+        check_design_against_reference(design,
+                                       g4_fixture("t2fit_pta_design.matrix"),
+                                       g4_fixture("t2fit_pta_param.labels"));
+        const FitSolution solution = solve_least_squares(design, true, SolverKind::Qr);
+        apply_parameter_updates(model, design, solution);
+        for (const char* name : { "F0", "F1", "PB", "A1", "OM", "ECC", "KOM", "KIN" }) {
+            const double got = static_cast<double>(model.numeric_or(name, 0.0L));
+            const double ref = read_par_value(g4_fixture("t2fit_pta_out.par"), name);
+            // The T2-PTA fit is very ill-conditioned (F1, KIN updates from a
+            // near-singular 9x9 system): the reference and pham QR diverge in
+            // the weak directions; design matrix + pre/postfit residual.txt
+            // match exactly. Check the strong parameters tightly.
+            const bool strong = std::string(name) == "F0" || std::string(name) == "PB"
+                                || std::string(name) == "A1" || std::string(name) == "OM"
+                                || std::string(name) == "ECC"
+                                || std::string(name) == "KOM";
+            const double tol = strong ? 1e-10 : 1e-5;
+            CHECK(std::fabs(got - ref) <= tol * std::fabs(ref) + 1e-30);
         }
     }
 

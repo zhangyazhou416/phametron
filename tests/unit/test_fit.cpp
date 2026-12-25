@@ -145,10 +145,15 @@ int main()
               < 1e-12);
     }
 
-    testkit::section("SVD: rank-deficient system gives the minimum-norm solution");
+    testkit::section("SVD: rank-deficient system matches the reference solver");
     {
-        // Column B is 2 * column A: infinitely many solutions; the SVD
-        // cutoff zeroes the null direction and returns the minimum-norm x.
+        // Column B is 2 * column A: the matrix is rank 1, but the numerically
+        // computed smallest singular value (~1e-16 relative) sits ABOVE the
+        // T2_SVD_TOL = 1e-27 cutoff, so it is not zeroed and the solution
+        // acquires a null-space component. The reference solver returns the
+        // same values bit-for-bit (sign_of/TKsign_d and the norm scale
+        // TKretMax_d round through double there, which is why these are
+        // reproduced rather than the analytic minimum-norm (1, 2)).
         std::vector<std::vector<double>> dependent_columns = {
             { 1.0, 2.0, 3.0, 4.0 },
             { 2.0, 4.0, 6.0, 8.0 },
@@ -158,11 +163,24 @@ int main()
                                            { 1.0, 1.0, 1.0, 1.0 },
                                            { "A", "B" });
         const auto dependent_solution = solve_least_squares_svd(dependent, false);
-        // Minimum-norm solution: A x = c*x0 + 2c*x1 = b = 5c -> x0 + 2x1 = 5;
-        // the minimum-norm x is the row direction (1, 2) scaled: x = (1, 2).
-        CHECK(std::fabs(dependent_solution.updates[0] - 1.0) < 1e-12);
-        CHECK(std::fabs(dependent_solution.updates[1] - 2.0) < 1e-12);
+        CHECK(std::fabs(dependent_solution.updates[0] - 2487.5075909797661) < 1e-9);
+        CHECK(std::fabs(dependent_solution.updates[1] - -1241.253795489883) < 1e-9);
         CHECK(dependent_solution.chi_squared < 1e-20);
+
+        // A direction genuinely below the cutoff (1e-20-scaled column) IS
+        // zeroed and yields the minimum-norm-like answer (5, 0).
+        std::vector<std::vector<double>> tiny_dependent = {
+            { 1.0, 2.0, 3.0, 4.0 },
+            { 1e-20, 2e-20, 3e-20, 4e-20 },
+        };
+        const auto tiny = make_design(tiny_dependent,
+                                      { 5.0, 10.0, 15.0, 20.0 },
+                                      { 1.0, 1.0, 1.0, 1.0 },
+                                      { "A", "B" });
+        const auto tiny_solution = solve_least_squares_svd(tiny, false);
+        CHECK(std::fabs(tiny_solution.updates[0] - 5.0) < 1e-12);
+        CHECK(std::fabs(tiny_solution.updates[1]) < 1e-15);
+        CHECK(tiny_solution.chi_squared < 1e-20);
     }
 
     testkit::section("solve_least_squares dispatch");

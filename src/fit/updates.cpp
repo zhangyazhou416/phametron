@@ -303,6 +303,36 @@ void apply_parameter_updates(TimingModel& model,
                 add_value(model, name, val, err);
                 continue;
             }
+            if (binary_name == "T2-PTA") {
+                // updateT2_PTA (T2-PTAmodel.C): PB / SECDAY; OM/KOM/KIN * 180/pi;
+                // M2 / SUNMASS; OMDOT and everything else plain add.
+                constexpr long_double kSunMass = 4.925490947e-6L;
+                if (name == "PB") {
+                    ParameterValue& parameter = mutable_parameter(model, name);
+                    parameter.value += val / 86400.0L;
+                    parameter.is_set = true;
+                    if (err >= 0) {
+                        parameter.uncertainty = err / 86400.0L;
+                    }
+                } else if (name == "OM" || name == "KOM" || name == "KIN") {
+                    ParameterValue& parameter = mutable_parameter(model, name);
+                    parameter.value += val * 180.0 / M_PI;
+                    parameter.is_set = true;
+                    if (err >= 0) {
+                        parameter.uncertainty = err * 180.0 / M_PI;
+                    }
+                } else if (name == "M2") {
+                    ParameterValue& parameter = mutable_parameter(model, name);
+                    parameter.value += val / kSunMass;
+                    parameter.is_set = true;
+                    if (err >= 0) {
+                        parameter.uncertainty = err / kSunMass;
+                    }
+                } else {
+                    add_value(model, name, val, err);
+                }
+                continue;
+            }
             if (binary_name == "T2") {
                 // updateT2 (T2model.C): companion-suffixed names update the
                 // suffixed parameter; OM/KOM/KIN convert the delta to
@@ -470,17 +500,23 @@ void apply_parameter_updates(TimingModel& model,
             continue;
         }
         // --- DMMODEL table updates (t2UpdateFunc_dmmodelDM/CM): DM[k] += val,
-        // CM[k] = val ----------------------------------------------------------
+        // CM[k] = val, error[k] = err ---------------------------------------
         if (name == "DMMODELDM" || name == "DMMODELCM") {
             DmoffsState& table = model.dmoffs_table();
             const std::size_t k = static_cast<std::size_t>(column.element);
             if (name == "DMMODELDM") {
                 if (k < table.dm.size()) {
                     table.dm[k] += val;
+                    if (err >= 0) {
+                        table.e_dm[k] = err;
+                    }
                 }
             } else {
                 if (k < table.cm.size()) {
                     table.cm[k] = val;
+                    if (err >= 0) {
+                        table.e_cm[k] = err;
+                    }
                 }
             }
             continue;

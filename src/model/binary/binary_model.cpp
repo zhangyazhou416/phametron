@@ -19,6 +19,7 @@
 #include "phametron/model/binary/ell1k.hpp"
 #include "phametron/model/binary/mss.hpp"
 #include "phametron/model/binary/t2.hpp"
+#include "phametron/model/binary/t2_pta.hpp"
 #include "phametron/model/timing_model.hpp"
 
 #include "internal/log_macros.hpp"
@@ -80,6 +81,7 @@ std::unique_ptr<BinaryModel> make_btx() { return std::make_unique<BTXModel>(); }
 std::unique_ptr<BinaryModel> make_ell1k() { return std::make_unique<ELL1kModel>(); }
 std::unique_ptr<BinaryModel> make_mss() { return std::make_unique<MSSModel>(); }
 std::unique_ptr<BinaryModel> make_t2() { return std::make_unique<T2Model>(); }
+std::unique_ptr<BinaryModel> make_t2_pta() { return std::make_unique<T2PtaModel>(); }
 } // namespace
 
 const BinaryModelRegistry& binary_model_registry()
@@ -99,6 +101,7 @@ const BinaryModelRegistry& binary_model_registry()
         r.add("ELL1k", &make_ell1k);
         r.add("MSS", &make_mss);
         r.add("T2", &make_t2);
+        r.add("T2-PTA", &make_t2_pta);
         return r;
     }();
     return registry;

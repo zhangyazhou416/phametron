@@ -691,6 +691,73 @@ long_double ecc_res(const TimingModel& model,
 
 } // namespace
 
+namespace {
+
+/// Shared GWECC sequence evaluation: initializes the Earth/pulsar RK4 states
+/// and advances them through `points` ((sat, residual) pairs) in order,
+/// returning the phaseW (cycles) for each point. The final states are left in
+/// `earth`/`pulsar` so an appended synthetic observation (REFPHS TZR) can
+/// continue from them.
+long_double gwecc_eval_point(const TimingModel& model,
+                             const GwState& gw,
+                             long_double amp,
+                             long_double f0,
+                             double sat,
+                             long_double residual,
+                             GwEccState& earth,
+                             GwEccState& pulsar)
+{
+    if (gw.gwecc_pulsar_term_on == 0) {
+        return amp * ecc_res(model, gw, sat, residual, earth) * f0;
+    }
+    if (gw.gwecc_pulsar_term_on == 1) {
+        return amp
+               * (ecc_res(model, gw, sat, residual, earth)
+                  - ecc_res(model, gw, sat, residual, pulsar))
+               * f0;
+    }
+    if (gw.gwecc_pulsar_term_on == 2) {
+        return amp * (-ecc_res(model, gw, sat, residual, pulsar)) * f0;
+    }
+    return 0.0L;
+}
+
+void gwecc_init_states(const TimingModel& model,
+                       const GwState& gw,
+                       GwEccState& earth,
+                       GwEccState& pulsar)
+{
+    // i == 0 initialization (formResiduals.C:1002-1027).
+    const double ra_p = static_cast<double>(model.numeric_or("RAJ", 0.0L));
+    const double dec_p =
+        -static_cast<double>(model.numeric_or("DECJ", 0.0L)) + M_PI / 2.0;
+    const double ra_g = gw.gwecc_ra;
+    const double dec_g = gw.gwecc_dec;
+    // cos(separation) between source and pulsar vectors
+    const double cosMu = static_cast<double>(
+        cosl(dec_g) * cosl(dec_p) * cosl(ra_g - ra_p) + sinl(dec_g) * sinl(dec_p));
+
+    earth.prev_p = (gw.gwecc_orbital_period) * 365.25 * 86400.0;
+    earth.prev_e = gw.gwecc_e;
+    earth.prev_epoch = gw.gwecc_epoch; // MJD
+    earth.prev_theta = gw.gwecc_theta_0;
+    earth.prev_a = std::pow(6.67e-11 * (gw.gwecc_m1 + gw.gwecc_m2) * 1.9891e30
+                                * std::pow(2.0 * M_PI / earth.prev_p, -2.0),
+                            1.0 / 3.0);
+
+    pulsar.prev_p = (gw.gwecc_orbital_period) * 365.25 * 86400.0;
+    pulsar.prev_e = gw.gwecc_e;
+    pulsar.prev_epoch = gw.gwecc_epoch
+                        + (1.0 / 86400.0) * (gw.gwecc_psrdist * 3.08568e19 / 2.998e8)
+                              * (1.0 - cosMu); // MJD (kpc)
+    pulsar.prev_theta = gw.gwecc_theta_0;
+    pulsar.prev_a = std::pow(6.67e-11 * (gw.gwecc_m1 + gw.gwecc_m2) * 1.9891e30
+                                 * std::pow(2.0 * M_PI / earth.prev_p, -2.0),
+                             1.0 / 3.0);
+}
+
+} // namespace
+
 std::vector<long_double>
 gwecc_phase_cycles(const TimingModel& model,
                    const std::vector<ToaInput>& toas,
@@ -704,6 +771,9 @@ gwecc_phase_cycles(const TimingModel& model,
     if (!gw.gwecc_set) {
         return phase_w;
     }
+    if (n == 0) {
+        return phase_w;
+    }
 
     // Reference locals (formResiduals.C:426-440): Earth and pulsar-term
     // states, each with its own coalescence flag; the initial values are set
@@ -712,39 +782,7 @@ gwecc_phase_cycles(const TimingModel& model,
     GwEccState pulsar;
     const long_double f0 = model.numeric_or("F0", 0.0L);
     const long_double amp = static_cast<long_double>(gw.gwecc_amp);
-    if (n == 0) {
-        return phase_w;
-    }
-
-    // i == 0 initialization (formResiduals.C:1002-1027).
-    {
-        const double ra_p = static_cast<double>(model.numeric_or("RAJ", 0.0L));
-        const double dec_p =
-            -static_cast<double>(model.numeric_or("DECJ", 0.0L)) + M_PI / 2.0;
-        const double ra_g = gw.gwecc_ra;
-        const double dec_g = gw.gwecc_dec;
-        // cos(separation) between source and pulsar vectors
-        const double cosMu = static_cast<double>(
-            cosl(dec_g) * cosl(dec_p) * cosl(ra_g - ra_p) + sinl(dec_g) * sinl(dec_p));
-
-        earth.prev_p = (gw.gwecc_orbital_period) * 365.25 * 86400.0;
-        earth.prev_e = gw.gwecc_e;
-        earth.prev_epoch = gw.gwecc_epoch; // MJD
-        earth.prev_theta = gw.gwecc_theta_0;
-        earth.prev_a = std::pow(6.67e-11 * (gw.gwecc_m1 + gw.gwecc_m2) * 1.9891e30
-                                    * std::pow(2.0 * M_PI / earth.prev_p, -2.0),
-                                1.0 / 3.0);
-
-        pulsar.prev_p = (gw.gwecc_orbital_period) * 365.25 * 86400.0;
-        pulsar.prev_e = gw.gwecc_e;
-        pulsar.prev_epoch = gw.gwecc_epoch
-                            + (1.0 / 86400.0) * (gw.gwecc_psrdist * 3.08568e19 / 2.998e8)
-                                  * (1.0 - cosMu); // MJD (kpc)
-        pulsar.prev_theta = gw.gwecc_theta_0;
-        pulsar.prev_a = std::pow(6.67e-11 * (gw.gwecc_m1 + gw.gwecc_m2) * 1.9891e30
-                                     * std::pow(2.0 * M_PI / earth.prev_p, -2.0),
-                                 1.0 / 3.0);
-    }
+    gwecc_init_states(model, gw, earth, pulsar);
 
     for (std::size_t i = 0; i < n; ++i) {
         const double sat = static_cast<double>(toas[i].site_arrival_time.days);
@@ -752,18 +790,51 @@ gwecc_phase_cycles(const TimingModel& model,
             (previous_residuals != nullptr && i < previous_residuals->size())
                 ? (*previous_residuals)[i].value
                 : 0.0L;
-        if (gw.gwecc_pulsar_term_on == 0) {
-            phase_w[i] += amp * ecc_res(model, gw, sat, residual, earth) * f0;
-        } else if (gw.gwecc_pulsar_term_on == 1) {
-            phase_w[i] += amp
-                          * (ecc_res(model, gw, sat, residual, earth)
-                             - ecc_res(model, gw, sat, residual, pulsar))
-                          * f0;
-        } else if (gw.gwecc_pulsar_term_on == 2) {
-            phase_w[i] += amp * (-ecc_res(model, gw, sat, residual, pulsar)) * f0;
-        }
+        phase_w[i] =
+            gwecc_eval_point(model, gw, amp, f0, sat, residual, earth, pulsar);
     }
     return phase_w;
+}
+
+long_double gwecc_tzr_phase_cycles(const TimingModel& model,
+                                   const std::vector<ToaInput>& toas,
+                                   const std::vector<ToaCache>& caches,
+                                   const std::vector<Seconds>* previous_residuals,
+                                   double extra_sat_days,
+                                   long_double extra_residual)
+{
+    (void)caches;
+    const GwState& gw = model.gw();
+    if (!gw.gwecc_set) {
+        return 0.0L;
+    }
+    // The reference appends the TZR observation at the end of obsn[]: the
+    // per-observation loop (and its RK4 state) runs through every real TOA
+    // first, then the TZR observation.
+    if (toas.empty()) {
+        return 0.0L;
+    }
+    GwEccState earth;
+    GwEccState pulsar;
+    const long_double f0 = model.numeric_or("F0", 0.0L);
+    const long_double amp = static_cast<long_double>(gw.gwecc_amp);
+    gwecc_init_states(model, gw, earth, pulsar);
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        const double sat = static_cast<double>(toas[i].site_arrival_time.days);
+        const long_double residual =
+            (previous_residuals != nullptr && i < previous_residuals->size())
+                ? (*previous_residuals)[i].value
+                : 0.0L;
+        (void)gwecc_eval_point(model, gw, amp, f0, sat, residual, earth, pulsar);
+    }
+    return gwecc_eval_point(model,
+                            gw,
+                            amp,
+                            f0,
+                            extra_sat_days,
+                            extra_residual,
+                            earth,
+                            pulsar);
 }
 
 namespace {

@@ -637,27 +637,6 @@ void write_table_block(std::ostream& file, const TimingModel& model)
             file << buffer;
         }
     }
-    for (const NeSwIfuncConstraint& constraint : model.config().ne_sw_ifunc_constraints) {
-        if (constraint.is_sin) {
-            char buffer[256];
-            std::snprintf(buffer,
-                          sizeof(buffer),
-                          "CONSTRAIN NE_SW_IFUNC_SIN %g %g %g %g %g\n",
-                          constraint.mean,
-                          constraint.amp,
-                          constraint.t0,
-                          constraint.period,
-                          constraint.err);
-            file << buffer;
-        } else {
-            char buffer[128];
-            std::snprintf(buffer,
-                          sizeof(buffer),
-                          "CONSTRAIN NE_SW_IFUNC_SIGMA %g\n",
-                          constraint.err);
-            file << buffer;
-        }
-    }
     const ParameterValue* dmmodel = model.find_parameter("DMMODEL");
     if (dmmodel != nullptr && dmmodel->is_set) {
         const DmoffsState& table = model.dmoffs_table();
@@ -705,6 +684,76 @@ void write_table_block(std::ostream& file, const TimingModel& model)
                               static_cast<double>(table.e_cm[i]));
                 file << buffer;
             }
+        }
+    }
+}
+
+/// The constraint block written by the reference's outpar (textOutput.C:
+/// 1753-1782): CONSTRAINT_EFACTOR when constraints exist, plus the
+/// `CONSTRAIN DMMODEL` / `CONSTRAIN PARAM` / `CONSTRAIN NE_SW_IFUNC_*`
+/// echoes. Ordered DMMODEL -> PARAM -> NE_SW_IFUNC_SIN -> NE_SW_IFUNC_SIGMA
+/// as in the reference loops.
+void write_constraints_block(std::ostream& file, const TimingModel& model)
+{
+    const auto& cfg = model.config();
+    if (cfg.constrain_auto) {
+        file << "CONSTRAIN AUTO\n";
+        file << "CONSTRAINT_EFACTOR " << cfg.constraint_efactor << "\n";
+        return;
+    }
+    bool has_constraints = cfg.constrain_dmmodel_mean || !cfg.dmmodel_constraints.empty()
+                           || !cfg.ne_sw_ifunc_constraints.empty()
+                           || !cfg.parameter_priors.empty()
+                           || !cfg.ifunc_cov_files.empty() || cfg.constrain_tel_dx
+                           || cfg.constrain_tel_dy || cfg.constrain_tel_dz;
+    if (!has_constraints) {
+        return;
+    }
+    // The reference formats with %g (default precision 6).
+    char buffer[512];
+    std::snprintf(buffer,
+                  sizeof(buffer),
+                  "CONSTRAINT_EFACTOR %g\n",
+                  cfg.constraint_efactor);
+    file << buffer;
+    bool has_dmmodel_mean = cfg.constrain_dmmodel_mean;
+    for (const DmmodelConstraintRow& row : cfg.dmmodel_constraints) {
+        if (row.kind == DmmodelConstraintRow::Kind::MeanDm) {
+            has_dmmodel_mean = true;
+        }
+    }
+    if (has_dmmodel_mean) {
+        file << "CONSTRAIN DMMODEL\n";
+    }
+    for (const ParameterPrior& prior : cfg.parameter_priors) {
+        std::snprintf(buffer,
+                      sizeof(buffer),
+                      "CONSTRAIN PARAM %s %s %g\n",
+                      prior.parameter.c_str(),
+                      prior.target.c_str(),
+                      prior.uncertainty);
+        file << buffer;
+    }
+    for (const NeSwIfuncConstraint& constraint : cfg.ne_sw_ifunc_constraints) {
+        if (constraint.is_sin) {
+            std::snprintf(buffer,
+                          sizeof(buffer),
+                          "CONSTRAIN NE_SW_IFUNC_SIN %g %g %g %g %g\n",
+                          constraint.mean,
+                          constraint.amp,
+                          constraint.t0,
+                          constraint.period,
+                          constraint.err);
+            file << buffer;
+        }
+    }
+    for (const NeSwIfuncConstraint& constraint : cfg.ne_sw_ifunc_constraints) {
+        if (!constraint.is_sin) {
+            std::snprintf(buffer,
+                          sizeof(buffer),
+                          "CONSTRAIN NE_SW_IFUNC_SIGMA %g\n",
+                          constraint.err);
+            file << buffer;
         }
     }
 }
@@ -929,6 +978,7 @@ void write_par_file(const TimingModel& model,
     write_noise_block(file, model.noise());
     write_table_block(file, model);
     write_wave_block(file, model);
+    write_constraints_block(file, model);
     for (const std::string& unknown_line : model.unknown_lines()) {
         file << unknown_line << "\n";
     }

@@ -1935,16 +1935,17 @@ DesignMatrix build_design_matrix(TimingModel& model,
                             if (column.parameter_name == "DMMODELCM" && el < n_cm) {
                                 // consFunc_dmmodel_cw_year case 6: solar
                                 // apex direction model relative to 52995.0.
-                                // LD_PI is M_PIq in the reference (quad/80-bit
-                                // constant) — use the full-precision literal.
-                                constexpr long_double kPiLd =
-                                    3.14159265358979323846264338327950288L;
-                                // dmoffsCM_mjd is a double array in the
+                                // LD_PI is M_PI in the reference's ld.h build (a
+                                // double constant); case 6 spells
+                                // `2*LD_PI*t/365.25` — `2*M_PI` is a double product
+                                // promoted to long double (not a long-double
+                                // product). dmoffsCM_mjd is double in the
                                 // reference: the epoch subtraction is double
                                 // arithmetic before promotion to longdouble.
+                                const double two_pi = 2.0 * M_PI;
                                 const long_double t =
                                     static_cast<double>(table.cm_mjd[el]) - 52995.0;
-                                const long_double x = 2.0L * kPiLd * t / 365.25L;
+                                const long_double x = two_pi * t / 365.25;
                                 const double s[3] = {
                                     static_cast<double>(-500.0L * std::sin(x)),
                                     static_cast<double>(450.0L * std::cos(x)),
@@ -1965,7 +1966,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
                         } else { // Year
                             if (column.parameter_name == "DMMODELCM" && el < n_cm) {
                                 constexpr long_double kPiLd =
-                                    3.14159265358979323846264338327950288L;
+                                    static_cast<long_double>(M_PI);
                                 const long_double t = table.cm_mjd[el] - pepoch_dm;
                                 const long_double x = 2.0L * kPiLd * t / 365.25L;
                                 long_double f = 0.0L;

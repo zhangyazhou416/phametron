@@ -822,7 +822,8 @@ void stage_residual_formation(const TimingModel& model,
                               long_double parallax_mas,
                               const std::vector<ToaInput>& toas,
                               std::vector<ToaCache>& caches,
-                              long long traced_index)
+                              long long traced_index,
+                              const std::vector<Seconds>* previous_residuals)
 {
     const Clock::time_point start = Clock::now();
 
@@ -904,6 +905,19 @@ void stage_residual_formation(const TimingModel& model,
                                            {},
                                            &tzr_caches[0],
                                            &tzr_toas[0]);
+        }
+        if (model.gw().gwecc_set) {
+            // The reference appends the TZR observation at the end of obsn[]
+            // and its GWECC loop continues the RK4 state through every real
+            // TOA and then the TZR observation (whose residual is zero: the
+            // reference reinstate re-memsets the obs at the start of each
+            // formResiduals pass).
+            tzr_phase += gwecc_tzr_phase_cycles(model,
+                                                toas,
+                                                caches,
+                                                previous_residuals,
+                                                static_cast<double>(tzrmjd->value),
+                                                0.0L);
         }
     }
 
@@ -1053,7 +1067,8 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
                                  parallax,
                                  toas,
                                  caches,
-                                 traced_index);
+                                 traced_index,
+                                 previous_residuals);
     });
 
     return caches;

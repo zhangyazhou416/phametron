@@ -129,6 +129,20 @@ gwecc_phase_cycles(const TimingModel& model,
                    const std::vector<struct ToaCache>& caches,
                    const std::vector<Seconds>* previous_residuals);
 
+/// GWECC phaseW (cycles) for one synthetic reference-phase observation
+/// appended AFTER the real TOA sequence (REFPHS TZR): the RK4 state is
+/// advanced through every real TOA exactly as gwecc_phase_cycles does and
+/// then one more eccRes call is made at `extra_sat_days` (the TZR SAT) with
+/// `extra_residual` (the TZR observation's residual from the previous pass,
+/// 0 on the first pass — the reference appends the TZR obs at the end of
+/// obsn[] and its loop carries the state through it).
+long_double gwecc_tzr_phase_cycles(const TimingModel& model,
+                                   const std::vector<struct ToaInput>& toas,
+                                   const std::vector<struct ToaCache>& caches,
+                                   const std::vector<Seconds>* previous_residuals,
+                                   double extra_sat_days,
+                                   long_double extra_residual);
+
 /// One design-matrix cell of the GW fit columns (t2fit_gw.C's
 /// t2FitFunc_gwm_amp / _gwcs_amp / _gwsingle): `name` is the parameter
 /// keyword (GWM_AMP/GWM_A1/GWM_A2, GWCS_A1/GWCS_A2, GW_SINGLE with

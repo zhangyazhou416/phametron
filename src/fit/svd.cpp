@@ -35,7 +35,14 @@ constexpr long_double kSvdTolerance = 1.0e-27L; // T2_SVD_TOL
 
 long_double sign_of(long_double magnitude, long_double reference)
 {
-    return reference >= 0.0L ? std::fabs(magnitude) : -std::fabs(magnitude);
+    // The reference's TKsign_d is prototyped `double TKsign_d(double,
+    // double)`, so the long-double arguments are truncated to double at the
+    // call. This is observable for very ill-conditioned systems (the
+    // DMMODEL_PX fit); keep the truncation.
+    const double mag = static_cast<double>(magnitude);
+    const double ref = static_cast<double>(reference);
+    const double result = ref >= 0.0 ? std::fabs(mag) : -std::fabs(mag);
+    return static_cast<long_double>(result);
 }
 
 long_double pythag(long_double a, long_double b)
@@ -186,9 +193,15 @@ void bidiagonalise(Matrix& u,
                 }
             }
         }
-        norm = std::max(norm,
-                        std::fabs(values[static_cast<std::size_t>(i)])
-                            + std::fabs(superdiag[static_cast<std::size_t>(i)]));
+        // Reference: `*an = TKretMax_d(*an, (fabs(w[i])+fabs(rv1[i])))`.
+        // TKretMax_d takes/returns double, so the running norm is rounded to
+        // double and promoted back (observable in the ill-conditioned
+        // DMMODEL_PX fit). Mirror the double round-trip.
+        const double candidate =
+            static_cast<double>(std::fabs(values[static_cast<std::size_t>(i)])
+                                + std::fabs(superdiag[static_cast<std::size_t>(i)]));
+        const double current = static_cast<double>(norm);
+        norm = static_cast<long_double>(current > candidate ? current : candidate);
     }
     frobenius = norm;
 
@@ -467,14 +480,19 @@ FitSolution solve_least_squares_svd(const DesignMatrix& design, bool rescale_by_
              std::vector<long_double>(static_cast<std::size_t>(nparams)));
     std::vector<long_double> b(static_cast<std::size_t>(nrows));
     for (int i = 0; i < ndata; ++i) {
-        const long_double error_i = design.errors[static_cast<std::size_t>(i)];
-        b[static_cast<std::size_t>(i)] =
-            design.residuals[static_cast<std::size_t>(i)] / error_i;
+        // Reference TKfit.C whitening is double arithmetic:
+        // `psr_white_y[i] = psr_y[i]/cholesky_L[0][i]` and
+        // `white_designMatrix[i][j] = designMatrix[i][j]/cholesky_L[0][i]`,
+        // then promoted to longdouble for the SVD. Keep the double rounding
+        // (for ill-conditioned systems it is observable).
+        const double error_i = design.errors[static_cast<std::size_t>(i)];
+        b[static_cast<std::size_t>(i)] = static_cast<long_double>(
+            design.residuals[static_cast<std::size_t>(i)] / error_i);
         for (int j = 0; j < nparams; ++j) {
             u[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] =
-                design.columns[static_cast<std::size_t>(j)]
-                    .values[static_cast<std::size_t>(i)]
-                / error_i;
+                static_cast<long_double>(design.columns[static_cast<std::size_t>(j)]
+                                             .values[static_cast<std::size_t>(i)]
+                                         / error_i);
         }
     }
     for (int i = ndata; i < nrows; ++i) {
@@ -524,39 +542,51 @@ FitSolution solve_least_squares_svd(const DesignMatrix& design, bool rescale_by_
         }
         uTb[static_cast<std::size_t>(i)] = sum / values[static_cast<std::size_t>(i)];
     }
+    // The reference back-substitution writes the long-double solution back into
+    // `p` and only casts to `double` at output (`outP[k]=(double)(p[k])`). The
+    // post-fit chi-squared below is computed with the long-double `p`, so keep
+    // a long-double copy of the solution alongside the public double vector.
+    std::vector<long_double> updates_ld(static_cast<std::size_t>(nparams), 0.0L);
     for (int i = 0; i < nparams; ++i) {
         long_double value = 0.0L;
         for (int j = 0; j < nparams; ++j) {
             value += v_matrix[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)]
                      * uTb[static_cast<std::size_t>(j)];
         }
+        updates_ld[static_cast<std::size_t>(i)] = value;
         solution.updates[static_cast<std::size_t>(i)] = static_cast<double>(value);
     }
 
     // Post-fit chi-squared: ||W y - W D x||^2 over the TOA rows only
     // (TKfit sums j < ndata; constraint rows do not contribute), using the
-    // unmodified design matrix (`u` now holds U, not the input).
-    long_double chi_squared = 0.0L;
+    // unmodified design matrix (`u` now holds U, not the input). The
+    // reference computes it from the *double-rounded* whitened values
+    // (`white_data[j]`, `white_designMatrix[j][k]`) with the long-double `p`
+    // and accumulates into a plain `double chisq`, so mirror both roundings.
+    double chi_squared = 0.0;
     for (int i = 0; i < ndata; ++i) {
-        const long_double error_i = design.errors[static_cast<std::size_t>(i)];
-        const long_double y_i = design.residuals[static_cast<std::size_t>(i)] / error_i;
+        const double error_i = design.errors[static_cast<std::size_t>(i)];
+        const double y_i = design.residuals[static_cast<std::size_t>(i)] / error_i;
         long_double model = 0.0L;
         for (int j = 0; j < nparams; ++j) {
-            model += design.columns[static_cast<std::size_t>(j)]
-                         .values[static_cast<std::size_t>(i)]
-                     / error_i * solution.updates[static_cast<std::size_t>(j)];
+            const double white_column = design.columns[static_cast<std::size_t>(j)]
+                                            .values[static_cast<std::size_t>(i)]
+                                        / error_i;
+            model += static_cast<long_double>(white_column)
+                     * updates_ld[static_cast<std::size_t>(j)];
         }
-        const long_double residual = y_i - model;
-        chi_squared += residual * residual;
+        const long_double residual = static_cast<long_double>(y_i) - model;
+        chi_squared += static_cast<double>(residual * residual);
     }
-    solution.chi_squared = static_cast<double>(chi_squared);
+    solution.chi_squared = chi_squared;
 
     // Covariance = V diag(1/values^2) V^T; errors = sqrt(diagonal), rescaled by
     // sqrt(reduced chi-squared) when requested. The full unscaled matrix is
     // kept in solution.covariance (TKfit's cvm, written by -writeres).
     const long_double rescale =
         (rescale_by_chisq && nrows > nparams)
-            ? std::sqrt(chi_squared / static_cast<long_double>(nrows - nparams))
+            ? std::sqrt(static_cast<long_double>(chi_squared)
+                        / static_cast<long_double>(nrows - nparams))
             : 1.0L;
     solution.covariance.assign(static_cast<std::size_t>(nparams)
                                    * static_cast<std::size_t>(nparams),

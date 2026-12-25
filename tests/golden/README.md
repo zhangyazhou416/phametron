@@ -615,8 +615,9 @@ writeTim 五列布局。回读验证：pham 写 → tempo2 读 → 残差与原�
   与参考逐位一致（TELX/TELY/TELZ 与速度项、-telx/-tely/-telz 旗标含负数、TEL_DX/DY
   表在 get_obsCoord 与 readEphemeris 的双重语义、STL_FBAT SSB 参考与 vobs、TZR）。
 - **DMMODEL_PX**（`g6_m5u/px.par`、`px.tim`、`t2_px_constraints.matrix`、
-  `t2_px_param.labels`，test_extras）：约束矩阵与参数标签对拍（EFACTOR=1e15 下单频
-  小样本增广系统条件数 ~1e20，拟合值对求解器舍入敏感，#41(a)）。
+  `t2_px_param.labels`，test_extras）：约束矩阵与参数标签对拍；**M5y** 起 `-svdfit`
+  拟合值（F0/F1、误差、DM/CM 表值+误差）与 `t2_px.par` 逐位一致（参考 SVD 的
+  TKsign_d/TKretMax_d double 截断 + double 白化/chisq 复刻，DEVIATIONS #44(a)）。
 - **TNShapelet**（`g6_m5u/shp.par`、`t2_shp.par`、`t2_shp.dat`，test_extras）：
   postfit 残差逐位一致，F0/误差/系数一致（系数打印位 1e-5）。
 - **TEMPO T2C**（`g6_m5u/t2c_tempo.par` + `t2_t2c.dat`，test_extras）：coe 残差逐位一致
@@ -650,3 +651,13 @@ writeTim 五列布局。回读验证：pham 写 → tempo2 读 → 残差与原�
 - `step`：`SORBIFUNC 0` + IFUNC 表 → 阶梯（首个 sat>=T[k]，上限 ifuncN-1 quirk）；
 - `ungated`：仅 ORBIFUNC 表、无 SORBIFUNC → 修正关闭（门控 param_orbifunc）。
 
+## G4-T2PTA — T2-PTA 模型（M5y，g4_binary/）
+
+- 残差 golden：`t2_pta.par` + `ref_t2_pta.dat`（24 TOA；迭代 bbat 偏移、DD computeU、
+  Shapiro KIN+M2、Kopeikin Eq.73/74 含 PX DAOP、EDOT/PBDOT/A1DOT/OMDOT）——与参考
+  `-nofit -residuals` 逐位一致。
+- 拟合 golden：`t2fit_pta.par`（F0/F1/PB/A1/OM/ECC/KOM/KIN 拟合）+ `t2fit_pta_design.matrix`
+  / `t2fit_pta_param.labels` / `t2fit_pta_out.par`：设计矩阵按 (param 标签, counter) 逐格
+  对拍一致，pre/postfit 残差打印一致；拟合值强参数 rel≤1e-10（F1/KIN 方向 9×9 近奇异，
+  Δ≤1e-5）。EDOT 无导数（零列），全 15 参数拟合会让参考与 pham 迭代求根死循环——
+  pham 加迭代上界抛 ConvergenceError（DEVIATIONS #44(c)）。
