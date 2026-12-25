@@ -880,3 +880,57 @@ tempo2 -f rr_B.par robust.tim -outpar ref_robust_B_out.par
 tempo2 -f rr_W.par robust.tim -outpar ref_robust_W_out.par
 ctest --preset debug -R miscpars_golden
 ```
+
+## G6-QUAD — 二次方插值族 QUAD 极向函数与 QIFUNC（M5z，g6_quad/）
+
+`QUAD_OM/POS/EPOCH/QUAD<n>` 与 `SQIFUNC_p/c` + `QIFUNC_p<n>/QIFUNC_c<n>` +
+`QIFUNC_POS_p/c`（DEVIATIONS #53）。数据：`quad.tim`（12 TOA 'coe' 四频率）、
+par 变体与参考输出：
+
+- 残差（`tempo2 -nofit -residuals`）：`quad.par`（QUAD 极向 nQuad=2）、
+  `qif_p.par`（QIFUNC_p mode 1）、`qif_p2.par`（mode 2，含参考的缓存/
+  双重累加 quirk）、`qif_m3.par`（mode 3）、`qif_c.par`/`qif_c2.par`
+  （QIFUNC_c mode 1/2）；参考 `ref_*_res.dat`，pham 双 pass 残差逐值一致
+  （10 位打印底）。
+- 拟合：`qif_pc_fit.par`（QIFUNC_p+c 拟合 + `CONSTRAIN QIFUNC_p/QIFUNC_c`）、
+  `qif_auto.par`（+ `CONSTRAIN AUTO`）；参考 `ref_<tag>_{design.matrix,
+  constraints.matrix,param.labels,out.par,aplus_t2.dat,across_t2.dat}`。
+  设计矩阵/约束矩阵/labels/outpar/aplus 表逐位一致。
+- `quadfit.par`（QUAD_OM 拟合旗标 1）：参考二进制因自身 paramIndex 未填
+  assert 崩溃（#53），`ref_quadfit_cols.txt` 为直接调用参考
+  `t2FitFunc_quad_om` 的输出（8 列 × 12 TOA，rel ≤3.4e-12）。
+
+复现：
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g6_quad/* "$tmp"/ && cd "$tmp"
+tempo2 -f quad.par quad.tim -nofit -residuals && mv residuals.dat ref_quad_res.dat
+# qif_p/qif_p2/qif_m3/qif_c/qif_c2 同理
+tempo2 -f qif_pc_fit.par quad.tim -writeres -outpar ref_qif_pc_fit_out.par
+tempo2 -f qif_auto.par quad.tim -writeres -outpar ref_qif_auto_out.par
+ctest --preset debug -R quad_golden
+```
+
+## G7-GLOBAL 扩展 — 全局拟合 + IFUNC / DMMODEL / QIFUNC / CONSTRAIN（M5z，g7_global/）
+
+在原有 F0 全局 golden 基础上增加（DEVIATIONS #53）：
+
+- `global_ifunc.par`（`SIFUNC 2 2` + IFUNC 表 + `CONSTRAIN IFUNC`）与
+  `global_ifunc_auto.par`（+ `CONSTRAIN AUTO`）：gate 为全局列的 IFUNC
+  拟合；`t2_ifunc[_auto]_out.par_{1,2}` 逐位一致（AUTO 仅首脉冲星得
+  IFUNC 行）。
+- `global_dm.par` + `psr_dm_a/b.par` + `coefreq.tim`（多频 TOA）：
+  全局 DMMODEL + AUTO；`t2_dm_out.par_{1,2}`（含 `_DM` 表值与误差）一致。
+- `global_qifunc.par`（`SQIFUNC_p 1 2` + `CONSTRAIN QIFUNC_p` +
+  `CONSTRAINT_EFACTOR 1`）：`t2_qifunc_out.par_{1,2}` 与
+  `t2_qifunc_aplus_t2.dat`（表值/误差）一致。
+- `global_param_f0.par`（`CONSTRAIN PARAM F0`，RHS=0）：约束行耦合全局
+  F0 列；`t2_param_f0_out.par_{1,2}` 一致（非零 RHS 归 #34 QR 语义）。
+
+```bash
+tmp=$(mktemp -d) && cp tests/data/golden/g7_global/* "$tmp"/ && cd "$tmp"
+tempo2 -f psr_a.par psr_a.tim -f psr_b.par psr_b.tim \
+    -global global_ifunc.par -writeres -outpar t2_out.par
+# 其余 global_*.par 同理（dm 用 coefreq.tim）
+ctest --preset debug -R global_fit_golden
+```

@@ -31,13 +31,17 @@ TimingModel::TimingModel()
     phase_components_.push_back(std::make_unique<ClockOffsComponent>());
     phase_components_.push_back(std::make_unique<IfuncComponent>());
     phase_components_.push_back(std::make_unique<GwComponent>());
+    phase_components_.push_back(std::make_unique<QuadComponent>());
     phase_components_.push_back(std::make_unique<ShapeletComponent>());
 }
 
 void TimingModel::set_parameter(ParameterValue value)
 {
     value.prefit_value = value.value; // prefit snapshot == parsed value until a fit runs
-    parameters_[value.name] = std::move(value);
+    // The map keys are canonical upper-case names (normalize_param_name); the
+    // mixed-case outpar spellings (e.g. QIFUNC_p) resolve through
+    // find_parameter's normalization.
+    parameters_[normalize_param_name(value.name)] = std::move(value);
 }
 
 // ---------------------------------------------------------------------------
@@ -95,13 +99,19 @@ void resolve_parameter_links(TimingModel& model)
 
 const ParameterValue* TimingModel::find_parameter(const std::string& canonical_name) const
 {
-    const auto it = parameters_.find(canonical_name);
+    auto it = parameters_.find(normalize_param_name(canonical_name));
+    if (it == parameters_.end()) {
+        it = parameters_.find(canonical_name);
+    }
     return (it != parameters_.end()) ? &it->second : nullptr;
 }
 
 ParameterValue* TimingModel::find_parameter(const std::string& canonical_name)
 {
-    const auto it = parameters_.find(canonical_name);
+    auto it = parameters_.find(normalize_param_name(canonical_name));
+    if (it == parameters_.end()) {
+        it = parameters_.find(canonical_name);
+    }
     return (it != parameters_.end()) ? &it->second : nullptr;
 }
 

@@ -25,6 +25,7 @@ set(PHAMETRON_MODEL_SOURCES
     jump.cpp
     noise.cpp
     parameter.cpp
+    quad.cpp
     phase_reference.cpp
     spindown.cpp
     wave.cpp

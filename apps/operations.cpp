@@ -659,6 +659,48 @@ void write_outputs(const phametron::TimingModel& model,
                                   model.noise());
         PHAMETRON_LOG_INFO("cli", "wrote out.tim (-writetim)");
     }
+    // Quadrupolar IFUNC summary outputs written by the reference's
+    // textOutput (textOutput.C:669-703 and 1202-1223): aplus_t2.dat /
+    // across_t2.dat (`%.2f %.10g %.10g`, the current table T/V/E — after a
+    // fit the E column carries the fitted table uncertainties) and
+    // aplus_across.cvm (the reference loops over idx < globalNfit; for a
+    // non-global run globalNfit is 0, so only the banner is written).
+    const phametron::ParameterValue* qif_p = model.find_parameter("QIFUNC_p");
+    const phametron::ParameterValue* qif_c = model.find_parameter("QIFUNC_c");
+    const bool qif_p_set = qif_p != nullptr && qif_p->is_set;
+    const bool qif_c_set = qif_c != nullptr && qif_c->is_set;
+    if (qif_p_set) {
+        const phametron::IfuncState& table = model.quad_ifunc_state().plus;
+        if (std::FILE* out = std::fopen("aplus_t2.dat", "w")) {
+            for (std::size_t i = 0; i < table.t.size(); ++i) {
+                std::fprintf(out,
+                             "%.2f %.10g %.10g\n",
+                             static_cast<double>(table.t[i]),
+                             static_cast<double>(table.v[i]),
+                             static_cast<double>(table.e[i]));
+            }
+            std::fclose(out);
+        }
+    }
+    if (qif_c_set) {
+        const phametron::IfuncState& table = model.quad_ifunc_state().cross;
+        if (std::FILE* out = std::fopen("across_t2.dat", "w")) {
+            for (std::size_t i = 0; i < table.t.size(); ++i) {
+                std::fprintf(out,
+                             "%.2f %.10g %.10g\n",
+                             static_cast<double>(table.t[i]),
+                             static_cast<double>(table.v[i]),
+                             static_cast<double>(table.e[i]));
+            }
+            std::fclose(out);
+        }
+    }
+    if (qif_p_set || qif_c_set) {
+        if (std::FILE* out = std::fopen("aplus_across.cvm", "w")) {
+            std::fprintf(out, "# globalNfit = 0\n");
+            std::fclose(out);
+        }
+    }
 }
 
 } // namespace phametron::cli

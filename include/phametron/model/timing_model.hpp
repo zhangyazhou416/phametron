@@ -24,6 +24,7 @@
 #include "phametron/model/noise.hpp"
 #include "phametron/model/parameter.hpp"
 #include "phametron/model/phase_reference.hpp"
+#include "phametron/model/quad.hpp"
 #include "phametron/model/shapelet.hpp"
 #include "phametron/model/toa.hpp"
 #include "phametron/model/wave.hpp"
@@ -104,6 +105,28 @@ struct IfuncConstraintRow {
     enum class Kind { Poly, Year, X0 };
     Kind kind = Kind::Poly;
     int order = 0; ///< Poly: 0/1/2; Year: 0..5
+};
+/// One explicit CONSTRAIN row's position in the par-file occurrence order
+/// (the reference's psr->constraints[] list is appended in parse order;
+/// classical constraints keep that order in the design-matrix augmented rows,
+/// ahead of the nestlike constraints).  `index` is the row index in the
+/// family's own list (or the tel order / NE_SW kind / IFUNC_COV file index).
+struct ConstraintOrderEntry {
+    enum class Family {
+        Dmmodel,
+        Ifunc,
+        QifuncP,
+        QifuncC,
+        TelDx,
+        TelDy,
+        TelDz,
+        Param,
+        NeSw,
+        IfuncCov
+    };
+    Family family = Family::Param;
+    std::size_t index = 0;
+    int order = 0; ///< Tel axis order 0/1/2; NE_SW: 0 = SIN, 1 = SIGMA
 };
 
 /// One CONSTRAIN NE_SW_IFUNC_SIN / _SIGMA line (readParfile.C:1277-1291):
@@ -192,8 +215,21 @@ struct PulsarParConfig {
     /// plus the rows CONSTRAIN AUTO derives from the fit flags); in par /
     /// autoConstraints order, which is the order the design matrix appends.
     std::vector<IfuncConstraintRow> ifunc_constraints;
+    /// QIFUNC_p / QIFUNC_c constraint rows (CONSTRAIN QIFUNC_p/_c and their
+    /// _offset/_F0F1/_YEAR spellings; readParfile.C:1410-1440).  Same row
+    /// shape as IFUNC (Poly 0/1/2 + Year 0..5) but WITHOUT the 1/N table
+    /// weights (constraints.C consFunc_quad_ifunc_p/c).
+    std::vector<IfuncConstraintRow> qifunc_p_constraints;
+    std::vector<IfuncConstraintRow> qifunc_c_constraints;
     std::vector<NeSwIfuncConstraint> ne_sw_ifunc_constraints; ///< NE_SW_IFUNC
-    std::vector<ParameterPrior> parameter_priors;             ///< CONSTRAIN PARAM lines
+    /// Explicit classical CONSTRAINT lines in par occurrence order
+    /// (psr->constraints[] order). Empty entries fall back to the legacy
+    /// per-family order (e.g. tests that edit the family lists directly).
+    std::vector<ConstraintOrderEntry> constraint_order;
+    /// True for the first pulsar of a -global session (autoConstraints checks
+    /// `ipsr==0 && fitFlag==2` for the ifunc/qifunc/tel AUTO gates).
+    bool global_first_model = true;
+    std::vector<ParameterPrior> parameter_priors; ///< CONSTRAIN PARAM lines
     /// CONSTRAIN IFUNC_COV files (readParfile.C:1294): one Gaussian-prior
     /// block per file over the IFUNC table, the covariance Cholesky factor
     /// as the constraint rows.
@@ -254,6 +290,11 @@ public:
     const WaveState& wave() const { return wave_; }
     GwState& gw() { return gw_; }
     const GwState& gw() const { return gw_; }
+    /// The QUAD polar-function and QIFUNC state (model/quad.hpp).
+    QuadState& quad_state() { return quad_state_; }
+    const QuadState& quad_state() const { return quad_state_; }
+    QuadIfuncState& quad_ifunc_state() { return quad_ifunc_state_; }
+    const QuadIfuncState& quad_ifunc_state() const { return quad_ifunc_state_; }
 
     /// The IFUNC/DMMODEL/TEL-table states, see model/ifunc_table.hpp.
     IfuncState& ifunc_table() { return ifunc_table_; }
@@ -383,6 +424,8 @@ private:
     NoiseParameters noise_;
     WaveState wave_;
     GwState gw_;
+    QuadState quad_state_;
+    QuadIfuncState quad_ifunc_state_;
     IfuncState ifunc_table_;
     DmoffsState dmoffs_table_;
     TelOffsetsState tel_offsets_;

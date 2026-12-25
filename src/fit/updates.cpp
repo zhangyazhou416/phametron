@@ -8,6 +8,7 @@
 #include "phametron/model/glitch.hpp"
 #include "phametron/model/gw.hpp"
 #include "phametron/model/ifunc_table.hpp"
+#include "phametron/model/quad.hpp"
 #include "phametron/model/shapelet.hpp"
 #include "phametron/model/wave.hpp"
 
@@ -588,6 +589,49 @@ void apply_parameter_updates(TimingModel& model,
                             binary_name);
         }
 
+        // --- QIFUNC_p / QIFUNC_c table updates (t2UpdateFunc_ifunc) --------
+        if (name == "QIFUNC_p" || name == "QIFUNC_c") {
+            QuadIfuncState& qi = model.quad_ifunc_state();
+            IfuncState& table = name == "QIFUNC_c" ? qi.cross : qi.plus;
+            const std::size_t k = static_cast<std::size_t>(column.element);
+            if (k < table.v.size()) {
+                table.v[k] -= val;
+                if (err >= 0) {
+                    table.e[k] = err;
+                }
+            }
+            continue;
+        }
+        // --- QUAD_OM polar amplitudes (t2UpdateFunc_quad_om): the solved
+        // column k updates aplus_r / aplus_i / across_r / across_i [k/4]
+        // with a minus sign and stores the error into the _e slot ----------
+        if (name == "QUAD_OM") {
+            QuadState& quad = model.quad_state();
+            const std::size_t quad_j = static_cast<std::size_t>(column.element) / 4;
+            const int quad_k = column.element % 4;
+            if (quad_j < quad.aplus_r.size() && quad_j < quad.aplus_i.size()
+                && quad_j < quad.across_r.size() && quad_j < quad.across_i.size()) {
+                switch (quad_k) {
+                case 0:
+                    quad.aplus_r[quad_j] -= val;
+                    quad.aplus_r_e[quad_j] = err;
+                    break;
+                case 1:
+                    quad.aplus_i[quad_j] -= val;
+                    quad.aplus_i_e[quad_j] = err;
+                    break;
+                case 2:
+                    quad.across_r[quad_j] -= val;
+                    quad.across_r_e[quad_j] = err;
+                    break;
+                default:
+                    quad.across_i[quad_j] -= val;
+                    quad.across_i_e[quad_j] = err;
+                    break;
+                }
+            }
+            continue;
+        }
         // --- IFUNC table updates (t2UpdateFunc_ifunc): V[k] -= val ---------
         if (name == "IFUNC") {
             IfuncState& table = model.ifunc_table();

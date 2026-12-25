@@ -176,6 +176,11 @@ int main(int argc, char** argv)
             for (SessionModel& entry : session) {
                 phametron::cli::merge_global_par(entry.model, options.global_par);
             }
+            // autoConstraints' ifunc/qifunc/tel gates test `ipsr==0` for
+            // fit-flag-2 parameters: only the first pulsar gets those rows.
+            for (std::size_t m = 0; m < session.size(); ++m) {
+                session[m].model.config().global_first_model = (m == 0);
+            }
             if (options.list_params) {
                 for (SessionModel& entry : session) {
                     phametron::cli::print_parameter_listing(entry.model,
@@ -486,10 +491,18 @@ int main(int argc, char** argv)
                                                  ephemeris.get(),
                                                  options.trace_index,
                                                  options.tcheck ? &timings : nullptr);
-                if (model.gw().gwecc_set) {
+                const phametron::ParameterValue* qif_p = model.find_parameter("QIFUNC_p");
+                const phametron::ParameterValue* qif_c = model.find_parameter("QIFUNC_c");
+                const bool quad_qifunc_mode2 =
+                    (qif_p != nullptr && qif_p->is_set && qif_p->value == 2)
+                    || (qif_c != nullptr && qif_c->is_set && qif_c->value == 2);
+                if (model.gw().gwecc_set || quad_qifunc_mode2) {
                     // TEMPO2's main loop always calls formResiduals twice;
                     // the second pass's GWECC eccRes reads obsn.residual from
-                    // the first pass. Re-run with those residuals so the
+                    // the first pass, and the QIFUNC mode-2 geometric cache
+                    // (quad_ifunc_geom_*) persists across passes (the first
+                    // TOA contributes once on the first pass and twice on
+                    // every later pass — reference quirk). Re-run so the
                     // reported prefit residuals match the reference.
                     std::vector<phametron::Seconds> first_pass(caches.size());
                     for (std::size_t k = 0; k < caches.size(); ++k) {

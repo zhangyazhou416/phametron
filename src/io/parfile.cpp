@@ -95,6 +95,12 @@ void apply_par_line_to_model(TimingModel& model,
     if (phametron::apply_table_line(upper_name, raw_line, model)) {
         return;
     }
+    // Quadrupole family raw lines: QUAD_POS / QUAD_EPOCH / QUAD<n> and
+    // QIFUNC_POS_{p,c} / QIFUNC_{p,c}<n> (readParfile.C:1146-1168,
+    // 1652-1673). QUAD_OM / SQIFUNC_{p,c} reach the registry below.
+    if (phametron::apply_quad_line(upper_name, raw_line, model)) {
+        return;
+    }
     if (upper_name == "CONSTRAINT_EFACTOR") {
         model.config().constraint_efactor = static_cast<double>(
             parse_number_strict(parsed.value_text, "CONSTRAINT_EFACTOR value"));
@@ -107,26 +113,49 @@ void apply_par_line_to_model(TimingModel& model,
         stream >> keyword >> cname;
         const std::string upper_cname = normalize_param_name(cname);
         auto& cfg = model.config();
+        // Record each explicit classical constraint row's position in par
+        // occurrence order (the reference's psr->constraints[] list).
+        const auto log_row = [&cfg](ConstraintOrderEntry::Family family,
+                                    std::size_t index,
+                                    int order = 0) {
+            cfg.constraint_order.push_back({ family, index, order });
+        };
+        const auto push_dmmodel = [&cfg, &log_row](DmmodelConstraintRow row) {
+            cfg.dmmodel_constraints.push_back(row);
+            log_row(ConstraintOrderEntry::Family::Dmmodel,
+                    cfg.dmmodel_constraints.size() - 1);
+        };
+        const auto push_ifunc = [&cfg, &log_row](IfuncConstraintRow row) {
+            cfg.ifunc_constraints.push_back(row);
+            log_row(ConstraintOrderEntry::Family::Ifunc,
+                    cfg.ifunc_constraints.size() - 1);
+        };
+        const auto push_qifunc = [&cfg, &log_row](bool cross, IfuncConstraintRow row) {
+            auto& rows = cross ? cfg.qifunc_c_constraints : cfg.qifunc_p_constraints;
+            rows.push_back(row);
+            log_row(cross ? ConstraintOrderEntry::Family::QifuncC
+                          : ConstraintOrderEntry::Family::QifuncP,
+                    rows.size() - 1);
+        };
         if (upper_cname == "AUTO") {
             cfg.constrain_auto = true;
         } else if (upper_cname == "DMMODEL_MEAN") {
             // readParfile.C:1308: mean + cw_0.
             cfg.constrain_dmmodel_mean = true;
-            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::MeanDm, 0 });
-            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::Cw, 0 });
+            push_dmmodel({ DmmodelConstraintRow::Kind::MeanDm, 0 });
+            push_dmmodel({ DmmodelConstraintRow::Kind::Cw, 0 });
         } else if (upper_cname == "DMMODEL_X") {
             // readParfile.C:1321: mean + cw_0 (DM and CM means).
             cfg.constrain_dmmodel_mean = true;
-            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::MeanDm, 0 });
-            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::Cw, 0 });
+            push_dmmodel({ DmmodelConstraintRow::Kind::MeanDm, 0 });
+            push_dmmodel({ DmmodelConstraintRow::Kind::Cw, 0 });
         } else if (upper_cname == "DMMODEL_CMX") {
-            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::Cw, 0 });
+            push_dmmodel({ DmmodelConstraintRow::Kind::Cw, 0 });
         } else if (upper_cname == "DMMODEL_CUBIC") {
-            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::Cw, 3 });
+            push_dmmodel({ DmmodelConstraintRow::Kind::Cw, 3 });
         } else if (upper_cname == "DMMODEL_YEAR") {
             for (int order = 0; order < 6; ++order) {
-                cfg.dmmodel_constraints.push_back(
-                    { DmmodelConstraintRow::Kind::Year, order });
+                push_dmmodel({ DmmodelConstraintRow::Kind::Year, order });
             }
         } else if (upper_cname == "DMMODEL_DM1" || upper_cname == "DMMODEL"
                    || upper_cname == "DMMODEL_OLD") {
@@ -134,20 +163,18 @@ void apply_par_line_to_model(TimingModel& model,
             // DMMODEL/OLD/DM1 block adds mean + cw_0..2, and the
             // DMMODEL/YEAR/DM1 block adds the six annual rows.
             if (upper_cname == "DMMODEL_DM1") {
-                cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::Dm1, 0 });
+                push_dmmodel({ DmmodelConstraintRow::Kind::Dm1, 0 });
             }
-            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::MeanDm, 0 });
+            push_dmmodel({ DmmodelConstraintRow::Kind::MeanDm, 0 });
             for (int order = 0; order < 3; ++order) {
-                cfg.dmmodel_constraints.push_back(
-                    { DmmodelConstraintRow::Kind::Cw, order });
+                push_dmmodel({ DmmodelConstraintRow::Kind::Cw, order });
             }
             for (int order = 0; order < 6; ++order) {
-                cfg.dmmodel_constraints.push_back(
-                    { DmmodelConstraintRow::Kind::Year, order });
+                push_dmmodel({ DmmodelConstraintRow::Kind::Year, order });
             }
         } else if (upper_cname == "DMMODEL_PX") {
             // readParfile.C:1339: constraint_dmmodel_cw_px (annual PX term).
-            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::CwPx, 6 });
+            push_dmmodel({ DmmodelConstraintRow::Kind::CwPx, 6 });
         } else if (upper_cname == "NE_SW_IFUNC_SIN"
                    || upper_cname == "NE_SW_IFUNC_SIGMA") {
             // readParfile.C:1277-1291: the rest of the line is parsed with
@@ -173,6 +200,9 @@ void apply_par_line_to_model(TimingModel& model,
                 }
             }
             cfg.ne_sw_ifunc_constraints.push_back(constraint);
+            log_row(ConstraintOrderEntry::Family::NeSw,
+                    cfg.ne_sw_ifunc_constraints.size() - 1,
+                    constraint.is_sin ? 0 : 1);
         } else if (upper_cname == "PARAM") {
             // readParfile.C:1270-1278: the rest of the line is
             // "<name> <value> <error>" (t2fit.C parses it with
@@ -200,6 +230,7 @@ void apply_par_line_to_model(TimingModel& model,
             }
             model.config().parameter_priors.push_back(
                 ParameterPrior{ pname, target, uncertainty });
+            log_row(ConstraintOrderEntry::Family::Param, cfg.parameter_priors.size() - 1);
         } else if (upper_cname == "IFUNC_COV") {
             // readParfile.C:1294-1303: the rest of the line names the
             // covariance description (plain DCF file or MODEL script —
@@ -215,50 +246,91 @@ void apply_par_line_to_model(TimingModel& model,
                                 line_number);
             }
             model.config().ifunc_cov_files.push_back(filename);
+            log_row(ConstraintOrderEntry::Family::IfuncCov,
+                    cfg.ifunc_cov_files.size() - 1);
         } else if (upper_cname == "IFUNC_ONLYF0F1") {
             // readParfile.C:1357-1361: the three polynomial rows
             // (constraint_ifunc_0/1/2 — mean, linear, quadratic in
             // T[k] - PEPOCH).
-            cfg.ifunc_constraints.push_back({ IfuncConstraintRow::Kind::Poly, 0 });
-            cfg.ifunc_constraints.push_back({ IfuncConstraintRow::Kind::Poly, 1 });
-            cfg.ifunc_constraints.push_back({ IfuncConstraintRow::Kind::Poly, 2 });
+            push_ifunc({ IfuncConstraintRow::Kind::Poly, 0 });
+            push_ifunc({ IfuncConstraintRow::Kind::Poly, 1 });
+            push_ifunc({ IfuncConstraintRow::Kind::Poly, 2 });
         } else if (upper_cname == "IFUNC_XZERO") {
             // readParfile.C:1363-1365: constraint_ifunc_x0 — anchor the
             // first table value (column 0) to zero.
-            cfg.ifunc_constraints.push_back({ IfuncConstraintRow::Kind::X0, 0 });
+            push_ifunc({ IfuncConstraintRow::Kind::X0, 0 });
         } else if (upper_cname == "IFUNC_ONLYPHI0") {
             // readParfile.C:1367-1369: constraint_ifunc_0 only (mean).
-            cfg.ifunc_constraints.push_back({ IfuncConstraintRow::Kind::Poly, 0 });
+            push_ifunc({ IfuncConstraintRow::Kind::Poly, 0 });
         } else if (upper_cname == "IFUNC_NOF0F1") {
             // readParfile.C:1371-1381: mean + the six annual rows.
-            cfg.ifunc_constraints.push_back({ IfuncConstraintRow::Kind::Poly, 0 });
+            push_ifunc({ IfuncConstraintRow::Kind::Poly, 0 });
             for (int order = 0; order < 6; ++order) {
-                cfg.ifunc_constraints.push_back(
-                    { IfuncConstraintRow::Kind::Year, order });
+                push_ifunc({ IfuncConstraintRow::Kind::Year, order });
             }
         } else if (upper_cname == "IFUNC") {
             // readParfile.C:1384-1394: mean/linear/quadratic + the six
             // annual rows (the full IFUNC constraint family).
             for (int order = 0; order < 3; ++order) {
-                cfg.ifunc_constraints.push_back(
-                    { IfuncConstraintRow::Kind::Poly, order });
+                push_ifunc({ IfuncConstraintRow::Kind::Poly, order });
             }
             for (int order = 0; order < 6; ++order) {
-                cfg.ifunc_constraints.push_back(
-                    { IfuncConstraintRow::Kind::Year, order });
+                push_ifunc({ IfuncConstraintRow::Kind::Year, order });
+            }
+        } else if (upper_cname == "QIFUNC_P" || upper_cname == "QIFUNC_P_OFFSET"
+                   || upper_cname == "QIFUNC_P_F0F1" || upper_cname == "QIFUNC_P_YEAR") {
+            // readParfile.C:1410-1426: three independent ifs — the bare
+            // QIFUNC_p spelling adds Poly 0, Poly 1/2 and the six annual
+            // rows (9 rows: constraint_quad_ifunc_p_0/1/2 +
+            // constraint_qifunc_p_year_sin/cos/xsin/xcos/sin2/cos2).
+            if (upper_cname == "QIFUNC_P" || upper_cname == "QIFUNC_P_OFFSET") {
+                push_qifunc(false, { IfuncConstraintRow::Kind::Poly, 0 });
+            }
+            if (upper_cname == "QIFUNC_P" || upper_cname == "QIFUNC_P_F0F1") {
+                push_qifunc(false, { IfuncConstraintRow::Kind::Poly, 1 });
+                push_qifunc(false, { IfuncConstraintRow::Kind::Poly, 2 });
+            }
+            if (upper_cname == "QIFUNC_P" || upper_cname == "QIFUNC_P_YEAR") {
+                for (int order = 0; order < 6; ++order) {
+                    push_qifunc(false, { IfuncConstraintRow::Kind::Year, order });
+                }
+            }
+        } else if (upper_cname == "QIFUNC_C" || upper_cname == "QIFUNC_C_OFFSET"
+                   || upper_cname == "QIFUNC_C_F0F1" || upper_cname == "QIFUNC_C_YEAR") {
+            // readParfile.C:1427-1440: the cross-table twins.
+            if (upper_cname == "QIFUNC_C" || upper_cname == "QIFUNC_C_OFFSET") {
+                push_qifunc(true, { IfuncConstraintRow::Kind::Poly, 0 });
+            }
+            if (upper_cname == "QIFUNC_C" || upper_cname == "QIFUNC_C_F0F1") {
+                push_qifunc(true, { IfuncConstraintRow::Kind::Poly, 1 });
+                push_qifunc(true, { IfuncConstraintRow::Kind::Poly, 2 });
+            }
+            if (upper_cname == "QIFUNC_C" || upper_cname == "QIFUNC_C_YEAR") {
+                for (int order = 0; order < 6; ++order) {
+                    push_qifunc(true, { IfuncConstraintRow::Kind::Year, order });
+                }
             }
         } else if (upper_cname == "TEL_DX" || upper_cname == "TEL_DY"
                    || upper_cname == "TEL_DZ") {
+            // readParfile.C:1396-1408: each line appends three rows
+            // (constraint_tel_d*_0/1/2).
+            ConstraintOrderEntry::Family family = ConstraintOrderEntry::Family::TelDx;
             if (upper_cname == "TEL_DX") {
                 model.config().constrain_tel_dx = true;
+                family = ConstraintOrderEntry::Family::TelDx;
             } else if (upper_cname == "TEL_DY") {
                 model.config().constrain_tel_dy = true;
+                family = ConstraintOrderEntry::Family::TelDy;
             } else {
                 model.config().constrain_tel_dz = true;
+                family = ConstraintOrderEntry::Family::TelDz;
             }
+            log_row(family, 0, 0);
+            log_row(family, 0, 1);
+            log_row(family, 0, 2);
         }
-        // Other CONSTRAIN variants (QIFUNC_* / quad_ifunc families, etc.):
-        // parsed and ignored for now (QIFUNC is not ported).
+        // Other CONSTRAIN variants (QUAD_OM / quad_ifunc families): not
+        // consumed by the reference either — parsed and ignored.
         return;
     }
     if (upper_name == "TNSHAPELETEVENT") {
@@ -708,11 +780,17 @@ void write_table_block(std::ostream& file,
     if (ifunc != nullptr && ifunc->is_set) {
         const IfuncState& table = model.ifunc_table();
         char buffer[96];
+        // textOutput.C:1688 echoes the raw fitFlag (0/1/2 — flag 2 for a
+        // globally-fitted IFUNC).
+        const int ifunc_flag =
+            ifunc->fit_flag != 0
+                ? ifunc->fit_flag
+                : (ifunc->is_fitted ? 1 : (ifunc->is_global_fit ? 2 : 0));
         std::snprintf(buffer,
                       sizeof(buffer),
                       "SIFUNC %d %d\n",
                       static_cast<int>(ifunc->value),
-                      ifunc->is_fitted ? 1 : 0);
+                      ifunc_flag);
         file << buffer;
         for (std::size_t i = 0; i < table.t.size(); ++i) {
             std::snprintf(buffer,
@@ -800,15 +878,20 @@ void write_table_block(std::ostream& file,
     if (dmmodel != nullptr && dmmodel->is_set) {
         const DmoffsState& table = model.dmoffs_table();
         char buffer[96];
-        if (!dmmodel->text.empty()) {
-            file << "DMMODEL " << dmmodel->text << " " << (dmmodel->is_fitted ? 1 : 0)
-                 << "\n";
+        // textOutput.C:1722-1724 echoes the raw fitFlag (2 for global fits).
+        const int dm_flag =
+            dmmodel->fit_flag != 0
+                ? dmmodel->fit_flag
+                : (dmmodel->is_fitted ? 1 : (dmmodel->is_global_fit ? 2 : 0));
+        if (normalize_param_name(dmmodel->text) == "DM") {
+            std::snprintf(buffer, sizeof(buffer), "DMMODEL DM %d\n", dm_flag);
+            file << buffer;
         } else {
             std::snprintf(buffer,
                           sizeof(buffer),
-                          "DMMODEL %.14Lf %d\n",
+                          "DMMODEL %.14Lg %d\n",
                           dmmodel->value,
-                          dmmodel->is_fitted ? 1 : 0);
+                          dm_flag);
             file << buffer;
         }
         const bool use_dmoff =
@@ -828,7 +911,7 @@ void write_table_block(std::ostream& file,
             for (std::size_t i = 0; i < table.dm_mjd.size(); ++i) {
                 std::snprintf(buffer,
                               sizeof(buffer),
-                              "_DM %.15g %.15g %.15g\n",
+                              "_DM\t %.15g %.15g %.15g\n",
                               static_cast<double>(table.dm_mjd[i]),
                               static_cast<double>(table.dm[i]),
                               static_cast<double>(table.e_dm[i]));
@@ -837,7 +920,7 @@ void write_table_block(std::ostream& file,
             for (std::size_t i = 0; i < table.cm_mjd.size(); ++i) {
                 std::snprintf(buffer,
                               sizeof(buffer),
-                              "_CM %.15g %.15g %.15g\n",
+                              "_CM\t %.15g %.15g %.15g\n",
                               static_cast<double>(table.cm_mjd[i]),
                               static_cast<double>(table.cm[i]),
                               static_cast<double>(table.e_cm[i]));
@@ -862,7 +945,8 @@ void write_constraints_block(std::ostream& file, const TimingModel& model)
     }
     bool has_constraints =
         cfg.constrain_dmmodel_mean || !cfg.dmmodel_constraints.empty()
-        || !cfg.ifunc_constraints.empty() || !cfg.ne_sw_ifunc_constraints.empty()
+        || !cfg.ifunc_constraints.empty() || !cfg.qifunc_p_constraints.empty()
+        || !cfg.qifunc_c_constraints.empty() || !cfg.ne_sw_ifunc_constraints.empty()
         || !cfg.parameter_priors.empty() || !cfg.ifunc_cov_files.empty()
         || cfg.constrain_tel_dx || cfg.constrain_tel_dy || cfg.constrain_tel_dz;
     if (!has_constraints) {
@@ -1008,7 +1092,10 @@ void write_par_file(const TimingModel& model,
     for (const ParameterDescriptor& descriptor : parameter_registry().all()) {
         const ParameterValue* value = model.find_parameter(descriptor.name);
         if (value == nullptr || !value->is_set || descriptor.kind == ParamKind::Config
-            || value->hide_from_output) {
+            || value->hide_from_output
+            // DMMODEL is echoed by the table block below (textOutput.C:1719-
+            // 1747, %.14Lg + raw fitFlag, or `DMMODEL DM <flag>` when linked).
+            || descriptor.name == "DMMODEL") {
             // hide_from_output: raw helper values (e.g. ELONG before its
             // conversion to RAJ/DECJ) — the converted parameter is echoed
             // instead, matching the reference engine's outpar.

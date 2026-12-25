@@ -85,6 +85,7 @@ void register_fd_descriptors(ParameterRegistry& registry);     // fd.cpp
 void register_glitch_descriptors(ParameterRegistry& registry); // glitch.cpp
 void register_nudot_descriptors(ParameterRegistry& registry);  // glitch.cpp
 void register_noise_descriptors(ParameterRegistry& registry);  // noise.cpp
+void register_quad_descriptors(ParameterRegistry& registry);   // quad.cpp
 
 namespace {
 // Forward declarations of the per-component registration hooks.
@@ -109,6 +110,7 @@ const ParameterRegistry& global_registry()
         register_noise_descriptors(registry);
         register_wave_descriptors(registry);
         register_ifunc_table_descriptors(registry);
+        register_quad_descriptors(registry);
         return registry;
     }();
     return instance;

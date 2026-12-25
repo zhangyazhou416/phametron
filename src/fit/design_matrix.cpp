@@ -29,6 +29,7 @@
 #include "phametron/model/glitch.hpp"
 #include "phametron/model/gw.hpp"
 #include "phametron/model/ifunc_table.hpp"
+#include "phametron/model/quad.hpp"
 #include "phametron/model/shapelet.hpp"
 #include "phametron/model/spindown.hpp"
 #include "phametron/model/timing_model.hpp"
@@ -441,19 +442,21 @@ double nestlike_prior_weight(FourierKind kind,
                                    : nestlike_red_prior(noise, k, maxtspan);
 }
 
-/// Append one row to the augmented system: RHS = 0 (constraintValue), the
-/// matched column carrying the prior weight.
-void append_prior_row(DesignMatrix& design, int matched_column, double weight)
+/// One deferred nestlike constraint row (RHS = 0, the matched column
+/// carrying the prior weight).  Rows are recorded while the nestlike
+/// columns are created and emitted after the classical constraints so the
+/// augmented-row order matches fillFitInfo (classical rows first, then the
+/// nestlike Gaussian priors).
+struct PendingPriorRow {
+    int matched_column = -1;
+    double weight = 0.0;
+};
+
+void append_prior_row(std::vector<PendingPriorRow>& pending,
+                      int matched_column,
+                      double weight)
 {
-    design.residuals.push_back(0.0);
-    design.errors.push_back(1.0);
-    design.x_days.push_back(0.0);
-    design.observation_indices.push_back(SIZE_MAX);
-    const int nparams = static_cast<int>(design.columns.size());
-    for (int j = 0; j < nparams; ++j) {
-        design.columns[static_cast<std::size_t>(j)].values.push_back(
-            j == matched_column ? weight : 0.0);
-    }
+    pending.push_back({ matched_column, weight });
 }
 
 /// Flag-name match for the TNGroupNoise gate: pham stores .tim flag names
@@ -624,6 +627,7 @@ double tn_group_prior(const NoiseParameters& noise, int k, double maxtspan)
 /// red/dm families.
 void append_tn_family(
     DesignMatrix& design,
+    std::vector<PendingPriorRow>& pending,
     const TimingModel& model,
     const NoiseParameters& noise,
     const std::vector<ToaInput>& toas,
@@ -656,8 +660,8 @@ void append_tn_family(
     }
     for (int k = 0; k < count; ++k) {
         const double weight = prior(k);
-        append_prior_row(design, base_column + k, weight);         // sin k
-        append_prior_row(design, base_column + count + k, weight); // cos k
+        append_prior_row(pending, base_column + k, weight);         // sin k
+        append_prior_row(pending, base_column + count + k, weight); // cos k
     }
     (void)model;
     (void)noise;
@@ -669,6 +673,7 @@ void append_tn_family(
 /// per amplitude (sin k, cos k interleaved — fillFitInfo's constraint
 /// order). Column order matters: the SVD rounding depends on it.
 void append_fourier_family(DesignMatrix& design,
+                           std::vector<PendingPriorRow>& pending,
                            FourierKind kind,
                            const TimingModel& model,
                            const NoiseParameters& noise,
@@ -715,8 +720,8 @@ void append_fourier_family(DesignMatrix& design,
     }
     for (int k = 0; k < count; ++k) {
         const double weight = nestlike_prior_weight(kind, noise, k, maxtspan);
-        append_prior_row(design, base_column + k, weight);         // sin k
-        append_prior_row(design, base_column + count + k, weight); // cos k
+        append_prior_row(pending, base_column + k, weight);         // sin k
+        append_prior_row(pending, base_column + count + k, weight); // cos k
     }
 }
 
@@ -766,7 +771,7 @@ std::vector<std::pair<int, int>> append_ecorr_jitter_columns(DesignMatrix& desig
 /// 1e6 / ecorrval (ecorrval in microseconds, so the weight is 1/sigma in
 /// seconds). The representative TOA is the first non-deleted observation
 /// of the group; the TNSECORR scaling reads its -tobs flag.
-void append_ecorr_jitter_constraints(DesignMatrix& design,
+void append_ecorr_jitter_constraints(std::vector<PendingPriorRow>& pending,
                                      const NoiseParameters& noise,
                                      const std::vector<ToaInput>& toas,
                                      const std::vector<std::pair<int, int>>& columns)
@@ -785,7 +790,7 @@ void append_ecorr_jitter_constraints(DesignMatrix& design,
                             group);
         }
         const double ecorrval = ecorr_jitter_value_us(noise, toas[representative], group);
-        append_prior_row(design, column_index, 1.0e6 / ecorrval);
+        append_prior_row(pending, column_index, 1.0e6 / ecorrval);
     }
 }
 
@@ -976,6 +981,7 @@ ColumnFamily fit_column_family(const std::string& name)
     // their own.
     if (name == "WAVE_OM" || name == "DMMODEL" || name == "IFUNC" || name == "NE_SW_IFUNC"
         || name == "GW_SINGLE" || name == "TEL_DX" || name == "TEL_DY" || name == "TEL_DZ"
+        || name == "QUAD_OM" || name == "QIFUNC_P" || name == "QIFUNC_C"
         || name == "START" || name == "FINISH" || name == "ELONG" || name == "ELAT"
         || name == "PMELONG" || name == "PMELAT") {
         // Range markers / read-time-converted values: no columns (START/
@@ -1250,11 +1256,695 @@ double fit_column_value(ColumnFamily family, const ColumnContext& ctx)
     return 0.0;
 }
 
+/// Emit the classical constraint rows (PARAM priors, IFUNC / QIFUNC tables,
+/// DMMODEL, NE_SW_IFUNC, TEL_DX/DY/DZ, IFUNC_COV) into the augmented system.
+/// Called after EVERY column has been created (including the -global
+/// columns) so a row's weights can be computed against the complete column
+/// set, and in the reference's psr->constraints[] order:
+///   - explicit CONSTRAIN lines: par occurrence order (constraint_order),
+///     with unlogged programmatic edits appended in the legacy family order;
+///   - CONSTRAIN AUTO: autoConstraints' fit-flag group order (constraints.C:
+///     560-655) — offset, F0, F1, F2, RA|DEC, PM, PX — interleaving the
+///     families (dmmodel, ifunc, qifunc_p, qifunc_c, tel_dx, tel_dy, tel_dz).
+/// The classical rows precede the nestlike Gaussian-prior rows.
+void emit_classical_constraints(DesignMatrix& design,
+                                const TimingModel& model,
+                                std::size_t nfit)
+{
+    const auto& cfg = model.config();
+    const double efactor = cfg.constraint_efactor;
+    const long_double pepoch = model.numeric_or("PEPOCH", 0.0L);
+    const auto& order_entries = cfg.constraint_order;
+
+    // Append one augmented row: RHS + one weight per (current) column.
+    const auto push_row = [&](double rhs,
+                              const std::function<double(const FitColumn&)>& weight_of) {
+        if (design.data_rows == 0) {
+            design.data_rows = nfit;
+        }
+        design.residuals.push_back(rhs);
+        design.errors.push_back(1.0);
+        design.x_days.push_back(0.0);
+        design.observation_indices.push_back(SIZE_MAX);
+        const std::size_t nparams = design.columns.size();
+        for (std::size_t j = 0; j < nparams; ++j) {
+            design.columns[j].values.push_back(weight_of(design.columns[j]));
+        }
+    };
+
+    // --- DMMODEL row (readParfile.C:1305-1365; weights 1/nDM, 1/nCM) --------
+    const auto emit_dmmodel_row = [&](const DmmodelConstraintRow& r) {
+        const DmoffsState& table = model.dmoffs_table();
+        const std::size_t n_dm = table.dm_mjd.size();
+        const std::size_t n_cm = table.cm_mjd.size();
+        const long_double pepoch_dm = model.numeric_or("PEPOCH", 0.0L);
+        const long_double dmepoch = model.numeric_or("DMEPOCH", pepoch_dm);
+        const double w_dm = n_dm > 0 ? 1.0 / static_cast<double>(n_dm) : 0.0;
+        const double w_cm = n_cm > 0 ? 1.0 / static_cast<double>(n_cm) : 0.0;
+        PulsarSkyState sky;
+        bool sky_computed = false;
+        push_row(0.0, [&](const FitColumn& column) -> double {
+            double weight = 0.0;
+            const std::size_t el = static_cast<std::size_t>(column.element);
+            if (r.kind == DmmodelConstraintRow::Kind::MeanDm) {
+                if (column.parameter_name == "DMMODELDM" && el < n_dm) {
+                    weight = w_dm;
+                }
+            } else if (r.kind == DmmodelConstraintRow::Kind::Dm1) {
+                if (column.parameter_name == "DMMODELDM" && el < n_dm) {
+                    weight = w_dm * static_cast<double>(table.dm_mjd[el] - dmepoch);
+                }
+            } else if (r.kind == DmmodelConstraintRow::Kind::Cw) {
+                if (column.parameter_name == "DMMODELCM" && el < n_cm) {
+                    const long_double t = table.cm_mjd[el] - pepoch_dm;
+                    long_double w = 1.0L;
+                    for (int o = 0; o < r.order; ++o) {
+                        w *= t;
+                    }
+                    weight = w_cm * static_cast<double>(w);
+                }
+            } else if (r.kind == DmmodelConstraintRow::Kind::CwPx) {
+                if (column.parameter_name == "DMMODELCM" && el < n_cm) {
+                    // consFunc_dmmodel_cw_year case 6: solar apex direction
+                    // model relative to 52995.0 (types as in the reference).
+                    const double two_pi = 2.0 * M_PI;
+                    const long_double t = static_cast<double>(table.cm_mjd[el]) - 52995.0;
+                    const long_double x = two_pi * t / 365.25;
+                    const double sq[3] = { static_cast<double>(-500.0L * std::sin(x)),
+                                           static_cast<double>(450.0L * std::cos(x)),
+                                           static_cast<double>(200.0L * std::cos(x)) };
+                    if (!sky_computed) {
+                        sky = compute_sky_state(model);
+                        sky_computed = true;
+                    }
+                    const double dot_ps = sky.position[0] * sq[0]
+                                          + sky.position[1] * sq[1]
+                                          + sky.position[2] * sq[2];
+                    const double ps_sq = sky.position[0] * sky.position[0]
+                                         + sky.position[1] * sky.position[1]
+                                         + sky.position[2] * sky.position[2];
+                    const double s_sq = sq[0] * sq[0] + sq[1] * sq[1] + sq[2] * sq[2];
+                    const double rc = dot_ps / std::sqrt(ps_sq * s_sq);
+                    weight = w_cm * rc;
+                }
+            } else { // Year
+                if (column.parameter_name == "DMMODELCM" && el < n_cm) {
+                    constexpr long_double kPiLd = static_cast<long_double>(M_PI);
+                    const long_double t = table.cm_mjd[el] - pepoch_dm;
+                    const long_double x = 2.0L * kPiLd * t / 365.25L;
+                    long_double f = 0.0L;
+                    switch (r.order) {
+                    case 0:
+                        f = std::sin(x);
+                        break;
+                    case 1:
+                        f = std::cos(x);
+                        break;
+                    case 2:
+                        f = x * std::sin(x);
+                        break;
+                    case 3:
+                        f = x * std::cos(x);
+                        break;
+                    case 4:
+                        f = std::sin(2.0L * x);
+                        break;
+                    case 5:
+                        f = std::cos(2.0L * x);
+                        break;
+                    default:
+                        break;
+                    }
+                    weight = w_cm * static_cast<double>(f);
+                }
+            }
+            return weight * efactor;
+        });
+    };
+
+    // --- IFUNC row (constraints.C:417-526; ifunc_weights = 1/ifuncN) --------
+    const auto emit_ifunc_row = [&](const IfuncConstraintRow& r) {
+        const IfuncState& table = model.ifunc_table();
+        const std::size_t n = std::min(table.t.size(), table.v.size());
+        const long_double w_bar = n > 0 ? 1.0L / static_cast<long_double>(n) : 0.0L;
+        push_row(0.0, [&](const FitColumn& column) -> double {
+            const std::size_t el = static_cast<std::size_t>(column.element);
+            long_double weight = 0.0L;
+            if (column.parameter_name == "IFUNC" && el < n) {
+                const long_double t =
+                    static_cast<long_double>(static_cast<double>(table.t[el])) - pepoch;
+                if (r.kind == IfuncConstraintRow::Kind::X0) {
+                    weight = el == 0 ? 1.0L : 0.0L;
+                } else if (r.kind == IfuncConstraintRow::Kind::Poly) {
+                    long_double p = 1.0L;
+                    for (int o = 0; o < r.order; ++o) {
+                        p *= t;
+                    }
+                    weight = w_bar * p;
+                } else { // Year
+                    const long_double x = (2.0 * M_PI) * t / 365.25;
+                    long_double f = 0.0L;
+                    switch (r.order) {
+                    case 0:
+                        f = std::sin(x);
+                        break;
+                    case 1:
+                        f = std::cos(x);
+                        break;
+                    case 2:
+                        f = x * std::sin(x);
+                        break;
+                    case 3:
+                        f = x * std::cos(x);
+                        break;
+                    case 4:
+                        f = std::sin(2.0L * x);
+                        break;
+                    case 5:
+                        f = std::cos(2.0L * x);
+                        break;
+                    default:
+                        break;
+                    }
+                    weight = w_bar * f;
+                }
+            }
+            return static_cast<double>(weight) * efactor;
+        });
+    };
+
+    // --- QIFUNC_p / QIFUNC_c row (constraints.C consFunc_quad_ifunc_p/c; NO
+    // 1/N table weights) ------------------------------------------------------
+    const auto emit_qifunc_row = [&](bool cross, const IfuncConstraintRow& r) {
+        const QuadIfuncState& qi = model.quad_ifunc_state();
+        const std::string pname = cross ? "QIFUNC_c" : "QIFUNC_p";
+        const IfuncState& table = cross ? qi.cross : qi.plus;
+        const std::size_t n = table.t.size();
+        push_row(0.0, [&](const FitColumn& column) -> double {
+            const std::size_t el = static_cast<std::size_t>(column.element);
+            long_double weight = 0.0L;
+            if (column.parameter_name == pname && el < n) {
+                const long_double t =
+                    static_cast<long_double>(static_cast<double>(table.t[el])) - pepoch;
+                if (r.kind == IfuncConstraintRow::Kind::Poly) {
+                    long_double p = 1.0L;
+                    for (int o = 0; o < r.order; ++o) {
+                        p *= t;
+                    }
+                    weight = p;
+                } else if (r.kind == IfuncConstraintRow::Kind::Year) {
+                    const long_double x = (2.0 * M_PI) * t / 365.25;
+                    switch (r.order) {
+                    case 0:
+                        weight = std::sin(x);
+                        break;
+                    case 1:
+                        weight = std::cos(x);
+                        break;
+                    case 2:
+                        weight = x * std::sin(x);
+                        break;
+                    case 3:
+                        weight = x * std::cos(x);
+                        break;
+                    case 4:
+                        weight = std::sin(2.0L * x);
+                        break;
+                    case 5:
+                        weight = std::cos(2.0L * x);
+                        break;
+                    default:
+                        break;
+                    }
+                }
+            }
+            return static_cast<double>(weight) * efactor;
+        });
+    };
+
+    // --- CONSTRAIN PARAM row (t2fit.C constraint_param) ---------------------
+    const auto emit_param_prior_row = [&](std::size_t index) {
+        const ParameterPrior& prior = cfg.parameter_priors[index];
+        const std::string name = normalize_param_name(prior.parameter);
+        int matched_column = -1;
+        for (std::size_t j = 0; j < design.columns.size(); ++j) {
+            if (design.columns[j].parameter_name == name) {
+                matched_column = static_cast<int>(j);
+                break;
+            }
+        }
+        if (matched_column < 0) {
+            PHAMETRON_THROW(ParFileError,
+                            "CONSTRAIN PARAM '{}' does not name a fitted "
+                            "parameter",
+                            prior.parameter);
+        }
+        double err = prior.uncertainty;
+        double target = 0.0;
+        if (name == "RAJ") {
+            target = parse_hms_turn(prior.target) * 360.0 * M_PI / 180.0;
+            err *= M_PI / 12.0 / 3600.0;
+        } else if (name == "DECJ") {
+            target = parse_dms_turn(prior.target) * 360.0 * M_PI / 180.0;
+            err *= M_PI / 180.0 / 3600.0;
+        } else {
+            target = static_cast<double>(
+                parse_number_strict(prior.target, "CONSTRAIN PARAM value"));
+        }
+        const double current = static_cast<double>(model.numeric_or(name, 0.0L));
+        double factor = 1.0;
+        double sign = 1.0;
+        const auto frequency_index = [&name]() -> int {
+            if (name.size() > 1 && name[0] == 'F'
+                && name.find_first_not_of("0123456789", 1) == std::string::npos) {
+                return std::stoi(name.substr(1));
+            }
+            return -1;
+        };
+        if (const int k = frequency_index(); k >= 0) {
+            sign = -1.0;
+            if (k == 0) {
+                factor = 1.0;
+            } else {
+                double scale = 1.0;
+                if (k == 2) {
+                    scale = 1e9;
+                } else if (k > 2 && k < 10) {
+                    scale = 1e18;
+                }
+                const double f0 = static_cast<double>(model.numeric_or("F0", 0.0L));
+                if (f0 == 0.0) {
+                    PHAMETRON_THROW(ParFileError,
+                                    "CONSTRAIN PARAM {} needs F0 set",
+                                    name);
+                }
+                factor = f0 / std::pow(24.0 * 3600.0, k + 1) / scale;
+            }
+        } else if (name == "PMRA" || name == "PMDEC" || name == "PMRA2"
+                   || name == "PMDEC2") {
+            const long_double dec = model.numeric_or("DECJ", 0.0L);
+            const long_double mas_per_rad = (180.0L / M_PI) * 60.0 * 60.0 * 1000.0;
+            const long_double per_year = 86400.0 * 365.25 / 24.0 / 3600.0;
+            const long_double cos_dec = std::cos(dec);
+            factor = static_cast<double>(
+                mas_per_rad
+                * (name == "PMRA" || name == "PMDEC" ? per_year : per_year * per_year)
+                * (name == "PMRA" || name == "PMRA2" ? cos_dec : 1.0L));
+        } else if (name == "OM" || name == "KOM" || name == "KIN") {
+            factor = 180.0 / M_PI;
+        }
+        const double rhs = sign * (target - current) / err;
+        const double weight_value = factor / err;
+        push_row(rhs, [&](const FitColumn& column) -> double {
+            return (&column == &design.columns[static_cast<std::size_t>(matched_column)])
+                       ? weight_value
+                       : 0.0;
+        });
+    };
+
+    // --- CONSTRAIN IFUNC_COV rows (t2fit.C:988-1001) ------------------------
+    const auto emit_ifunc_cov_rows = [&](std::size_t file_index) {
+        const IfuncState& table = model.ifunc_table();
+        const std::size_t n = std::min(table.t.size(), table.v.size());
+        if (n == 0) {
+            return;
+        }
+        const std::vector<double> epochs(table.t.begin(),
+                                         table.t.begin()
+                                             + static_cast<std::ptrdiff_t>(n));
+        const std::vector<double> prior_errors(n, 1.0e-5);
+        const CholeskyFactor l =
+            build_covariance_cholesky(cfg.ifunc_cov_files[file_index],
+                                      epochs,
+                                      prior_errors,
+                                      {},
+                                      {},
+                                      cfg.pulsar_name);
+        for (std::size_t ii = 0; ii < n; ++ii) {
+            push_row(0.0, [&](const FitColumn& column) -> double {
+                const std::size_t element = static_cast<std::size_t>(column.element);
+                if (column.parameter_name == "IFUNC" && element < n && element <= ii) {
+                    return l.lower[ii][element];
+                }
+                return 0.0;
+            });
+        }
+    };
+
+    // --- CONSTRAIN NE_SW_IFUNC_SIN / _SIGMA rows ----------------------------
+    const auto emit_ne_sw_rows = [&](std::size_t constraint_index) {
+        const IfuncState& table = model.ne_sw_ifunc_table();
+        const std::size_t n = table.t.size();
+        const NeSwIfuncConstraint& constraint =
+            cfg.ne_sw_ifunc_constraints[constraint_index];
+        for (std::size_t ii = 0; ii < n; ++ii) {
+            double rhs = 0.0;
+            if (constraint.is_sin) {
+                const double pval =
+                    constraint.mean
+                    - constraint.amp
+                          * std::cos(2.0 * M_PI
+                                     * (static_cast<double>(table.t[ii]) - constraint.t0)
+                                     / constraint.period)
+                    - static_cast<double>(table.v[ii]);
+                rhs = pval / constraint.err;
+            }
+            const double weight_value = 1.0 / constraint.err;
+            push_row(rhs, [&](const FitColumn& column) -> double {
+                return (column.parameter_name == "NE_SW_IFUNC"
+                        && static_cast<std::size_t>(column.element) == ii)
+                           ? weight_value
+                           : 0.0;
+            });
+        }
+    };
+
+    // --- CONSTRAIN TEL_DX / TEL_DY / TEL_DZ row for one (axis, order) -------
+    const auto emit_tel_row = [&](int axis_index, int order) {
+        const auto& tables = model.tel_offsets();
+        const TelOffsetAxis* table = axis_index == 0   ? &tables.dx
+                                     : axis_index == 1 ? &tables.dy
+                                                       : &tables.dz;
+        const char* name = axis_index == 0   ? "TEL_DX"
+                           : axis_index == 1 ? "TEL_DY"
+                                             : "TEL_DZ";
+        const long_double pepoch_tel = model.numeric_or("PEPOCH", 0.0L);
+        push_row(0.0, [&](const FitColumn& column) -> double {
+            if (column.parameter_name == name
+                && static_cast<std::size_t>(column.element) < table->t.size()) {
+                const long_double dt =
+                    table->t[static_cast<std::size_t>(column.element)] - pepoch_tel;
+                long_double w = 1.0L;
+                for (int o = 0; o < order; ++o) {
+                    w *= dt;
+                }
+                return static_cast<double>(
+                    w * static_cast<long_double>(model.config().constraint_efactor));
+            }
+            return 0.0;
+        });
+    };
+
+    if (cfg.constrain_auto) {
+        // autoConstraints (constraints.C:560-655): psr->nconstraints = 0 and
+        // the list is rebuilt from the fit flags in the group order offset,
+        // F0, F1, F2, RA|DEC, PMRA|PMDEC, PX.  Within a group a fixed
+        // family order (dmmodel, ifunc, qifunc_p, qifunc_c, tel_dx/dy/dz).
+        const auto param = [&](const char* name) -> const ParameterValue* {
+            const ParameterValue* p = model.find_parameter(name);
+            return (p != nullptr && p->is_set) ? p : nullptr;
+        };
+        const auto parameter_fitted = [&](const char* name) {
+            const ParameterValue* p = param(name);
+            return p != nullptr && (p->is_fitted || p->is_global_fit);
+        };
+        // ifunc/qifunc/tel gates: fitFlag 1, or fitFlag 2 on the first
+        // pulsar of a global session (ipsr==0).
+        const auto family_gate = [&](const char* name) {
+            const ParameterValue* p = param(name);
+            return p != nullptr
+                   && (p->is_fitted || (cfg.global_first_model && p->is_global_fit));
+        };
+        const DmoffsState& dm_table = model.dmoffs_table();
+        const bool dm_flag = parameter_fitted("DMMODEL");
+        const bool dmmodel_gate = dm_flag && dm_table.dm_mjd.size() > 1;
+        const bool cmmodel_gate = dm_flag && dm_table.cm_mjd.size() > 1;
+        const bool ifunc_gate = family_gate("IFUNC");
+        const bool qifunc_p_gate = family_gate("QIFUNC_p");
+        const bool qifunc_c_gate = family_gate("QIFUNC_c");
+        const bool tel_dx_gate = family_gate("TEL_DX");
+        const bool tel_dy_gate = family_gate("TEL_DY");
+        const bool tel_dz_gate = family_gate("TEL_DZ");
+        const bool f0_fit = parameter_fitted("F0");
+        const bool f1_fit = parameter_fitted("F1");
+        const bool f2_fit = parameter_fitted("F2");
+        const bool radec_fit = parameter_fitted("RAJ") || parameter_fitted("DECJ");
+        const bool pm_fit = parameter_fitted("PMRA") || parameter_fitted("PMDEC");
+        const bool px_fit = parameter_fitted("PX");
+
+        // offset group
+        if (cmmodel_gate) {
+            emit_dmmodel_row({ DmmodelConstraintRow::Kind::Cw, 0 });
+        }
+        if (dmmodel_gate) {
+            emit_dmmodel_row({ DmmodelConstraintRow::Kind::MeanDm, 0 });
+        }
+        if (ifunc_gate) {
+            emit_ifunc_row({ IfuncConstraintRow::Kind::Poly, 0 });
+        }
+        if (qifunc_p_gate) {
+            emit_qifunc_row(false, { IfuncConstraintRow::Kind::Poly, 0 });
+        }
+        if (qifunc_c_gate) {
+            emit_qifunc_row(true, { IfuncConstraintRow::Kind::Poly, 0 });
+        }
+        if (tel_dx_gate) {
+            emit_tel_row(0, 0);
+        }
+        if (tel_dy_gate) {
+            emit_tel_row(1, 0);
+        }
+        if (tel_dz_gate) {
+            emit_tel_row(2, 0);
+        }
+        // F0 group
+        if (f0_fit) {
+            if (dmmodel_gate) {
+                emit_dmmodel_row({ DmmodelConstraintRow::Kind::Cw, 1 });
+            }
+            if (ifunc_gate) {
+                emit_ifunc_row({ IfuncConstraintRow::Kind::Poly, 1 });
+            }
+            if (qifunc_p_gate) {
+                emit_qifunc_row(false, { IfuncConstraintRow::Kind::Poly, 1 });
+            }
+            if (qifunc_c_gate) {
+                emit_qifunc_row(true, { IfuncConstraintRow::Kind::Poly, 1 });
+            }
+            if (tel_dx_gate) {
+                emit_tel_row(0, 1);
+            }
+            if (tel_dy_gate) {
+                emit_tel_row(1, 1);
+            }
+            if (tel_dz_gate) {
+                emit_tel_row(2, 1);
+            }
+        }
+        // F1 group
+        if (f1_fit) {
+            if (dmmodel_gate) {
+                emit_dmmodel_row({ DmmodelConstraintRow::Kind::Cw, 2 });
+            }
+            if (ifunc_gate) {
+                emit_ifunc_row({ IfuncConstraintRow::Kind::Poly, 2 });
+            }
+            if (qifunc_p_gate) {
+                emit_qifunc_row(false, { IfuncConstraintRow::Kind::Poly, 2 });
+            }
+            if (qifunc_c_gate) {
+                emit_qifunc_row(true, { IfuncConstraintRow::Kind::Poly, 2 });
+            }
+            if (tel_dx_gate) {
+                emit_tel_row(0, 2);
+            }
+            if (tel_dy_gate) {
+                emit_tel_row(1, 2);
+            }
+            if (tel_dz_gate) {
+                emit_tel_row(2, 2);
+            }
+        }
+        // F2 group
+        if (f2_fit && dmmodel_gate) {
+            emit_dmmodel_row({ DmmodelConstraintRow::Kind::Cw, 3 });
+        }
+        // RA/DEC group
+        if (radec_fit) {
+            if (dmmodel_gate) {
+                emit_dmmodel_row({ DmmodelConstraintRow::Kind::Year, 0 });
+                emit_dmmodel_row({ DmmodelConstraintRow::Kind::Year, 1 });
+            }
+            if (ifunc_gate) {
+                emit_ifunc_row({ IfuncConstraintRow::Kind::Year, 0 });
+                emit_ifunc_row({ IfuncConstraintRow::Kind::Year, 1 });
+            }
+            if (qifunc_p_gate) {
+                emit_qifunc_row(false, { IfuncConstraintRow::Kind::Year, 0 });
+                emit_qifunc_row(false, { IfuncConstraintRow::Kind::Year, 1 });
+            }
+            if (qifunc_c_gate) {
+                emit_qifunc_row(true, { IfuncConstraintRow::Kind::Year, 0 });
+                emit_qifunc_row(true, { IfuncConstraintRow::Kind::Year, 1 });
+            }
+        }
+        // PM group
+        if (pm_fit) {
+            if (dmmodel_gate) {
+                emit_dmmodel_row({ DmmodelConstraintRow::Kind::Year, 2 });
+                emit_dmmodel_row({ DmmodelConstraintRow::Kind::Year, 3 });
+            }
+            if (ifunc_gate) {
+                emit_ifunc_row({ IfuncConstraintRow::Kind::Year, 2 });
+                emit_ifunc_row({ IfuncConstraintRow::Kind::Year, 3 });
+            }
+            if (qifunc_p_gate) {
+                emit_qifunc_row(false, { IfuncConstraintRow::Kind::Year, 2 });
+                emit_qifunc_row(false, { IfuncConstraintRow::Kind::Year, 3 });
+            }
+            if (qifunc_c_gate) {
+                emit_qifunc_row(true, { IfuncConstraintRow::Kind::Year, 2 });
+                emit_qifunc_row(true, { IfuncConstraintRow::Kind::Year, 3 });
+            }
+        }
+        // PX group (no qifunc rows — commented out in the reference)
+        if (px_fit) {
+            if (dmmodel_gate) {
+                emit_dmmodel_row({ DmmodelConstraintRow::Kind::Year, 4 });
+                emit_dmmodel_row({ DmmodelConstraintRow::Kind::Year, 5 });
+            }
+            if (ifunc_gate) {
+                emit_ifunc_row({ IfuncConstraintRow::Kind::Year, 4 });
+                emit_ifunc_row({ IfuncConstraintRow::Kind::Year, 5 });
+            }
+        }
+        return;
+    }
+
+    // Explicit constraints in par occurrence order (constraint_order log).
+    using Family = ConstraintOrderEntry::Family;
+    std::vector<bool> dmmodel_done(cfg.dmmodel_constraints.size(), false);
+    std::vector<bool> ifunc_done(cfg.ifunc_constraints.size(), false);
+    std::vector<bool> qifunc_p_done(cfg.qifunc_p_constraints.size(), false);
+    std::vector<bool> qifunc_c_done(cfg.qifunc_c_constraints.size(), false);
+    std::vector<bool> param_done(cfg.parameter_priors.size(), false);
+    std::vector<bool> nesw_done(cfg.ne_sw_ifunc_constraints.size(), false);
+    std::vector<bool> cov_done(cfg.ifunc_cov_files.size(), false);
+    bool tel_done[3][3] = {};
+    for (const ConstraintOrderEntry& entry : order_entries) {
+        switch (entry.family) {
+        case Family::Dmmodel:
+            if (entry.index < cfg.dmmodel_constraints.size()
+                && !dmmodel_done[entry.index]) {
+                emit_dmmodel_row(cfg.dmmodel_constraints[entry.index]);
+                dmmodel_done[entry.index] = true;
+            }
+            break;
+        case Family::Ifunc:
+            if (entry.index < cfg.ifunc_constraints.size() && !ifunc_done[entry.index]) {
+                emit_ifunc_row(cfg.ifunc_constraints[entry.index]);
+                ifunc_done[entry.index] = true;
+            }
+            break;
+        case Family::QifuncP:
+            if (entry.index < cfg.qifunc_p_constraints.size()
+                && !qifunc_p_done[entry.index]) {
+                emit_qifunc_row(false, cfg.qifunc_p_constraints[entry.index]);
+                qifunc_p_done[entry.index] = true;
+            }
+            break;
+        case Family::QifuncC:
+            if (entry.index < cfg.qifunc_c_constraints.size()
+                && !qifunc_c_done[entry.index]) {
+                emit_qifunc_row(true, cfg.qifunc_c_constraints[entry.index]);
+                qifunc_c_done[entry.index] = true;
+            }
+            break;
+        case Family::TelDx:
+        case Family::TelDy:
+        case Family::TelDz: {
+            const int axis = entry.family == Family::TelDx   ? 0
+                             : entry.family == Family::TelDy ? 1
+                                                             : 2;
+            const bool enabled = axis == 0   ? cfg.constrain_tel_dx
+                                 : axis == 1 ? cfg.constrain_tel_dy
+                                             : cfg.constrain_tel_dz;
+            const int order = entry.order;
+            if (enabled && order >= 0 && order <= 2 && !tel_done[axis][order]) {
+                emit_tel_row(axis, order);
+                tel_done[axis][order] = true;
+            }
+            break;
+        }
+        case Family::Param:
+            if (entry.index < cfg.parameter_priors.size() && !param_done[entry.index]) {
+                emit_param_prior_row(entry.index);
+                param_done[entry.index] = true;
+            }
+            break;
+        case Family::NeSw:
+            if (entry.index < cfg.ne_sw_ifunc_constraints.size()
+                && !nesw_done[entry.index]) {
+                emit_ne_sw_rows(entry.index);
+                nesw_done[entry.index] = true;
+            }
+            break;
+        case Family::IfuncCov:
+            if (entry.index < cfg.ifunc_cov_files.size() && !cov_done[entry.index]) {
+                emit_ifunc_cov_rows(entry.index);
+                cov_done[entry.index] = true;
+            }
+            break;
+        }
+    }
+    // Programmatically-modified / unlogged rows: legacy per-family order.
+    for (std::size_t i = 0; i < cfg.parameter_priors.size(); ++i) {
+        if (!param_done[i]) {
+            emit_param_prior_row(i);
+        }
+    }
+    for (std::size_t i = 0; i < cfg.ifunc_cov_files.size(); ++i) {
+        if (!cov_done[i]) {
+            emit_ifunc_cov_rows(i);
+        }
+    }
+    for (std::size_t i = 0; i < cfg.ifunc_constraints.size(); ++i) {
+        if (!ifunc_done[i]) {
+            emit_ifunc_row(cfg.ifunc_constraints[i]);
+        }
+    }
+    for (std::size_t i = 0; i < cfg.dmmodel_constraints.size(); ++i) {
+        if (!dmmodel_done[i]) {
+            emit_dmmodel_row(cfg.dmmodel_constraints[i]);
+        }
+    }
+    for (std::size_t i = 0; i < cfg.qifunc_p_constraints.size(); ++i) {
+        if (!qifunc_p_done[i]) {
+            emit_qifunc_row(false, cfg.qifunc_p_constraints[i]);
+        }
+    }
+    for (std::size_t i = 0; i < cfg.qifunc_c_constraints.size(); ++i) {
+        if (!qifunc_c_done[i]) {
+            emit_qifunc_row(true, cfg.qifunc_c_constraints[i]);
+        }
+    }
+    for (std::size_t i = 0; i < cfg.ne_sw_ifunc_constraints.size(); ++i) {
+        if (!nesw_done[i]) {
+            emit_ne_sw_rows(i);
+        }
+    }
+    const bool tel_constrained[3] = { cfg.constrain_tel_dx,
+                                      cfg.constrain_tel_dy,
+                                      cfg.constrain_tel_dz };
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!tel_constrained[axis]) {
+            continue;
+        }
+        for (int order = 0; order <= 2; ++order) {
+            if (!tel_done[axis][order]) {
+                emit_tel_row(axis, order);
+            }
+        }
+    }
+}
+
 DesignMatrix build_design_matrix(TimingModel& model,
                                  const std::vector<ToaInput>& toas,
                                  const std::vector<ToaCache>& caches)
 {
     DesignMatrix design;
+    // Deferred nestlike constraint rows (emitted after the classical rows).
+    std::vector<PendingPriorRow> pending_prior_rows;
     // Per-TOA jump matching precedes everything (columns depend on it).
     match_jumps(model, toas, const_cast<std::vector<ToaCache>&>(caches));
     match_fdjumps(model, toas, const_cast<std::vector<ToaCache>&>(caches));
@@ -1527,112 +2217,8 @@ DesignMatrix build_design_matrix(TimingModel& model,
         design.columns.push_back(std::move(column));
     }
 
-    // --- CONSTRAIN PARAM rows (t2fit.C constraint_param + constraints_param.C)
-    // One Gaussian prior per `CONSTRAIN PARAM <name> <value> <error>` line:
-    // the matched fitted column carries 1/err_scaled (err_scaled =
-    // err/factor) and the RHS is sign*(target-current)/err — the factor
-    // cancels there because val and err scale together. The rows precede
-    // every nestlike constraint (fillFitInfo's classical-constraints loop
-    // runs first).
-    if (!model.config().parameter_priors.empty()) {
-        if (design.data_rows == 0) {
-            design.data_rows = nfit;
-        }
-        for (const ParameterPrior& prior : model.config().parameter_priors) {
-            const std::string name = normalize_param_name(prior.parameter);
-            int matched_column = -1;
-            for (std::size_t j = 0; j < design.columns.size(); ++j) {
-                if (design.columns[j].parameter_name == name) {
-                    matched_column = static_cast<int>(j);
-                    break;
-                }
-            }
-            if (matched_column < 0) {
-                PHAMETRON_THROW(ParFileError,
-                                "CONSTRAIN PARAM '{}' does not name a fitted "
-                                "parameter",
-                                prior.parameter);
-            }
-
-            // Target/current/error in physical parameter units (t2fit.C
-            // 1010-1029: RAJ from h:m:s, DECJ from d:m:s, everything else
-            // numeric).
-            double err = prior.uncertainty;
-            double target = 0.0;
-            if (name == "RAJ") {
-                target = parse_hms_turn(prior.target) * 360.0 * M_PI / 180.0;
-                err *= M_PI / 12.0 / 3600.0; // seconds of time -> radians
-            } else if (name == "DECJ") {
-                target = parse_dms_turn(prior.target) * 360.0 * M_PI / 180.0;
-                err *= M_PI / 180.0 / 3600.0; // arcseconds -> radians
-            } else {
-                target = static_cast<double>(
-                    parse_number_strict(prior.target, "CONSTRAIN PARAM value"));
-            }
-            const double current = static_cast<double>(model.numeric_or(name, 0.0L));
-
-            // Scaled-fit-variable conversion (t2fit.C 1036-1074): the same
-            // factors the update functions apply, verbatim — including the
-            // missing 1e23 scale for F10+ (the original's constraint factor
-            // predates the 1e23 column scaling; DEVIATIONS #34).
-            double factor = 1.0;
-            double sign = 1.0;
-            const auto frequency_index = [&name]() -> int {
-                if (name.size() > 1 && name[0] == 'F'
-                    && name.find_first_not_of("0123456789", 1) == std::string::npos) {
-                    return std::stoi(name.substr(1));
-                }
-                return -1;
-            };
-            if (const int k = frequency_index(); k >= 0) {
-                sign = -1.0;
-                if (k == 0) {
-                    factor = 1.0;
-                } else {
-                    double scale = 1.0;
-                    if (k == 2) {
-                        scale = 1e9;
-                    } else if (k > 2 && k < 10) {
-                        scale = 1e18;
-                    }
-                    const double f0 = static_cast<double>(model.numeric_or("F0", 0.0L));
-                    if (f0 == 0.0) {
-                        PHAMETRON_THROW(ParFileError,
-                                        "CONSTRAIN PARAM {} needs F0 set",
-                                        name);
-                    }
-                    factor = f0 / std::pow(24.0 * 3600.0, k + 1) / scale;
-                }
-            } else if (name == "PMRA" || name == "PMDEC" || name == "PMRA2"
-                       || name == "PMDEC2") {
-                // 180/pi*60*60*1000 converts rad -> mas; SECDAY*365.25/24/3600
-                // = 365.25 scales the per-day column to per-year; PMRA keeps
-                // the cos(dec) of the RAJ factor.
-                const long_double dec = model.numeric_or("DECJ", 0.0L);
-                const long_double mas_per_rad = (180.0L / M_PI) * 60.0 * 60.0 * 1000.0;
-                const long_double per_year = 86400.0 * 365.25 / 24.0 / 3600.0;
-                const long_double cos_dec = std::cos(dec);
-                factor = static_cast<double>(
-                    mas_per_rad
-                    * (name == "PMRA" || name == "PMDEC" ? per_year : per_year * per_year)
-                    * (name == "PMRA" || name == "PMRA2" ? cos_dec : 1.0L));
-            } else if (name == "OM" || name == "KOM" || name == "KIN") {
-                factor = 180.0 / M_PI;
-            }
-
-            // The augmented row: matched column at factor/err, RHS at
-            // sign*(target-current)/err.
-            design.residuals.push_back(sign * (target - current) / err);
-            design.errors.push_back(1.0);
-            design.x_days.push_back(0.0);
-            design.observation_indices.push_back(SIZE_MAX);
-            const std::size_t nparams = design.columns.size();
-            for (std::size_t j = 0; j < nparams; ++j) {
-                design.columns[j].values.push_back(
-                    static_cast<int>(j) == matched_column ? factor / err : 0.0);
-            }
-        }
-    }
+    // CONSTRAIN PARAM rows are emitted by emit_classical_constraints (after
+    // every column exists, in the reference's classical-constraints order).
 
     // --- TempoNest Fourier-GP columns + Gaussian-prior constraints ---------
     // t2Fit_fillFitInfo's nestlike section: TNRedAmp+TNRedGam enable
@@ -1676,6 +2262,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
         const int dm_count = dm_enabled ? noise.tn_dm_c + noise.tn_dm_log_freqs : 0;
         if (red_count > 0) {
             append_fourier_family(design,
+                                  pending_prior_rows,
                                   FourierKind::Red,
                                   model,
                                   noise,
@@ -1696,6 +2283,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
         }
         if (dm_count > 0) {
             append_fourier_family(design,
+                                  pending_prior_rows,
                                   FourierKind::Dm,
                                   model,
                                   noise,
@@ -1715,6 +2303,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
         if (chrom_count > 0) {
             append_tn_family(
                 design,
+                pending_prior_rows,
                 model,
                 noise,
                 toas,
@@ -1735,6 +2324,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
         if (swgp_enabled) {
             append_tn_family(
                 design,
+                pending_prior_rows,
                 model,
                 noise,
                 toas,
@@ -1766,6 +2356,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
         if (band_count > 0) {
             append_tn_family(
                 design,
+                pending_prior_rows,
                 model,
                 noise,
                 toas,
@@ -1806,6 +2397,7 @@ DesignMatrix build_design_matrix(TimingModel& model,
         if (group_count > 0) {
             append_tn_family(
                 design,
+                pending_prior_rows,
                 model,
                 noise,
                 toas,
@@ -1845,7 +2437,10 @@ DesignMatrix build_design_matrix(TimingModel& model,
                 });
         }
         if (ecorr_enabled) {
-            append_ecorr_jitter_constraints(design, noise, toas, jitter_columns);
+            append_ecorr_jitter_constraints(pending_prior_rows,
+                                            noise,
+                                            toas,
+                                            jitter_columns);
         }
     }
 
@@ -1923,190 +2518,6 @@ DesignMatrix build_design_matrix(TimingModel& model,
                 }
                 design.columns.push_back(std::move(column));
             }
-
-            // CONSTRAIN IFUNC_COV (t2fit.C:988-1001): one Gaussian-prior
-            // block per covariance description. The intent (the reference's
-            // constraints_covar_ifunc reads Binv_row[ifuncN] — a row-foreign
-            // element and for the last row one past the allocation — see
-            // DEVIATIONS #36) is a Cholesky whitening of the table deltas:
-            // the covariance of the IFUNC values is built from the
-            // description on the TABLE epochs (x = ifuncT, rese = the
-            // reference's 1e-5 vector, no MJD gating — the ip==NULL branch),
-            // and constraint row ii carries L[ii][k] on table column k.
-            // RHS 0 (constraintValue). Multiple files accumulate rows.
-            for (const std::string& covar_source : model.config().ifunc_cov_files) {
-                if (design.data_rows == 0) {
-                    design.data_rows = nfit;
-                }
-                const std::vector<double> epochs(table.t.begin(),
-                                                 table.t.begin()
-                                                     + static_cast<std::ptrdiff_t>(n));
-                const std::vector<double> prior_errors(n, 1.0e-5);
-                const CholeskyFactor l =
-                    build_covariance_cholesky(covar_source,
-                                              epochs,
-                                              prior_errors,
-                                              {},
-                                              {},
-                                              model.config().pulsar_name);
-                for (std::size_t ii = 0; ii < n; ++ii) {
-                    design.residuals.push_back(0.0);
-                    design.errors.push_back(1.0);
-                    design.x_days.push_back(0.0);
-                    design.observation_indices.push_back(SIZE_MAX);
-                    const std::size_t nparams = design.columns.size();
-                    for (std::size_t j = 0; j < nparams; ++j) {
-                        const FitColumn& column = design.columns[j];
-                        double weight = 0.0;
-                        const std::size_t element =
-                            static_cast<std::size_t>(column.element);
-                        // L is lower-triangular: L[ii][k] vanishes for
-                        // k > ii (the packed rows hold nothing there —
-                        // indexing them reads past the row).
-                        if (column.parameter_name == "IFUNC" && element < n
-                            && element <= ii) {
-                            weight = l.lower[ii][element];
-                        }
-                        design.columns[j].values.push_back(weight);
-                    }
-                }
-            }
-
-            // CONSTRAIN IFUNC* polynomial/annual rows and the IFUNC rows of
-            // CONSTRAIN AUTO (readParfile.C:1357-1394; consFunc_ifunc /
-            // consFunc_ifunc_X0 / consFunc_ifunc_year at constraints.C:417-526;
-            // autoConstraints constraints.C:577-655). Each row constrains the
-            // fitted IFUNC table values V[k] only (the epochs T[k] are fixed
-            // table inputs):
-            //   Poly : ifunc_weights[k] * (T[k] - PEPOCH)^order  (0/1/2)
-            //   Year : ifunc_weights[k] * f_order(x),
-            //          x = 2*pi*(T[k] - PEPOCH)/365.25
-            //          (0 sin, 1 cos, 2 x sin, 3 x cos, 4 sin 2x, 5 cos 2x)
-            //   X0   : 1 on the first table column only (consFunc_ifunc_X0)
-            // ifunc_weights[k] = 1/ifuncN (computeConstraintWeights — the
-            // ToA-weighted alternative sits behind the undefined
-            // CONSTRAINT_WEIGHTS macro), the whole row scaled by
-            // CONSTRAINT_EFACTOR; RHS 0 (constraintValue).
-            //
-            // CONSTRAIN AUTO: the reference's autoConstraints RESETS the
-            // constraint list and rebuilds it from the fit flags
-            // (psr->nconstraints = 0), so under AUTO only the auto-derived
-            // rows are emitted (explicit IFUNC* lines are superseded).
-            // Gate: IFUNC fit flag 1 (or 2 on the first pulsar of a global
-            // fit). The rows follow the fit-flag groups:
-            //   offset -> Poly 0;  F0 -> Poly 1;  F1 -> Poly 2;
-            //   RAJ|DECJ -> Year 0,1;  PMRA|PMDEC -> Year 2,3;
-            //   PX -> Year 4,5.
-            if (!model.config().ifunc_constraints.empty()
-                || model.config().constrain_auto) {
-                const double efactor = model.config().constraint_efactor;
-                const long_double pepoch = model.numeric_or("PEPOCH", 0.0L);
-                // computeConstraintWeights: ifunc_weights[k] = 1/ifuncN.
-                const long_double w_bar = 1.0L / static_cast<long_double>(n);
-                const auto append_ifunc_row = [&](const IfuncConstraintRow& r) {
-                    if (design.data_rows == 0) {
-                        design.data_rows = nfit;
-                    }
-                    design.residuals.push_back(0.0);
-                    design.errors.push_back(1.0);
-                    design.x_days.push_back(0.0);
-                    design.observation_indices.push_back(SIZE_MAX);
-                    const std::size_t nparams = design.columns.size();
-                    for (std::size_t j = 0; j < nparams; ++j) {
-                        const FitColumn& column = design.columns[j];
-                        const std::size_t el = static_cast<std::size_t>(column.element);
-                        long_double weight = 0.0L;
-                        if (column.parameter_name == "IFUNC" && el < n) {
-                            // ifuncT is double in the reference: the epoch
-                            // subtraction promotes to long double.
-                            const long_double t =
-                                static_cast<long_double>(static_cast<double>(table.t[el]))
-                                - pepoch;
-                            if (r.kind == IfuncConstraintRow::Kind::X0) {
-                                weight = el == 0 ? 1.0L : 0.0L;
-                            } else if (r.kind == IfuncConstraintRow::Kind::Poly) {
-                                long_double p = 1.0L;
-                                for (int o = 0; o < r.order; ++o) {
-                                    p *= t;
-                                }
-                                weight = w_bar * p;
-                            } else { // Year
-                                // consFunc_ifunc_year: LD_PI is M_PI (a
-                                // double), so 2.0*LD_PI is formed in double
-                                // before the promotion to long double.
-                                const long_double x = (2.0 * M_PI) * t / 365.25;
-                                long_double f = 0.0L;
-                                switch (r.order) {
-                                case 0:
-                                    f = std::sin(x);
-                                    break;
-                                case 1:
-                                    f = std::cos(x);
-                                    break;
-                                case 2:
-                                    f = x * std::sin(x);
-                                    break;
-                                case 3:
-                                    f = x * std::cos(x);
-                                    break;
-                                case 4:
-                                    f = std::sin(2.0L * x);
-                                    break;
-                                case 5:
-                                    f = std::cos(2.0L * x);
-                                    break;
-                                default:
-                                    break;
-                                }
-                                weight = w_bar * f;
-                            }
-                        }
-                        design.columns[j].values.push_back(static_cast<double>(weight)
-                                                           * efactor);
-                    }
-                };
-                // Explicit CONSTRAIN IFUNC* families (ignored under AUTO —
-                // the reference's autoConstraints rebuilds the list).
-                if (!model.config().constrain_auto) {
-                    for (const IfuncConstraintRow& r : model.config().ifunc_constraints) {
-                        append_ifunc_row(r);
-                    }
-                }
-                if (model.config().constrain_auto) {
-                    // autoConstraints: `char ifunc = fitFlag[0]==1 ||
-                    // (ipsr==0 && fitFlag[0]==2)`. phametron's single-model
-                    // build sees flag 2 as is_global_fit.
-                    const bool auto_ifunc = gate->is_fitted || gate->is_global_fit;
-                    const auto parameter_fitted = [&](const char* name) {
-                        const ParameterValue* p = model.find_parameter(name);
-                        return p != nullptr && p->is_set
-                               && (p->is_fitted || p->is_global_fit);
-                    };
-                    if (auto_ifunc) {
-                        append_ifunc_row({ IfuncConstraintRow::Kind::Poly, 0 });
-                    }
-                    if (auto_ifunc && parameter_fitted("F0")) {
-                        append_ifunc_row({ IfuncConstraintRow::Kind::Poly, 1 });
-                    }
-                    if (auto_ifunc && parameter_fitted("F1")) {
-                        append_ifunc_row({ IfuncConstraintRow::Kind::Poly, 2 });
-                    }
-                    if (auto_ifunc
-                        && (parameter_fitted("RAJ") || parameter_fitted("DECJ"))) {
-                        append_ifunc_row({ IfuncConstraintRow::Kind::Year, 0 });
-                        append_ifunc_row({ IfuncConstraintRow::Kind::Year, 1 });
-                    }
-                    if (auto_ifunc
-                        && (parameter_fitted("PMRA") || parameter_fitted("PMDEC"))) {
-                        append_ifunc_row({ IfuncConstraintRow::Kind::Year, 2 });
-                        append_ifunc_row({ IfuncConstraintRow::Kind::Year, 3 });
-                    }
-                    if (auto_ifunc && parameter_fitted("PX")) {
-                        append_ifunc_row({ IfuncConstraintRow::Kind::Year, 4 });
-                        append_ifunc_row({ IfuncConstraintRow::Kind::Year, 5 });
-                    }
-                }
-            }
         }
     }
 
@@ -2152,128 +2563,62 @@ DesignMatrix build_design_matrix(TimingModel& model,
                 }
                 design.columns.push_back(std::move(column));
             }
-            // CONSTRAIN DMMODEL family rows (readParfile.C:1305-1365):
-            // mean / cw_order / dm1 / annual rows, weights
-            // dmoffsDM_weight = 1/nDM and dmoffsCM_weight = 1/nCM
-            // (computeConstraintWeights) times CONSTRAINT_EFACTOR.
-            // CONSTRAIN AUTO adds mean (nDM > 1) / cw_0 (nCM > 1) rows.
-            {
-                const double efactor = model.config().constraint_efactor;
-                const long_double pepoch_dm = model.numeric_or("PEPOCH", 0.0L);
-                const long_double dmepoch = model.numeric_or("DMEPOCH", pepoch_dm);
-                const double w_dm = n_dm > 0 ? 1.0 / static_cast<double>(n_dm) : 0.0;
-                const double w_cm = n_cm > 0 ? 1.0 / static_cast<double>(n_cm) : 0.0;
-                auto append_dmmodel_row = [&](const DmmodelConstraintRow& r) {
-                    if (design.data_rows == 0) {
-                        design.data_rows = nfit;
-                    }
-                    design.residuals.push_back(0.0);
-                    design.errors.push_back(1.0);
-                    design.x_days.push_back(0.0);
-                    design.observation_indices.push_back(SIZE_MAX);
-                    const std::size_t nparams = design.columns.size();
-                    for (std::size_t j = 0; j < nparams; ++j) {
-                        const FitColumn& column = design.columns[j];
-                        double weight = 0.0;
-                        const std::size_t el = static_cast<std::size_t>(column.element);
-                        if (r.kind == DmmodelConstraintRow::Kind::MeanDm) {
-                            if (column.parameter_name == "DMMODELDM" && el < n_dm) {
-                                weight = w_dm;
-                            }
-                        } else if (r.kind == DmmodelConstraintRow::Kind::Dm1) {
-                            if (column.parameter_name == "DMMODELDM" && el < n_dm) {
-                                weight =
-                                    w_dm
-                                    * static_cast<double>(table.dm_mjd[el] - dmepoch);
-                            }
-                        } else if (r.kind == DmmodelConstraintRow::Kind::Cw) {
-                            if (column.parameter_name == "DMMODELCM" && el < n_cm) {
-                                const long_double t = table.cm_mjd[el] - pepoch_dm;
-                                long_double w = 1.0L;
-                                for (int o = 0; o < r.order; ++o) {
-                                    w *= t;
-                                }
-                                weight = w_cm * static_cast<double>(w);
-                            }
-                        } else if (r.kind == DmmodelConstraintRow::Kind::CwPx) {
-                            if (column.parameter_name == "DMMODELCM" && el < n_cm) {
-                                // consFunc_dmmodel_cw_year case 6: solar
-                                // apex direction model relative to 52995.0.
-                                // LD_PI is M_PI in the reference's ld.h build (a
-                                // double constant); case 6 spells
-                                // `2*LD_PI*t/365.25` — `2*M_PI` is a double product
-                                // promoted to long double (not a long-double
-                                // product). dmoffsCM_mjd is double in the
-                                // reference: the epoch subtraction is double
-                                // arithmetic before promotion to longdouble.
-                                const double two_pi = 2.0 * M_PI;
-                                const long_double t =
-                                    static_cast<double>(table.cm_mjd[el]) - 52995.0;
-                                const long_double x = two_pi * t / 365.25;
-                                const double s[3] = {
-                                    static_cast<double>(-500.0L * std::sin(x)),
-                                    static_cast<double>(450.0L * std::cos(x)),
-                                    static_cast<double>(200.0L * std::cos(x))
-                                };
-                                const PulsarSkyState sky = compute_sky_state(model);
-                                const double dot_ps = sky.position[0] * s[0]
-                                                      + sky.position[1] * s[1]
-                                                      + sky.position[2] * s[2];
-                                const double ps_sq = sky.position[0] * sky.position[0]
-                                                     + sky.position[1] * sky.position[1]
-                                                     + sky.position[2] * sky.position[2];
-                                const double s_sq =
-                                    s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
-                                const double rc = dot_ps / std::sqrt(ps_sq * s_sq);
-                                weight = w_cm * rc;
-                            }
-                        } else { // Year
-                            if (column.parameter_name == "DMMODELCM" && el < n_cm) {
-                                constexpr long_double kPiLd =
-                                    static_cast<long_double>(M_PI);
-                                const long_double t = table.cm_mjd[el] - pepoch_dm;
-                                const long_double x = 2.0L * kPiLd * t / 365.25L;
-                                long_double f = 0.0L;
-                                switch (r.order) {
-                                case 0:
-                                    f = std::sin(x);
-                                    break;
-                                case 1:
-                                    f = std::cos(x);
-                                    break;
-                                case 2:
-                                    f = x * std::sin(x);
-                                    break;
-                                case 3:
-                                    f = x * std::cos(x);
-                                    break;
-                                case 4:
-                                    f = std::sin(2.0L * x);
-                                    break;
-                                case 5:
-                                    f = std::cos(2.0L * x);
-                                    break;
-                                default:
-                                    break;
-                                }
-                                weight = w_cm * static_cast<double>(f);
-                            }
-                        }
-                        design.columns[j].values.push_back(weight * efactor);
-                    }
-                };
-                for (const DmmodelConstraintRow& r : model.config().dmmodel_constraints) {
-                    append_dmmodel_row(r);
+        }
+    }
+
+    // --- QUAD_OM / QIFUNC_p / QIFUNC_c columns (t2fit_gw.C
+    // t2FitFunc_quad_om; t2fit_ifunc.C t2FitFunc_ifunc for
+    // param_quad_ifunc_p/c) ---------------------------------------------------
+    // QUAD_OM fitted: 4*nQuad columns (element k: k%4 selects aplus_r /
+    // aplus_i / across_r / across_i, k/4 the harmonic (k/4)+1; see quad.hpp).
+    // QIFUNC_p/c fitted: one column per table entry = cached geometric factor
+    // * ifunc_basis(T, sat, N, k).
+    // Constraint rows: explicit CONSTRAIN QIFUNC_p/QIFUNC_c families and the
+    // QIFUNC rows of CONSTRAIN AUTO (constraints.C:566-655).  Unlike IFUNC
+    // these weights carry NO 1/N table factor — (T[k]-PEPOCH)^order or the
+    // annual f_order(x), whole row times CONSTRAINT_EFACTOR.
+    {
+        const ParameterValue* quad_om = model.find_parameter("QUAD_OM");
+        const QuadState& quad = model.quad_state();
+        const std::size_t nquad = quad.aplus_r.size();
+        if (quad_om != nullptr && quad_om->is_set && quad_om->is_fitted && nquad > 0) {
+            for (std::size_t k = 0; k < 4 * nquad; ++k) {
+                FitColumn column;
+                column.parameter_name = "QUAD_OM";
+                column.element = static_cast<int>(k);
+                column.values.assign(design.residuals.size(), 0.0);
+                for (std::size_t row = 0; row < nfit; ++row) {
+                    const std::size_t obs = design.observation_indices[row];
+                    column.values[row] = quad_om_fit_column(model,
+                                                            toas[obs],
+                                                            caches[obs],
+                                                            static_cast<int>(k));
                 }
-                // AUTO: autoConstraints' dmmodel/cmmodel gates (fitFlag &&
-                // count > 1).
-                if (model.config().constrain_auto) {
-                    if (n_dm > 1) {
-                        append_dmmodel_row({ DmmodelConstraintRow::Kind::MeanDm, 0 });
+                design.columns.push_back(std::move(column));
+            }
+        }
+
+        const QuadIfuncState& qi = model.quad_ifunc_state();
+        for (const bool cross : { false, true }) {
+            const std::string pname = cross ? "QIFUNC_c" : "QIFUNC_p";
+            const ParameterValue* gate = model.find_parameter(pname);
+            const IfuncState& table = cross ? qi.cross : qi.plus;
+            const std::size_t n = table.t.size();
+            const bool fitted = gate != nullptr && gate->is_set && gate->is_fitted;
+            if (fitted && n > 0) {
+                for (std::size_t k = 0; k < n; ++k) {
+                    FitColumn column;
+                    column.parameter_name = pname;
+                    column.element = static_cast<int>(k);
+                    column.values.assign(design.residuals.size(), 0.0);
+                    for (std::size_t row = 0; row < nfit; ++row) {
+                        const std::size_t obs = design.observation_indices[row];
+                        column.values[row] = quad_ifunc_fit_column(model,
+                                                                   toas[obs],
+                                                                   cross,
+                                                                   static_cast<int>(k));
                     }
-                    if (n_cm > 1) {
-                        append_dmmodel_row({ DmmodelConstraintRow::Kind::Cw, 0 });
-                    }
+                    design.columns.push_back(std::move(column));
                 }
             }
         }
@@ -2293,7 +2638,6 @@ DesignMatrix build_design_matrix(TimingModel& model,
             if (design.data_rows == 0) {
                 design.data_rows = nfit;
             }
-            const std::size_t base_column = design.columns.size();
             for (std::size_t k = 0; k < n; ++k) {
                 FitColumn column;
                 column.parameter_name = "NE_SW_IFUNC";
@@ -2310,36 +2654,6 @@ DesignMatrix build_design_matrix(TimingModel& model,
                             k);
                 }
                 design.columns.push_back(std::move(column));
-            }
-            for (const NeSwIfuncConstraint& constraint :
-                 model.config().ne_sw_ifunc_constraints) {
-                for (std::size_t ii = 0; ii < n; ++ii) {
-                    double rhs = 0.0;
-                    if (constraint.is_sin) {
-                        const double pval =
-                            constraint.mean
-                            - constraint.amp
-                                  * std::cos(
-                                      2.0 * M_PI
-                                      * (static_cast<double>(table.t[ii]) - constraint.t0)
-                                      / constraint.period)
-                            - static_cast<double>(table.v[ii]);
-                        rhs = pval / constraint.err;
-                    }
-                    design.residuals.push_back(rhs);
-                    design.errors.push_back(1.0);
-                    design.x_days.push_back(0.0);
-                    design.observation_indices.push_back(SIZE_MAX);
-                    const std::size_t nparams = design.columns.size();
-                    for (std::size_t j = 0; j < nparams; ++j) {
-                        const FitColumn& column = design.columns[j];
-                        const double weight = (column.parameter_name == "NE_SW_IFUNC"
-                                               && j - base_column == ii)
-                                                  ? 1.0 / constraint.err
-                                                  : 0.0;
-                        design.columns[j].values.push_back(weight);
-                    }
-                }
             }
         }
     }
@@ -2414,7 +2728,6 @@ DesignMatrix build_design_matrix(TimingModel& model,
             { "TEL_DY", &tables.dy, model.config().constrain_tel_dy },
             { "TEL_DZ", &tables.dz, model.config().constrain_tel_dz },
         };
-        const long_double pepoch_tel = model.numeric_or("PEPOCH", 0.0L);
         for (const AxisDef& axis_def : axes) {
             const ParameterValue* gate = model.find_parameter(axis_def.name);
             const TelOffsetAxis& table = *axis_def.table;
@@ -2428,7 +2741,6 @@ DesignMatrix build_design_matrix(TimingModel& model,
             if (design.data_rows == 0) {
                 design.data_rows = nfit;
             }
-            const std::size_t base_column = design.columns.size();
             for (std::size_t k = 0; k < n_columns; ++k) {
                 FitColumn column;
                 column.parameter_name = axis_def.name;
@@ -2449,38 +2761,6 @@ DesignMatrix build_design_matrix(TimingModel& model,
                 }
                 design.columns.push_back(std::move(column));
             }
-            if (axis_def.constrained) {
-                // Rows order 0, 1, 2: each column k weighted
-                // (T[k] - PEPOCH)^order * EFACTOR (constraints.C
-                // consFunc_tel_dx, the same for dy/dz).
-                for (int order = 0; order <= 2; ++order) {
-                    design.residuals.push_back(0.0);
-                    design.errors.push_back(1.0);
-                    design.x_days.push_back(0.0);
-                    design.observation_indices.push_back(SIZE_MAX);
-                    const std::size_t nparams = design.columns.size();
-                    for (std::size_t j = 0; j < nparams; ++j) {
-                        double weight = 0.0;
-                        const FitColumn& column = design.columns[j];
-                        if (column.parameter_name == axis_def.name
-                            && static_cast<std::size_t>(column.element) < n) {
-                            const long_double dt =
-                                table.t[static_cast<std::size_t>(column.element)]
-                                - pepoch_tel;
-                            long_double w = 1.0L;
-                            for (int o = 0; o < order; ++o) {
-                                w *= dt;
-                            }
-                            weight = static_cast<double>(
-                                w
-                                * static_cast<long_double>(
-                                    model.config().constraint_efactor));
-                        }
-                        design.columns[j].values.push_back(weight);
-                    }
-                }
-            }
-            (void)base_column;
         }
     }
 
@@ -2537,6 +2817,192 @@ DesignMatrix build_design_matrix(TimingModel& model,
                 column.values[row] = fit_column_value(family, ctx);
             }
             design.columns.push_back(std::move(column));
+        }
+
+        // Gate-family global columns: t2Fit_fillGlobalFitInfo calls
+        // t2Fit_fillFitInfo_INNER(psr0, OUT, 2), so a fit-flag-2 gate
+        // parameter (IFUNC, DMMODEL, QUAD_OM, QIFUNC_p/c, TEL_DX/DY/DZ)
+        // contributes its table columns to the global fitinfo.  The
+        // derivative formulas are evaluated on THIS pulsar's tables (the
+        // reference's t2Fit_buildDesignMatrix(psr[ipsr], ...) call); the
+        // parameter_name/element match the local columns so the constraint
+        // rows couple to them identically.  Order follows the reference's
+        // param_label enum (IFUNC, DMMODEL, QUAD_OM, QIFUNC_p, QIFUNC_c,
+        // TEL_DX, TEL_DY, TEL_DZ).
+        {
+            const ParameterValue* gate = model.find_parameter("IFUNC");
+            const IfuncState& table = model.ifunc_table();
+            const std::size_t n = std::min(table.t.size(), table.v.size());
+            if (gate != nullptr && gate->is_set && gate->is_global_fit && n > 0) {
+                const int mode = static_cast<int>(gate->value);
+                for (std::size_t k = 0; k < n; ++k) {
+                    FitColumn column;
+                    column.parameter_name = "IFUNC";
+                    column.element = static_cast<int>(k);
+                    column.is_global = true;
+                    column.values.assign(design.residuals.size(), 0.0);
+                    for (std::size_t row = 0; row < nfit; ++row) {
+                        const std::size_t obs = design.observation_indices[row];
+                        column.values[row] =
+                            mode == 1 ? static_cast<double>(
+                                sinfunc(table.t,
+                                        caches[obs].barycentric_arrival_time.days,
+                                        k))
+                                      : ifunc_basis(table.t,
+                                                    static_cast<long double>(
+                                                        toas[obs].site_arrival_time.days),
+                                                    n,
+                                                    k);
+                    }
+                    design.columns.push_back(std::move(column));
+                }
+            }
+        }
+        {
+            const ParameterValue* gate = model.find_parameter("DMMODEL");
+            const DmoffsState& table = model.dmoffs_table();
+            const std::size_t n_dm = table.dm_mjd.size();
+            const std::size_t n_cm = table.cm_mjd.size();
+            if (gate != nullptr && gate->is_set && gate->is_global_fit
+                && (n_dm > 0 || n_cm > 0)) {
+                for (std::size_t k = 0; k < n_dm; ++k) {
+                    FitColumn column;
+                    column.parameter_name = "DMMODELDM";
+                    column.element = static_cast<int>(k);
+                    column.is_global = true;
+                    column.values.assign(design.residuals.size(), 0.0);
+                    for (std::size_t row = 0; row < nfit; ++row) {
+                        const std::size_t obs = design.observation_indices[row];
+                        const double freq_mhz = caches[obs].freq_ssb_hz / 1.0e6;
+                        const double dmf = 1.0 / (2.41e-4 * freq_mhz * freq_mhz);
+                        column.values[row] =
+                            dmf
+                            * ifunc_basis(table.dm_mjd,
+                                          static_cast<long double>(
+                                              toas[obs].site_arrival_time.days),
+                                          n_dm,
+                                          k);
+                    }
+                    design.columns.push_back(std::move(column));
+                }
+                for (std::size_t k = 0; k < n_cm; ++k) {
+                    FitColumn column;
+                    column.parameter_name = "DMMODELCM";
+                    column.element = static_cast<int>(k);
+                    column.is_global = true;
+                    column.values.assign(design.residuals.size(), 0.0);
+                    for (std::size_t row = 0; row < nfit; ++row) {
+                        const std::size_t obs = design.observation_indices[row];
+                        column.values[row] = ifunc_basis(
+                            table.cm_mjd,
+                            static_cast<long double>(toas[obs].site_arrival_time.days),
+                            n_cm,
+                            k);
+                    }
+                    design.columns.push_back(std::move(column));
+                }
+            }
+        }
+        {
+            const ParameterValue* quad_om = model.find_parameter("QUAD_OM");
+            const std::size_t nquad = model.quad_state().aplus_r.size();
+            if (quad_om != nullptr && quad_om->is_set && quad_om->is_global_fit
+                && nquad > 0) {
+                for (std::size_t k = 0; k < 4 * nquad; ++k) {
+                    FitColumn column;
+                    column.parameter_name = "QUAD_OM";
+                    column.element = static_cast<int>(k);
+                    column.is_global = true;
+                    column.values.assign(design.residuals.size(), 0.0);
+                    for (std::size_t row = 0; row < nfit; ++row) {
+                        const std::size_t obs = design.observation_indices[row];
+                        column.values[row] = quad_om_fit_column(model,
+                                                                toas[obs],
+                                                                caches[obs],
+                                                                static_cast<int>(k));
+                    }
+                    design.columns.push_back(std::move(column));
+                }
+            }
+        }
+        for (const bool cross : { false, true }) {
+            const std::string pname = cross ? "QIFUNC_c" : "QIFUNC_p";
+            const ParameterValue* gate = model.find_parameter(pname);
+            const QuadIfuncState& qi = model.quad_ifunc_state();
+            const IfuncState& table = cross ? qi.cross : qi.plus;
+            const std::size_t n = table.t.size();
+            if (gate != nullptr && gate->is_set && gate->is_global_fit && n > 0) {
+                for (std::size_t k = 0; k < n; ++k) {
+                    FitColumn column;
+                    column.parameter_name = pname;
+                    column.element = static_cast<int>(k);
+                    column.is_global = true;
+                    column.values.assign(design.residuals.size(), 0.0);
+                    for (std::size_t row = 0; row < nfit; ++row) {
+                        const std::size_t obs = design.observation_indices[row];
+                        column.values[row] = quad_ifunc_fit_column(model,
+                                                                   toas[obs],
+                                                                   cross,
+                                                                   static_cast<int>(k));
+                    }
+                    design.columns.push_back(std::move(column));
+                }
+            }
+        }
+        {
+            const auto& tables = model.tel_offsets();
+            const TelOffsetAxis* axes[3] = { &tables.dx, &tables.dy, &tables.dz };
+            const char* names[3] = { "TEL_DX", "TEL_DY", "TEL_DZ" };
+            for (int axis = 0; axis < 3; ++axis) {
+                const ParameterValue* gate = model.find_parameter(names[axis]);
+                const TelOffsetAxis& table = *axes[axis];
+                const std::size_t n = table.t.size();
+                if (gate == nullptr || !gate->is_set || !gate->is_global_fit || n == 0) {
+                    continue;
+                }
+                const int mode = static_cast<int>(gate->value);
+                const std::size_t n_columns = mode == 2 && n > 1 ? n - 1 : n;
+                for (std::size_t k = 0; k < n_columns; ++k) {
+                    FitColumn column;
+                    column.parameter_name = names[axis];
+                    column.element = static_cast<int>(k);
+                    column.is_global = true;
+                    column.values.assign(design.residuals.size(), 0.0);
+                    for (std::size_t row = 0; row < nfit; ++row) {
+                        const std::size_t obs = design.observation_indices[row];
+                        const ColumnContext ctx{
+                            model,
+                            toas[obs],
+                            caches[obs],
+                            names[axis],
+                            obs,
+                            static_cast<double>(caches[obs].barycentric_arrival_time.days - pepoch)
+                        };
+                        column.values[row] =
+                            tel_delta_column(ctx, names[axis], static_cast<int>(k));
+                    }
+                    design.columns.push_back(std::move(column));
+                }
+            }
+        }
+    }
+
+    // Classical constraint rows (PARAM priors, IFUNC / QIFUNC / DMMODEL /
+    // NE_SW_IFUNC / TEL / IFUNC_COV) in the reference's constraints-list
+    // order, then the deferred nestlike Gaussian-prior rows.
+    emit_classical_constraints(design, model, nfit);
+    for (const PendingPriorRow& row : pending_prior_rows) {
+        if (design.data_rows == 0) {
+            design.data_rows = nfit;
+        }
+        design.residuals.push_back(0.0);
+        design.errors.push_back(1.0);
+        design.x_days.push_back(0.0);
+        design.observation_indices.push_back(SIZE_MAX);
+        const std::size_t nparams = design.columns.size();
+        for (std::size_t j = 0; j < nparams; ++j) {
+            design.columns[j].values.push_back(
+                static_cast<int>(j) == row.matched_column ? row.weight : 0.0);
         }
     }
     return design;
@@ -2685,6 +3151,17 @@ FitColumnLabel fit_column_label(const DesignMatrix& design, std::size_t column_i
     }
     if (name == "IFUNC") {
         return make("param_ifunc", element);
+    }
+    // Quadrupole families: the reference's param.labels use enum_str.C's
+    // param_quad_om / param_quad_ifunc_p / param_quad_ifunc_c names.
+    if (name == "QUAD_OM") {
+        return make("param_quad_om", element);
+    }
+    if (name == "QIFUNC_p") {
+        return make("param_quad_ifunc_p", element);
+    }
+    if (name == "QIFUNC_c") {
+        return make("param_quad_ifunc_c", element);
     }
     if (name == "NE_SW_IFUNC") {
         return make("param_ne_sw_ifunc", element);

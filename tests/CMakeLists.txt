@@ -103,7 +103,7 @@ target_link_libraries(test_polyco PRIVATE
 add_test(NAME polyco_golden COMMAND test_polyco)
 
 add_executable(test_global unit/test_global.cpp)
-target_compile_definitions(test_global PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+target_compile_definitions(test_global PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
 target_link_libraries(test_global PRIVATE
     phametron::fit
     phametron::io
@@ -280,6 +280,16 @@ target_link_libraries(test_dmderiv PRIVATE
     phametron_warnings
 )
 add_test(NAME dmderiv_golden COMMAND test_dmderiv)
+
+add_executable(test_quad unit/test_quad.cpp)
+target_compile_definitions(test_quad PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_quad PRIVATE
+    phametron::fit
+    phametron::io
+    phametron::pipeline
+    phametron_warnings
+)
+add_test(NAME quad_golden COMMAND test_quad)
 
 add_executable(test_miscpars unit/test_miscpars.cpp)
 target_compile_definitions(test_miscpars PRIVATE PHAMETRON_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data" PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
