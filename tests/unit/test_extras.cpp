@@ -28,6 +28,103 @@ std::string fixture(const std::string& name)
     return std::string(PHAMETRON_TEST_DATA) + "/golden/g6_m5u/" + name;
 }
 
+std::string g4_fixture(const std::string& name)
+{
+    return std::string(PHAMETRON_TEST_DATA) + "/golden/g4_binary/" + name;
+}
+
+/// Read a reference design.matrix (`i j raw white` rows, blank-line separated).
+std::vector<std::vector<double>>
+read_design_matrix_file(const std::string& path, std::size_t& rows, std::size_t& cols)
+{
+    std::ifstream in(path);
+    std::string line;
+    std::vector<std::vector<double>> values;
+    rows = 0;
+    std::size_t max_col = 0;
+    while (std::getline(in, line)) {
+        std::istringstream stream(line);
+        std::size_t i = 0, j = 0;
+        double raw = 0, white = 0;
+        if (stream >> i >> j >> raw >> white) {
+            if (i + 1 > rows) {
+                rows = i + 1;
+            }
+            if (j + 1 > max_col) {
+                max_col = j + 1;
+            }
+            values.resize(rows);
+            values[i].resize(max_col, 0.0);
+            values[i][j] = raw;
+        }
+    }
+    cols = max_col;
+    return values;
+}
+
+/// Reference param.labels lines as (label, counter) pairs in column order.
+std::vector<std::pair<std::string, int>> read_param_labels_file(const std::string& path)
+{
+    std::vector<std::pair<std::string, int>> labels;
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) {
+        std::istringstream stream(line);
+        int index = 0;
+        std::string label;
+        int counter = 0;
+        if (stream >> index >> label >> counter) {
+            labels.emplace_back(label, counter);
+        }
+    }
+    return labels;
+}
+
+/// Design-matrix parity against a tempo2 -writeres reference: columns are
+/// matched by their (param label, counter) pair, values compared at the
+/// reference's %lg print precision (1e-5 relative).
+void check_design_against_reference(const phametron::DesignMatrix& design,
+                                    const std::string& design_path,
+                                    const std::string& labels_path)
+{
+    std::size_t ref_rows = 0;
+    std::size_t ref_cols = 0;
+    const auto ref = read_design_matrix_file(design_path, ref_rows, ref_cols);
+    const auto ref_labels = read_param_labels_file(labels_path);
+    CHECK(ref_rows == design.data_row_count());
+    CHECK(ref_cols == design.columns.size());
+    CHECK(ref_labels.size() == design.columns.size());
+    // Map each pham column to its reference column.
+    std::vector<int> ref_of(design.columns.size(), -1);
+    for (std::size_t j = 0; j < design.columns.size(); ++j) {
+        const phametron::FitColumnLabel label = phametron::fit_column_label(design, j);
+        for (std::size_t k = 0; k < ref_labels.size(); ++k) {
+            if (ref_labels[k].first == label.label
+                && ref_labels[k].second == label.counter) {
+                ref_of[j] = static_cast<int>(k);
+                break;
+            }
+        }
+        CHECK(ref_of[j] >= 0);
+    }
+    double worst = 0.0;
+    for (std::size_t i = 0; i < ref_rows && i < design.data_row_count(); ++i) {
+        for (std::size_t j = 0; j < design.columns.size(); ++j) {
+            if (ref_of[j] < 0) {
+                continue;
+            }
+            const double a = ref[i][static_cast<std::size_t>(ref_of[j])];
+            const double b = design.columns[j].values[i];
+            const double rel =
+                std::fabs(a - b) / std::max(1e-300, std::max(std::fabs(a), std::fabs(b)));
+            if (rel > worst) {
+                worst = rel;
+            }
+        }
+    }
+    CHECK(worst < 1.0e-5);
+}
+
 double read_par_value(const std::string& path, const std::string& keyword, int column = 1)
 {
     std::ifstream in(path);
@@ -343,6 +440,129 @@ int main()
                 std::fabs(static_cast<double>(post[i].residual.value) - ref_res[i]));
         }
         CHECK(worst < 1.0e-11);
+    }
+
+    // --- T2 model: derivatives, updates, Kopeikin/GR/BPJ/DAOP ---------------
+    testkit::section("T2 fit golden: DD model design matrix + fitted parameters");
+    {
+        TimingModel model = read_par_file(g4_fixture("t2fit_dd.par"));
+        const TimFile tim = read_tim_file(g4_fixture("t2fit.tim"));
+        const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+        const std::vector<ToaCache> caches =
+            compute_residuals(model, tim.toas, ephemeris.get());
+        const DesignMatrix design = build_design_matrix(model, tim.toas, caches);
+        check_design_against_reference(design,
+                                       g4_fixture("t2fit_dd_design.matrix"),
+                                       g4_fixture("t2fit_dd_param.labels"));
+        const FitSolution solution = solve_least_squares(design, true, SolverKind::Qr);
+        apply_parameter_updates(model, design, solution);
+        for (const char* name : { "F0", "F1", "PB", "A1", "ECC", "OM" }) {
+            const double got = static_cast<double>(model.numeric_or(name, 0.0L));
+            const double ref = read_par_value(g4_fixture("t2fit_dd_out.par"), name);
+            CHECK(std::fabs(got - ref) <= 1e-10 * std::fabs(ref) + 1e-30);
+        }
+    }
+
+    testkit::section("T2 fit golden: ELL1H (H3/H4) model design matrix + parameters");
+    {
+        TimingModel model = read_par_file(g4_fixture("t2fit_ell1h.par"));
+        const TimFile tim = read_tim_file(g4_fixture("t2fit.tim"));
+        const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+        const std::vector<ToaCache> caches =
+            compute_residuals(model, tim.toas, ephemeris.get());
+        const DesignMatrix design = build_design_matrix(model, tim.toas, caches);
+        check_design_against_reference(design,
+                                       g4_fixture("t2fit_ell1h_design.matrix"),
+                                       g4_fixture("t2fit_ell1h_param.labels"));
+        const FitSolution solution = solve_least_squares(design, true, SolverKind::Qr);
+        apply_parameter_updates(model, design, solution);
+        for (const char* name :
+             { "F0", "F1", "PB", "A1", "TASC", "EPS1", "EPS2", "H3", "H4" }) {
+            const double got = static_cast<double>(model.numeric_or(name, 0.0L));
+            const double ref = read_par_value(g4_fixture("t2fit_ell1h_out.par"), name);
+            CHECK(std::fabs(got - ref) <= 1e-10 * std::fabs(ref) + 1e-30);
+        }
+    }
+
+    testkit::section("T2 fit golden: Kopeikin KOM/KIN design matrix + parameters");
+    {
+        TimingModel model = read_par_file(g4_fixture("t2fit_kopeikin.par"));
+        const TimFile tim = read_tim_file(g4_fixture("t2fit.tim"));
+        const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+        const std::vector<ToaCache> caches =
+            compute_residuals(model, tim.toas, ephemeris.get());
+        const DesignMatrix design = build_design_matrix(model, tim.toas, caches);
+        check_design_against_reference(design,
+                                       g4_fixture("t2fit_kopeikin_design.matrix"),
+                                       g4_fixture("t2fit_kopeikin_param.labels"));
+        const FitSolution solution = solve_least_squares(design, true, SolverKind::Qr);
+        apply_parameter_updates(model, design, solution);
+        for (const char* name : { "F0", "F1", "KOM", "KIN" }) {
+            const double got = static_cast<double>(model.numeric_or(name, 0.0L));
+            const double ref = read_par_value(g4_fixture("t2fit_kopeikin_out.par"), name);
+            CHECK(std::fabs(got - ref) <= 1e-10 * std::fabs(ref) + 1e-30);
+        }
+    }
+
+    testkit::section("ELL1 ORBIFUNC goldens: gating + sinc/linear/step modes");
+    {
+        const std::pair<const char*, const char*> cases[] = {
+            { "ell1_orbifunc_sinc.par", "ref_ell1_orbifunc_sinc.dat" },
+            { "ell1_orbifunc_linear.par", "ref_ell1_orbifunc_linear.dat" },
+            { "ell1_orbifunc_sinc_override.par", "ref_ell1_orbifunc_sinc_override.dat" },
+            { "ell1_orbifunc_step.par", "ref_ell1_orbifunc_step.dat" },
+            { "ell1_orbifunc_ungated.par", "ref_ell1_orbifunc_ungated.dat" },
+        };
+        for (const auto& [par_name, ref_name] : cases) {
+            TimingModel model = read_par_file(g4_fixture(par_name));
+            const TimFile tim = read_tim_file(std::string(PHAMETRON_TEST_DATA)
+                                              + "/golden/g4_binary/minimal.tim");
+            const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+            const std::vector<ToaCache> caches =
+                compute_residuals(model, tim.toas, ephemeris.get());
+            const std::vector<double> ref = read_residuals_file(g4_fixture(ref_name));
+            CHECK(ref.size() == tim.toas.size());
+            double worst = 0.0;
+            for (std::size_t i = 0; i < ref.size(); ++i) {
+                worst = std::max(
+                    worst,
+                    std::fabs(static_cast<double>(caches[i].residual.value) - ref[i]));
+            }
+            if (worst >= 1.0e-11) {
+                std::printf("ORBIFUNC mismatch %s worst=%.3e\n", par_name, worst);
+            }
+            CHECK(worst < 1.0e-11);
+        }
+    }
+
+    testkit::section("T2 residual goldens: Kopeikin, BPJ jumps, calcGR, D_AOP");
+    {
+        const std::pair<const char*, const char*> cases[] = {
+            { "t2_kopeikin.par", "ref_t2_kopeikin.dat" },
+            { "t2_bpj.par", "ref_t2_bpj.dat" },
+            { "t2_gr.par", "ref_t2_gr.dat" },
+            { "t2_daop.par", "ref_t2_daop.dat" },
+        };
+        for (const auto& [par_name, ref_name] : cases) {
+            TimingModel model = read_par_file(g4_fixture(par_name));
+            const TimFile tim = read_tim_file(std::string(PHAMETRON_TEST_DATA)
+                                              + "/golden/g4_binary/minimal.tim");
+            const std::unique_ptr<Ephemeris> ephemeris = open_ephemeris(model);
+            const std::vector<ToaCache> caches =
+                compute_residuals(model, tim.toas, ephemeris.get());
+            const std::vector<double> ref = read_residuals_file(g4_fixture(ref_name));
+            CHECK(ref.size() == tim.toas.size());
+            double worst = 0.0;
+            for (std::size_t i = 0; i < ref.size(); ++i) {
+                worst = std::max(
+                    worst,
+                    std::fabs(static_cast<double>(caches[i].residual.value) - ref[i]));
+            }
+            if (worst >= 1.0e-11) {
+                std::printf("T2 residual mismatch %s worst=%.3e\n", par_name, worst);
+            }
+            CHECK(worst < 1.0e-11);
+        }
     }
 
     const int status = testkit::report("test_extras");

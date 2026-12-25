@@ -2486,6 +2486,29 @@ FitColumnLabel fit_column_label(const DesignMatrix& design, std::size_t column_i
     if (name.size() > 2 && name.rfind("FD", 0) == 0 && all_digits(name.substr(2))) {
         return make("param_fd", std::stoi(name.substr(2)) - 1);
     }
+    // Companion-suffixed binary parameters: PB_2, T0_2, A1_2, ECC_2/E_2,
+    // OM_2, PBDOT_2, XDOT_2/A1DOT_2, X2DOT_2/A2DOT_2 map to param_<base>
+    // with counter = companion index (0-based).
+    {
+        const std::size_t underscore = name.rfind('_');
+        if (underscore != std::string::npos && underscore + 1 < name.size()
+            && all_digits(name.substr(underscore + 1))) {
+            std::string base = name.substr(0, underscore);
+            if (base == "E") {
+                base = "ECC";
+            } else if (base == "XDOT" || base == "A1DOT") {
+                base = "A1DOT";
+            } else if (base == "X2DOT" || base == "A2DOT") {
+                base = "A2DOT";
+            }
+            if (base == "PB" || base == "T0" || base == "A1" || base == "ECC"
+                || base == "OM" || base == "PBDOT" || base == "A1DOT"
+                || base == "A2DOT") {
+                return make("param_" + lower_ascii(base),
+                            std::stoi(name.substr(underscore + 1)) - 1);
+            }
+        }
+    }
     // Everything else (astrometry, DM, binary models, ...) is the lowercase
     // parameter name after the "param_" prefix.
     return make("param_" + lower_ascii(name), element);

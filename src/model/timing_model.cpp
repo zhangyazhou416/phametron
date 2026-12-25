@@ -176,7 +176,9 @@ long_double TimingModel::binary_delay_seconds(const TimingContext& ctx) const
 
 long_double
 TimingModel::phase_at_bat(MJD bat,
-                          const std::vector<std::pair<int, double>>& jump_matches) const
+                          const std::vector<std::pair<int, double>>& jump_matches,
+                          const ToaCache* geometry_cache,
+                          const ToaInput* observation) const
 {
     // Synthetic observation context (TEMPO2's TZR trick): the dummy
     // input/cache live only for this call. The binary orbit delay is
@@ -184,11 +186,24 @@ TimingModel::phase_at_bat(MJD bat,
     // torb as a real TOA (TEMPO2 computes torb for every obsn entry).
     ToaInput synthetic;
     synthetic.site_arrival_time = bat;
-
+    if (observation != nullptr) {
+        // Binary models read SAT (ELL1 ORBIFUNC linear/step), site and
+        // flags from obsn[] in the reference; carry the real TOA fields.
+        synthetic = *observation;
+    }
     ToaCache synthetic_cache;
     synthetic_cache.barycentric_arrival_time = bat;
     synthetic_cache.barycentric_time_ready = true;
     synthetic_cache.jump_matches = jump_matches;
+    if (geometry_cache != nullptr) {
+        // Kopeikin/KOM/KIN terms and other geometry-dependent binary terms
+        // need the observation's ephemeris vectors.
+        for (int k = 0; k < 3; ++k) {
+            synthetic_cache.psr_position[k] = geometry_cache->psr_position[k];
+            synthetic_cache.earth_ssb[k] = geometry_cache->earth_ssb[k];
+            synthetic_cache.observatory_earth[k] = geometry_cache->observatory_earth[k];
+        }
+    }
 
     long_double total_phase = 0;
     for (const auto& component : phase_components_) {

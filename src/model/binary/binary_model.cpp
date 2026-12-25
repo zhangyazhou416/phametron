@@ -434,10 +434,60 @@ void register_binary_descriptors(ParameterRegistry& registry)
     // MSS extra secular parameters.
     registry.add(
         make_binary_numeric("A2DOT",
-                            {},
+                            { "X2DOT" },
                             "lt-s/yr^2",
                             "Second derivative of the projected semi-major axis (MSS)",
                             "Wex 1998 formalism"));
+    // T2 / DDT post-Keplerian extras (T2model.C getPostKeplerian).
+    registry.add(make_binary_numeric("PB2DOT",
+                                     {},
+                                     "s^-1",
+                                     "Second derivative of the orbital period",
+                                     "Damour & Deruelle 1986"));
+    registry.add(make_binary_numeric("XOMDOT",
+                                     {},
+                                     "deg/yr",
+                                     "Excess periastron advance rate (T2/GR alternative)",
+                                     "Kopeikin 1996, ApJ 467, L93"));
+    registry.add(make_binary_numeric("AFAC",
+                                     {},
+                                     "",
+                                     "Aberration factor scaling the aligned a0 term",
+                                     "Kopeikin 1995, ApJ 439, L5"));
+    registry.add(make_binary_numeric("A0",
+                                     {},
+                                     "s",
+                                     "Aberration delay coefficient a0",
+                                     "Kopeikin 1995, ApJ 439, L5"));
+    registry.add(make_binary_numeric("B0",
+                                     {},
+                                     "s",
+                                     "Aberration delay coefficient b0",
+                                     "Kopeikin 1995, ApJ 439, L5"));
+    {
+        // D_AOP: either a numeric AOP distance (kpc) or the keyword PBDOT
+        // linking the distance to PBDOT/PMRA/PMDEC (readParfile.C:1071,
+        // tempo2Util.C getParameterValue).
+        ParameterDescriptor d;
+        d.name = "D_AOP";
+        d.units = "kpc";
+        d.description = "Annual-orbital-parallax distance (kpc) or 'PBDOT' link";
+        d.reference = "Kopeikin 1995, ApJ 439, L5";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = "D_AOP";
+            value.text = normalize_param_name(line.value_text);
+            if (value.text == "PBDOT") {
+                value.value = 0;
+            } else {
+                value.value = parse_number_strict(line.value_text, "D_AOP value");
+            }
+            value.is_set = true;
+            value.is_fitted = line.fit_flag > 0;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(d));
+    }
     registry.add(
         make_binary_numeric("OM2DOT",
                             {},

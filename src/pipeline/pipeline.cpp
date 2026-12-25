@@ -742,6 +742,7 @@ void stage_binary_delay(const TimingModel& model,
 // --------------------------------------------------------
 
 void stage_spin_phase(const TimingModel& model,
+                      const std::vector<ToaInput>& toas,
                       std::vector<ToaCache>& caches,
                       long long traced_index)
 {
@@ -752,7 +753,9 @@ void stage_spin_phase(const TimingModel& model,
         // (stage_shklovskii has applied the secularMotion term).
         caches[i].model_phase_cycles =
             model.phase_at_bat(caches[i].barycentric_arrival_time,
-                               caches[i].jump_matches);
+                               caches[i].jump_matches,
+                               &caches[i],
+                               &toas[i]);
         if (static_cast<long long>(i) == traced_index) {
             const ParameterValue* pepoch = model.find_parameter("PEPOCH");
             // TEMPO2 deltaT = (bbat - PEPOCH)*86400 + torb.
@@ -897,7 +900,10 @@ void stage_residual_formation(const TimingModel& model,
                                tzr_toas,
                                tzr_caches,
                                -1);
-            tzr_phase = model.phase_at_bat(tzr_caches[0].barycentric_arrival_time);
+            tzr_phase = model.phase_at_bat(tzr_caches[0].barycentric_arrival_time,
+                                           {},
+                                           &tzr_caches[0],
+                                           &tzr_toas[0]);
         }
     }
 
@@ -1032,7 +1038,7 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
     // spin phase (phaseJ) and the design matrix both depend on it. TEMPO2
     // does this in preProcessSimple.C "CHECK JUMPS", before any residuals.
     timed("match_jumps", [&]() { match_jumps(model, toas, caches); });
-    timed("spin_phase", [&]() { stage_spin_phase(model, caches, traced_index); });
+    timed("spin_phase", [&]() { stage_spin_phase(model, toas, caches, traced_index); });
     if (model.gw().gwecc_set) {
         timed("gwecc_phase", [&]() {
             stage_gwecc_phase(model, toas, caches, previous_residuals, traced_index);

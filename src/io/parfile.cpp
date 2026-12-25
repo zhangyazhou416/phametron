@@ -295,6 +295,26 @@ void apply_par_line_to_model(TimingModel& model,
     if (phametron::apply_wave_line(upper_name, raw_line, model)) {
         return;
     }
+    if (upper_name == "SORBIFUNC") {
+        // readParfile.C:574: readValue into param_orbifunc (val[0] = the
+        // interpolation mode; paramSet[0]=1 gates the ELL1 ORBIFUNC block).
+        // SIFUNC's mode is still param_ifunc (default val[0]=0 = step).
+        std::istringstream rest_stream(raw_line);
+        std::string keyword;
+        int mode = 0;
+        rest_stream >> keyword >> mode;
+        int fit_flag = 0;
+        rest_stream >> fit_flag;
+        ParameterValue gate;
+        gate.name = "ORBIFUNC";
+        gate.value = mode;
+        gate.is_set = true;
+        gate.fit_flag = fit_flag;
+        gate.is_fitted = fit_flag == 1;
+        gate.is_global_fit = fit_flag == 2;
+        model.set_parameter(std::move(gate));
+        return;
+    }
     if (upper_name == "SIFUNC") {
         // readValue into param_ifunc (readParfile.C:573): val[0] = the
         // interpolation mode, fitFlag[0] = the optional second token — the

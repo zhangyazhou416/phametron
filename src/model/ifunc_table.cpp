@@ -302,6 +302,28 @@ void register_ifunc_table_descriptors(ParameterRegistry& registry)
     add_tel_selector("TEL_DX", "STEL_DX");
     add_tel_selector("TEL_DY", "STEL_DY");
     add_tel_selector("TEL_DZ", "STEL_DZ");
+
+    // ORBIFUNC: written by SORBIFUNC (readParfile.C:574, readValue into
+    // param_orbifunc). TEMPO2 outpar echoes `ORBIFUNC <val>` in the generic
+    // parameter loop; reading that line back hits the ORBIFUNC table branch
+    // in the reference (strstr), so here it is a plain numeric selector
+    // descriptor that reconstructs the SORBIFUNC gate state.
+    {
+        ParameterDescriptor td;
+        td.name = "ORBIFUNC";
+        td.units = "";
+        td.description = "ELL1 orbital-phase table interpolation selector (SORBIFUNC)";
+        td.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = "ORBIFUNC";
+            value.value = parse_number_strict(line.value_text, "ORBIFUNC value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag > 0;
+            value.is_global_fit = line.fit_flag == 2;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(td));
+    }
 }
 
 bool apply_table_line(const std::string& upper_name,

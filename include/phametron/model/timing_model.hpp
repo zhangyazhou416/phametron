@@ -133,8 +133,8 @@ struct PulsarParConfig {
                                  ///< fit glitch params even outside the data span
     bool ecl_coord = false;      ///< ecliptic coordinate par (ELONG/ELAT family seen)
     std::string eop_file = "/earth/eopc04_IAU2000.62-now"; ///< EOP series (EOP_FILE)
-    int ifunc_mode = 1; ///< table interpolation mode: 1 = sinc,
-                        ///< 2 = linear (TEMPO2 param_ifunc.val[0])
+    int ifunc_mode = 0; ///< table interpolation mode (TEMPO2 param_ifunc.val[0],
+                        ///< default 0 when SIFUNC absent): 1 = sinc, 2 = linear
 };
 
 class TimingModel
@@ -205,9 +205,16 @@ public:
     /// synthetic observation — pass the real TOA's matches when computing its
     /// phase (TEMPO2's phaseJ uses obsn.jump[] which every obsn carries,
     /// TZR included).
-    long_double
-    phase_at_bat(MJD bat,
-                 const std::vector<std::pair<int, double>>& jump_matches = {}) const;
+    /// @param geometry_cache optional per-TOA cache providing the sky/earth
+    /// geometry (psr_position, earth_ssb, observatory_earth) that binary
+    /// models such as T2 Kopeikin terms read; nullptr = empty geometry.
+    /// @param observation optional real TOA record: its SAT / site / flags
+    /// are used inside binary models (ELL1 ORBIFUNC reads sat; GW reads sat)
+    /// — the synthetic TZR context carries sat = bat otherwise.
+    long_double phase_at_bat(MJD bat,
+                             const std::vector<std::pair<int, double>>& jump_matches = {},
+                             const ToaCache* geometry_cache = nullptr,
+                             const ToaInput* observation = nullptr) const;
 
     /// Frequency derivatives F0..Fk as a vector, unset ones 0 (order kept for
     /// the spin kernel); callers check set_flags rather than comparing to 0.

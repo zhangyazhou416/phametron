@@ -7,6 +7,7 @@
 // Reference: Lange, Camilo, Wex & Kramer 2001, MNRAS 326, 274.
 
 #include "phametron/model/binary/ell1.hpp"
+#include "phametron/model/ifunc_table.hpp"
 #include "phametron/model/timing_model.hpp"
 
 #include "internal/log_macros.hpp"
@@ -22,6 +23,82 @@ namespace {
 constexpr double kEll1SolarMassTime = 4.925490947e-6;
 // TEMPO2 param_fb.aSize = 20 -> FB0..FB19.
 constexpr int kMaxEll1FbIndex = 20;
+
+/// ELL1model.C:152-200 ORBIFUNC orbital-phase table correction.
+///
+/// Reference gating and dispatch (verbatim): the block runs only when
+/// the ORBIFUNC gate parameter is set (SORBIFUNC wrote param_orbifunc).
+/// Then:
+///   - param_ifunc.val[0] == 1 (SIFUNC 1): sinc interpolation over the
+///     orbifunc table, long double, dt = bbat - T[k], speriod = T[1]-T[0];
+///   - else param_orbifunc.val[0] == 2: linear interpolation via ifunc()
+///     with the SAT argument;
+///   - else param_orbifunc.val[0] == 0: step (first V[k] with
+///     sat >= T[k]); the reference loop bound is psr.ifuncN - 1 (the
+///     IFUNC table count — a reference quirk kept here: with no IFUNC
+///     table the loop body never runs and the correction is zero);
+///   - any other mode: no correction.
+void ell1_apply_orbifunc(const TimingModel& model,
+                         const TimingContext& ctx,
+                         double& orbits)
+{
+    const ParameterValue* orbifunc = model.find_parameter("ORBIFUNC");
+    if (orbifunc == nullptr || !orbifunc->is_set) {
+        return;
+    }
+    const std::vector<double>& table_t = model.orbifunc_times();
+    const std::vector<double>& table_v = model.orbifunc_values();
+    if (table_t.size() < 2) {
+        return;
+    }
+    const int ifunc_mode = model.config().ifunc_mode;
+    const int orbifunc_mode = static_cast<int>(orbifunc->value);
+    if (ifunc_mode == 1) {
+        // Sinc interpolation (ELL1model.C:157-178), long double verbatim.
+        const long double bbat = ctx.cache.barycentric_arrival_time.days;
+        const std::size_t n = table_t.size();
+        const long double speriod =
+            static_cast<long double>(table_t[1]) - static_cast<long double>(table_t[0]);
+        long double t1 = 0.0L;
+        for (std::size_t k = 0; k < n; ++k) {
+            const long double dt = bbat - static_cast<long double>(table_t[k]);
+            if (dt == 0.0L) {
+                t1 += static_cast<long double>(table_v[k]);
+            } else {
+                const long double tt = M_PI / speriod * dt;
+                t1 += static_cast<long double>(table_v[k]) * std::sin(tt) / tt;
+            }
+        }
+        orbits += static_cast<double>(t1);
+    } else if (orbifunc_mode == 2) {
+        // Linear interpolation via ifunc() with the SAT argument.
+        std::vector<long_double> t_ld(table_t.begin(), table_t.end());
+        std::vector<long_double> v_ld(table_v.begin(), table_v.end());
+        const double ival =
+            ifunc_sum(t_ld,
+                      v_ld,
+                      static_cast<long double>(ctx.input.site_arrival_time.days),
+                      table_t.size());
+        orbits += ival;
+    } else if (orbifunc_mode == 0) {
+        // No interpolation / step: reference loop bound is ifuncN - 1 (the
+        // IFUNC table count); ival stays 0 unless a knot matched.
+        const std::size_t ifunc_n = model.ifunc_table().t.size();
+        double ival = 0.0;
+        const double sat = static_cast<double>(ctx.input.site_arrival_time.days);
+        for (std::size_t k = 0; k + 1 < ifunc_n; ++k) {
+            if (k >= table_t.size()) {
+                break;
+            }
+            if (sat >= table_t[k]) {
+                ival = table_v[k];
+                break;
+            }
+        }
+        orbits += ival;
+    }
+}
+
 } // namespace
 
 long_double ELL1Model::delay_seconds(const TimingContext& ctx) const
@@ -102,49 +179,7 @@ long_double ELL1Model::delay_seconds(const TimingContext& ctx) const
         orbits -= 0.5 * (pbdot + xpbdot) * std::pow(tt0 / pb, 2);
     }
 
-    // ORBIFUNC table correction (ELL1model.C:152-190): an orbital-phase
-    // table added to `orbits` in cycles, sinc- or linearly interpolated.
-    // TEMPO2 gates the interpolation mode on param_ifunc.val[0] — the same
-    // IFUNC-mode selector we store as config().ifunc_mode.
-    if (!model.orbifunc_times().empty()) {
-        const double bbat_days =
-            static_cast<double>(ctx.cache.barycentric_arrival_time.days);
-        const auto& table_t = model.orbifunc_times();
-        const auto& table_v = model.orbifunc_values();
-        if (model.config().ifunc_mode == 2) {
-            // Linear interpolation (TEMPO2's ifunc() helper).
-            double correction = 0.0;
-            if (bbat_days <= table_t.front()) {
-                correction = table_v.front();
-            } else if (bbat_days >= table_t.back()) {
-                correction = table_v.back();
-            } else {
-                const std::size_t upper = static_cast<std::size_t>(
-                    std::upper_bound(table_t.begin(), table_t.end(), bbat_days)
-                    - table_t.begin());
-                const double span = table_t[upper] - table_t[upper - 1];
-                const double frac = (bbat_days - table_t[upper - 1]) / span;
-                correction =
-                    table_v[upper - 1] + frac * (table_v[upper] - table_v[upper - 1]);
-            }
-            orbits += correction;
-        } else {
-            // Sinc interpolation (ELL1model.C:157-178), verbatim.
-            double correction = 0.0;
-            const double speriod = table_t[1] - table_t[0];
-            for (std::size_t k = 0; k < table_t.size(); ++k) {
-                const double dt = bbat_days - table_t[k];
-                constexpr double wi = 1.0;
-                if (dt == 0.0) {
-                    correction += wi * table_v[k];
-                } else {
-                    const double tt = M_PI / speriod * dt;
-                    correction += wi * table_v[k] * std::sin(tt) / tt;
-                }
-            }
-            orbits += correction;
-        }
-    }
+    ell1_apply_orbifunc(model, ctx, orbits);
 
     int norbits = static_cast<int>(orbits);
     if (orbits < 0.0) {
@@ -238,49 +273,7 @@ long_double ELL1Model::delay_derivative_seconds(const TimingContext& ctx,
         orbits -= 0.5 * (pbdot + xpbdot) * std::pow(tt0 / pb, 2);
     }
 
-    // ORBIFUNC table correction (ELL1model.C:152-190): an orbital-phase
-    // table added to `orbits` in cycles, sinc- or linearly interpolated.
-    // TEMPO2 gates the interpolation mode on param_ifunc.val[0] — the same
-    // IFUNC-mode selector we store as config().ifunc_mode.
-    if (!model.orbifunc_times().empty()) {
-        const double bbat_days =
-            static_cast<double>(ctx.cache.barycentric_arrival_time.days);
-        const auto& table_t = model.orbifunc_times();
-        const auto& table_v = model.orbifunc_values();
-        if (model.config().ifunc_mode == 2) {
-            // Linear interpolation (TEMPO2's ifunc() helper).
-            double correction = 0.0;
-            if (bbat_days <= table_t.front()) {
-                correction = table_v.front();
-            } else if (bbat_days >= table_t.back()) {
-                correction = table_v.back();
-            } else {
-                const std::size_t upper = static_cast<std::size_t>(
-                    std::upper_bound(table_t.begin(), table_t.end(), bbat_days)
-                    - table_t.begin());
-                const double span = table_t[upper] - table_t[upper - 1];
-                const double frac = (bbat_days - table_t[upper - 1]) / span;
-                correction =
-                    table_v[upper - 1] + frac * (table_v[upper] - table_v[upper - 1]);
-            }
-            orbits += correction;
-        } else {
-            // Sinc interpolation (ELL1model.C:157-178), verbatim.
-            double correction = 0.0;
-            const double speriod = table_t[1] - table_t[0];
-            for (std::size_t k = 0; k < table_t.size(); ++k) {
-                const double dt = bbat_days - table_t[k];
-                constexpr double wi = 1.0;
-                if (dt == 0.0) {
-                    correction += wi * table_v[k];
-                } else {
-                    const double tt = M_PI / speriod * dt;
-                    correction += wi * table_v[k] * std::sin(tt) / tt;
-                }
-            }
-            orbits += correction;
-        }
-    }
+    ell1_apply_orbifunc(model, ctx, orbits);
     int norbits = static_cast<int>(orbits);
     if (orbits < 0.0)
         norbits = norbits - 1;

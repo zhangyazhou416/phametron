@@ -625,3 +625,28 @@ writeTim 五列布局。回读验证：pham 写 → tempo2 读 → 残差与原�
   2026.10.1 源码；安装二进制无此平移，故无二进制 golden，#41(g)）。
 - **-select PROCESS/LOGIC**（test_toa_selection）、**-writeres**（test_fit）、负数旗标
   解析（test_timfile）。
+
+## G4-T2 — T2 拟合与模型补全（M5w，g4_binary/）
+
+- 拟合 golden：`t2fit_dd.*`（DD：PB/A1/ECC/OM 拟合，`t2fit.tim` 24 TOA）、
+  `t2fit_ell1h.*`（ELL1H：PB/TASC/A1/EPS1/EPS2/H3/H4）、`t2fit_kopeikin.*`
+  （KOM/KIN 拟合，PMRA/PMDEC/PX）；各附参考 `design.matrix`/`param.labels`/`t2_out.par`。
+  设计矩阵按 (param 标签, counter) 逐格对拍一致（%lg 打印精度），更新后参数与参考
+  一致到求解器舍入底（rel ≤1e-15）。
+- 残差 golden：`t2_kopeikin.par`（KOM/KIN/PMRA/PMDEC/PX/SINI）、`t2_bpj.par`
+  （BPJEP/BPJPH/BPJA1/BPJEC/BPJOM/BPJPB 跳跃）、`t2_gr.par`（MTOT calcGR）、
+  `t2_daop.par`（D_AOP 数值）；与参考 `-nofit -residuals` 逐位一致。
+- 多伴星 T2 导数无二进制 golden（2023 参考二进制无 outer_delay/inner_derivative_dT0
+  语义，见 DEVIATIONS #42(e)），由 `test_binary` 有限差分验证。
+
+## G4-ORBIFUNC — ELL1 ORBIFUNC 门控与插值模式（M5x，g4_binary/）
+
+`ell1_orbifunc_{sinc,linear,sinc_override,step,ungated}.par` + `ref_*.dat`（与
+参考 `-nofit -residuals` 逐位一致）：
+- `sinc`：`SIFUNC 1` + ORBIFUNC 表 → sinc（bbat、周期 T[1]-T[0]，long double）；
+- `linear`：无 SIFUNC + `SORBIFUNC 2` → 线性插值（SAT 参、ifunc 边钳）；
+- `sinc_override`：`SIFUNC 1` + `SORBIFUNC 2` → 参考中 param_ifunc.val[0]==1 的
+  sinc 分支优先（SORBIFUNC 被忽略）；
+- `step`：`SORBIFUNC 0` + IFUNC 表 → 阶梯（首个 sat>=T[k]，上限 ifuncN-1 quirk）；
+- `ungated`：仅 ORBIFUNC 表、无 SORBIFUNC → 修正关闭（门控 param_orbifunc）。
+

@@ -285,6 +285,88 @@ int main()
         std::remove(outer_path.c_str());
     }
 
+    testkit::section("T2 derivative branch: finite-difference consistency");
+    {
+        // T2model.C param != -1 branch (DD Eq. 62a-62k): check every fitted
+        // parameter's analytic derivative against central differences of the
+        // delay, for a single companion (DD + Kopeikin) and a multi-companion
+        // system (inner_derivative_dT0 Doppler coupling). The reference
+        // columns are derivatives of the positive d2bar (delay = -d2bar) and
+        // angle columns are per radian (updates convert degrees).
+        const std::string par_path =
+            write_temp_par("PSRJ J0000+0000\nRAJ 00:00:00.0000 0\nDECJ +00:00:00.0000 0\n"
+                           "BINARY T2\n"
+                           "PB 5.74104\nT0 55264.5\nA1 12.5\nECC 0.01\nOM 145.0\n"
+                           "OMDOT 0.01\nGAMMA 1.0e-4\nM2 0.15\nSINI 0.8\n"
+                           "KOM 30.0\nKIN 80.0\nPMRA 5.0\nPMDEC -3.0\nPX 2.0\n"
+                           "PB_2 200.0\nT0_2 55260.0\nA1_2 5.0\nECC_2 0.05\nOM_2 100.0\n",
+                           "t2_deriv");
+        TimingModel model = read_par_file(par_path);
+        ToaInput probe;
+        probe.site_arrival_time = MJD(55266.3L);
+        ToaCache cache;
+        cache.barycentric_arrival_time = MJD(55266.3L);
+        cache.barycentric_time_ready = true;
+        cache.earth_ssb[0] = 100.0;
+        cache.earth_ssb[1] = 50.0;
+        cache.earth_ssb[2] = 20.0;
+        cache.psr_position[0] = 0.8;
+        cache.psr_position[1] = 0.5;
+        cache.psr_position[2] = 0.3;
+        const double norm = std::sqrt(0.8 * 0.8 + 0.5 * 0.5 + 0.3 * 0.3);
+        for (double& c : cache.psr_position) {
+            c /= norm;
+        }
+
+        struct DerivCase {
+            const char* name;
+            double step;
+            double angle_scale; // 180/pi for radian-column angle params
+        };
+        constexpr double kRad2Deg = 180.0 / M_PI;
+        const DerivCase cases[] = {
+            { "PB", 1e-5, 1.0 },        { "T0", 1e-6, 1.0 },      { "A1", 1e-6, 1.0 },
+            { "ECC", 1e-7, 1.0 },       { "OM", 1e-5, kRad2Deg }, { "GAMMA", 1e-8, 1.0 },
+            { "M2", 1e-5, 1.0 },        { "SINI", 1e-5, 1.0 },    { "PB_2", 1e-4, 1.0 },
+            { "T0_2", 1e-5, 1.0 },      { "A1_2", 1e-6, 1.0 },    { "ECC_2", 1e-7, 1.0 },
+            { "OM_2", 1e-5, kRad2Deg },
+        };
+        for (const DerivCase& case_ : cases) {
+            ParameterValue* p = model.find_parameter(case_.name);
+            CHECK(p != nullptr);
+            if (p == nullptr) {
+                continue;
+            }
+            const double orig = static_cast<double>(p->value);
+            p->value = orig + case_.step;
+            TimingContext ctx_plus{ model, probe, cache, 0 };
+            const double d_plus =
+                static_cast<double>(model.binary_delay_seconds(ctx_plus));
+            p->value = orig - case_.step;
+            TimingContext ctx_minus{ model, probe, cache, 0 };
+            const double d_minus =
+                static_cast<double>(model.binary_delay_seconds(ctx_minus));
+            p->value = orig;
+            // delay = -d2bar, so d(d2bar)/dparam = -d(delay)/dparam.
+            const double fd =
+                -(d_plus - d_minus) / (2.0 * case_.step) * case_.angle_scale;
+            TimingContext ctx{ model, probe, cache, 0 };
+            const double analytic = static_cast<double>(
+                model.binary_model()->delay_derivative_seconds(ctx, case_.name));
+            const double scale = std::max(std::fabs(fd), 1e-20);
+            // Central-difference truncation is O(h^2) (plus the transit-time
+            // perturbation of the window); 5e-3 relative is generous.
+            if (std::fabs(analytic - fd) > 5e-3 * scale + 1e-25) {
+                std::printf("FD mismatch %s ana=%.12e fd=%.12e\n",
+                            case_.name,
+                            analytic,
+                            fd);
+            }
+            CHECK(std::fabs(analytic - fd) <= 5e-3 * scale + 1e-25);
+        }
+        std::remove(par_path.c_str());
+    }
+
     testkit::section("ELL1: small-eccentricity limit");
 
     // ELL1 with EPS1=EPS2=0, M2=0, SINI=0 reduces to dre = x*sin(phase),

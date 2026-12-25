@@ -303,6 +303,51 @@ void apply_parameter_updates(TimingModel& model,
                 add_value(model, name, val, err);
                 continue;
             }
+            if (binary_name == "T2") {
+                // updateT2 (T2model.C): companion-suffixed names update the
+                // suffixed parameter; OM/KOM/KIN convert the delta to
+                // degrees; OMDOT/PBDOT/PB2DOT/A*DOT/EPS*DOT add directly.
+                std::string base = name;
+                const std::size_t underscore = base.rfind('_');
+                if (underscore != std::string::npos && underscore + 1 < base.size()
+                    && std::all_of(base.begin()
+                                       + static_cast<std::ptrdiff_t>(underscore + 1),
+                                   base.end(),
+                                   [](char c) {
+                                       return std::isdigit(static_cast<unsigned char>(c));
+                                   })) {
+                    base = base.substr(0, underscore);
+                }
+                if (base == "E") {
+                    base = "ECC";
+                } else if (base == "XDOT") {
+                    base = "A1DOT";
+                } else if (base == "X2DOT") {
+                    base = "A2DOT";
+                }
+                if (base == "OM" || base == "KOM" || base == "KIN") {
+                    ParameterValue& parameter = mutable_parameter(model, name);
+                    parameter.value += val * 180.0 / M_PI;
+                    parameter.is_set = true;
+                    if (err >= 0) {
+                        parameter.uncertainty = err * 180.0 / M_PI;
+                    }
+                } else if (base == "PB" || base == "A1" || base == "ECC" || base == "T0"
+                           || base == "SINI" || base == "M2" || base == "GAMMA"
+                           || base == "EPS1" || base == "EPS2" || base == "TASC"
+                           || base == "EDOT" || base == "PBDOT" || base == "PB2DOT"
+                           || base == "A1DOT" || base == "A2DOT" || base == "EPS1DOT"
+                           || base == "EPS2DOT" || base == "OMDOT" || base == "SHAPMAX"
+                           || base == "H3" || base == "H4" || base == "STIG"
+                           || base.rfind("BPJ", 0) == 0) {
+                    add_value(model, name, val, err);
+                } else {
+                    PHAMETRON_THROW(ParFileError,
+                                    "T2 update: unsupported fitted parameter '{}'",
+                                    name);
+                }
+                continue;
+            }
             PHAMETRON_THROW(ParFileError,
                             "no update support for binary model '{}'",
                             binary_name);
