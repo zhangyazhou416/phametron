@@ -22,11 +22,19 @@ TtTdbResult compute_tt_tdb(const TtTdbInput& input, const TimeEphemeris& time_ep
 {
     // TEMPO2 IF_deltaT: evaluate at a two-part JD built by truncating mjd_tt.
     const long_double mjd_tt = input.mjd_tt.days;
-    const double delta_t =
-        time_ephemeris.delta_t_seconds(
-            2400000.0 + static_cast<int>(mjd_tt),
-            0.5 + static_cast<double>(mjd_tt - static_cast<int>(mjd_tt)))
-        * 86400.0;
+    double delta_t = 0.0;
+    if (input.fb_ephemeris != nullptr) {
+        // tt2tdb.C:96: TIMEEPH FB90 uses FB_deltaT minus IFTE_TEPH0 (the FB
+        // code returns Teph-TDB rather than TT-TDB).
+        delta_t = static_cast<double>(
+            static_cast<long_double>(input.fb_ephemeris->delta_t_seconds(mjd_tt))
+            - kIfteTeph0);
+    } else {
+        delta_t = time_ephemeris.delta_t_seconds(
+                      2400000.0 + static_cast<int>(mjd_tt),
+                      0.5 + static_cast<double>(mjd_tt - static_cast<int>(mjd_tt)))
+                  * 86400.0;
+    }
 
     // Observatory term — TEMPO2:
     //   obsTerm = dot(earthVel, observatory_earth) / (1-IFTE_LC)

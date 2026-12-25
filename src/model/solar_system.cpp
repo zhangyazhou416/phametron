@@ -123,6 +123,11 @@ SolarWindResult compute_solar_wind_delay(const SolarWindInput& input)
             * input.ne_sw_sin;
         out.delay_seconds += sin_term * out.spherical_factor;
     }
+    // dm_delays.C:323-325: the _NE_SW table interpolation contributes like
+    // the base density.
+    if (input.ne_sw_ifunc != 0.0) {
+        out.delay_seconds += input.ne_sw_ifunc * out.spherical_factor;
+    }
     return out;
 }
 

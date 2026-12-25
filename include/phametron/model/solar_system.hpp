@@ -33,6 +33,9 @@ struct SolarWindInput {
     double einstein_rate; ///< 0 = no dilation (TEMPO2's sentinel)
     double sat_days = 0;  ///< site arrival time (MJD; the sinusoid phase)
     double ne_sw;         ///< electron density at 1 AU (default 4)
+    /// NE_SW_IFUNC interpolated solar-wind density (the _NE_SW table
+    /// evaluated at SAT); added like ne_sw_sin: value * spherical_factor.
+    double ne_sw_ifunc = 0;
     double ne_sw_sin = 0; ///< solar-cycle sinusoid amplitude (NE_SW_SIN; the
                           ///< reference adds -cos(2pi(sat-EPOCH)/PERIOD)*val
                           ///  * spherical_factor to tdis2 when the param is

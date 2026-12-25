@@ -29,7 +29,8 @@ bool is_known_long_option(const std::string& name)
         "residuals", "writetim",    "newpar",    "qrfit",    "svdfit",    "dcf",
         "chol",      "allglitch",   "tempo1",    "debug",    "tcheck",    "npsr",
         "nobs",      "filter",      "pass",      "del",      "select",    "modify",
-        "polyco",    "polyco_file", "pred",      "global",   "version",   "help",
+        "polyco",    "polyco_file", "pred",      "global",   "reminder",  "allParTim",
+        "name",      "version",     "help",
     };
     for (const char* candidate : kNames) {
         if (name == candidate) {
@@ -162,6 +163,15 @@ void configure_cli(CLI::App& app, Options& options)
     int ignored_alloc = 0;
     app.add_option("--npsr", ignored_alloc, "accepted, ignored (no fixed array)");
     app.add_option("--nobs", ignored_alloc, "accepted, ignored (no fixed array)");
+    app.add_flag("--reminder",
+                 options.reminder,
+                 "append the command line to T2command.input (reference format)");
+    app.add_flag("--allParTim",
+                 options.all_par_tim,
+                 "load every *.par in the current directory with its matching *.tim");
+    app.add_option("--name",
+                   options.name_override,
+                   "override PSRJ/JNAME for every processed par file");
     app.add_flag("-v,--version", options.version, "print version");
 }
 

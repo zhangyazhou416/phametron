@@ -19,20 +19,24 @@
 
 namespace phametron {
 
-class TimeEphemeris; // fwd (clock/time_ephemeris.hpp)
+class TimeEphemeris;   // fwd (clock/time_ephemeris.hpp)
+class FbTimeEphemeris; // fwd (clock/time_ephemeris.hpp)
 
 /// Inputs for the TT→TDB computation of one observation.
 struct TtTdbInput {
-    MJD mjd_tt;                               ///< SAT + clock corrections (days)
-    const double* earth_velocity_lts_per_day; ///< earth_ssb[3..5], light s/day
-    const double* observatory_position_lts;   ///< observatory_earth (0 for coe)
-    const double* observatory_velocity_lts;   ///< siteVel (zeros for '@'/'coe')
-    const double* earth_velocity_dot;         ///< d(earth velocity)/dt from the
-                                              ///< time ephemeris' second block
-    bool dilate_freq;                         ///< TEMPO2 DILATEFREQ (default on)
-    double delta_t_dot_seconds_per_day;       ///< IFTE_DeltaTDot at mjd_tt
-    bool tdb_units = false;                   ///< TEMPO2 UNITS TDB (TEMPO1
-                                              ///  emulation) instead of SI/TCB
+    MJD mjd_tt;                                    ///< SAT + clock corrections (days)
+    const double* earth_velocity_lts_per_day;      ///< earth_ssb[3..5], light s/day
+    const double* observatory_position_lts;        ///< observatory_earth (0 for coe)
+    const double* observatory_velocity_lts;        ///< siteVel (zeros for '@'/'coe')
+    const double* earth_velocity_dot;              ///< d(earth velocity)/dt from the
+                                                   ///< time ephemeris' second block
+    bool dilate_freq;                              ///< TEMPO2 DILATEFREQ (default on)
+    double delta_t_dot_seconds_per_day;            ///< IFTE_DeltaTDot at mjd_tt
+    bool tdb_units = false;                        ///< TEMPO2 UNITS TDB (TEMPO1
+                                                   ///  emulation) instead of SI/TCB
+    const FbTimeEphemeris* fb_ephemeris = nullptr; ///< FB90 deltaT source
+                                                   ///  (TIMEEPH FB90); null =
+                                                   ///  IF99
 };
 
 /// Outputs — TEMPO2 obsn.correctionTT_Teph / correctionTT_TB / einsteinRate.

@@ -98,10 +98,72 @@ void apply_par_line_to_model(TimingModel& model,
         std::string cname;
         stream >> keyword >> cname;
         const std::string upper_cname = normalize_param_name(cname);
+        auto& cfg = model.config();
         if (upper_cname == "AUTO") {
-            model.config().constrain_auto = true;
+            cfg.constrain_auto = true;
         } else if (upper_cname == "DMMODEL_MEAN") {
-            model.config().constrain_dmmodel_mean = true;
+            // readParfile.C:1308: mean + cw_0.
+            cfg.constrain_dmmodel_mean = true;
+            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::MeanDm, 0 });
+            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::Cw, 0 });
+        } else if (upper_cname == "DMMODEL_X") {
+            // readParfile.C:1321: mean + cw_0 (DM and CM means).
+            cfg.constrain_dmmodel_mean = true;
+            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::MeanDm, 0 });
+            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::Cw, 0 });
+        } else if (upper_cname == "DMMODEL_CMX") {
+            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::Cw, 0 });
+        } else if (upper_cname == "DMMODEL_CUBIC") {
+            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::Cw, 3 });
+        } else if (upper_cname == "DMMODEL_YEAR") {
+            for (int order = 0; order < 6; ++order) {
+                cfg.dmmodel_constraints.push_back(
+                    { DmmodelConstraintRow::Kind::Year, order });
+            }
+        } else if (upper_cname == "DMMODEL_DM1" || upper_cname == "DMMODEL"
+                   || upper_cname == "DMMODEL_OLD") {
+            // readParfile.C:1333-1351: DMMODEL_DM1 adds dm1, then the
+            // DMMODEL/OLD/DM1 block adds mean + cw_0..2, and the
+            // DMMODEL/YEAR/DM1 block adds the six annual rows.
+            if (upper_cname == "DMMODEL_DM1") {
+                cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::Dm1, 0 });
+            }
+            cfg.dmmodel_constraints.push_back({ DmmodelConstraintRow::Kind::MeanDm, 0 });
+            for (int order = 0; order < 3; ++order) {
+                cfg.dmmodel_constraints.push_back(
+                    { DmmodelConstraintRow::Kind::Cw, order });
+            }
+            for (int order = 0; order < 6; ++order) {
+                cfg.dmmodel_constraints.push_back(
+                    { DmmodelConstraintRow::Kind::Year, order });
+            }
+        } else if (upper_cname == "DMMODEL_PX") {
+            PHAMETRON_THROW(NotImplemented, "CONSTRAIN DMMODEL_PX is not ported");
+        } else if (upper_cname == "NE_SW_IFUNC_SIN"
+                   || upper_cname == "NE_SW_IFUNC_SIGMA") {
+            // readParfile.C:1277-1291: the rest of the line is parsed with
+            // sscanf("%lg %lg %lg %lg %lg") / sscanf("%lg").
+            NeSwIfuncConstraint constraint;
+            constraint.is_sin = upper_cname == "NE_SW_IFUNC_SIN";
+            if (constraint.is_sin) {
+                if (!(stream >> constraint.mean >> constraint.amp >> constraint.t0
+                      >> constraint.period >> constraint.err)) {
+                    PHAMETRON_THROW(ParFileError,
+                                    "{}:{}: CONSTRAIN NE_SW_IFUNC_SIN needs "
+                                    "'<mean> <amp> <t0> <period> <err>'",
+                                    path,
+                                    line_number);
+                }
+            } else {
+                if (!(stream >> constraint.err)) {
+                    PHAMETRON_THROW(ParFileError,
+                                    "{}:{}: CONSTRAIN NE_SW_IFUNC_SIGMA needs "
+                                    "'<err>'",
+                                    path,
+                                    line_number);
+                }
+            }
+            cfg.ne_sw_ifunc_constraints.push_back(constraint);
         } else if (upper_cname == "PARAM") {
             // readParfile.C:1270-1278: the rest of the line is
             // "<name> <value> <error>" (t2fit.C parses it with
@@ -153,13 +215,38 @@ void apply_par_line_to_model(TimingModel& model,
             } else {
                 model.config().constrain_tel_dz = true;
             }
-        } else if (upper_cname == "DMMODEL_X" || upper_cname == "DMMODEL_CMX") {
-            PHAMETRON_THROW(NotImplemented,
-                            "CONSTRAIN {} arrives with a later milestone",
-                            cname);
         }
-        // CONSTRAIN NE_SW_* / other variants: parsed, ignored for now
-        // (they gate diagnostics and niche fits).
+        // Other CONSTRAIN variants (ifunc/dmmodel polynomial families,
+        // QIFUNC_*, etc.): parsed and ignored for now.
+        return;
+    }
+    if (upper_name == "NE_SW_IFUNC") {
+        // readValue into param_ne_sw_ifunc: the gate parameter carrying the
+        // fit flag; the table rows are _NE_SW lines.
+        ParameterValue gate;
+        gate.name = "NE_SW_IFUNC";
+        gate.value = parse_number_strict(parsed.value_text, "NE_SW_IFUNC value");
+        gate.is_set = true;
+        gate.is_fitted = parsed.fit_flag == 1;
+        gate.is_global_fit = parsed.fit_flag == 2;
+        model.set_parameter(std::move(gate));
+        return;
+    }
+    if (upper_name == "_NE_SW") {
+        // _NE_SW <mjd> <value> <err> rows (readParfile.C:1242-1253).
+        std::istringstream stream(raw_line);
+        std::string keyword;
+        double t = 0, v = 0, e = 0;
+        if (!(stream >> keyword >> t >> v >> e)) {
+            PHAMETRON_THROW(ParFileError,
+                            "{}:{}: _NE_SW needs '<mjd> <value> <err>'",
+                            path,
+                            line_number);
+        }
+        IfuncState& table = model.ne_sw_ifunc_table();
+        table.t.push_back(t);
+        table.v.push_back(v);
+        table.e.push_back(e);
         return;
     }
     if (phametron::apply_gw_line(upper_name, raw_line, model)) {
@@ -472,6 +559,42 @@ void write_table_block(std::ostream& file, const TimingModel& model)
                           static_cast<double>(table.t[i]),
                           static_cast<double>(table.v[i]),
                           static_cast<double>(table.e[i]));
+            file << buffer;
+        }
+    }
+    // _NE_SW rows (textOutput.C:1745-1752): emitted when the gate is set.
+    const ParameterValue* ne_sw_ifunc = model.find_parameter("NE_SW_IFUNC");
+    if (ne_sw_ifunc != nullptr && ne_sw_ifunc->is_set) {
+        const IfuncState& table = model.ne_sw_ifunc_table();
+        for (std::size_t i = 0; i < table.t.size(); ++i) {
+            char buffer[128];
+            std::snprintf(buffer,
+                          sizeof(buffer),
+                          "_NE_SW \t %.15g %.15g %.15g\n",
+                          static_cast<double>(table.t[i]),
+                          static_cast<double>(table.v[i]),
+                          static_cast<double>(table.e[i]));
+            file << buffer;
+        }
+    }
+    for (const NeSwIfuncConstraint& constraint : model.config().ne_sw_ifunc_constraints) {
+        if (constraint.is_sin) {
+            char buffer[256];
+            std::snprintf(buffer,
+                          sizeof(buffer),
+                          "CONSTRAIN NE_SW_IFUNC_SIN %g %g %g %g %g\n",
+                          constraint.mean,
+                          constraint.amp,
+                          constraint.t0,
+                          constraint.period,
+                          constraint.err);
+            file << buffer;
+        } else {
+            char buffer[128];
+            std::snprintf(buffer,
+                          sizeof(buffer),
+                          "CONSTRAIN NE_SW_IFUNC_SIGMA %g\n",
+                          constraint.err);
             file << buffer;
         }
     }

@@ -13,6 +13,7 @@
 #include "phametron/core/units.hpp"
 #include "phametron/fit/fitter.hpp"
 #include "phametron/model/astrometry.hpp"
+#include "phametron/model/ifunc_table.hpp"
 #include "phametron/model/phase_reference.hpp"
 #include "phametron/model/solar_system.hpp"
 #include "phametron/model/spindown.hpp"
@@ -107,6 +108,7 @@ void stage_clock_corrections(const TimingModel& model,
 void stage_solar_system(const TimingModel& model,
                         const Ephemeris& ephemeris,
                         const TimeEphemeris& time_ephemeris,
+                        const FbTimeEphemeris* fb_ephemeris,
                         const PulsarSkyState& sky_state,
                         long_double parallax_mas,
                         const std::vector<ToaInput>& toas,
@@ -193,7 +195,8 @@ void stage_solar_system(const TimingModel& model,
                                    te_vel.v_dot,
                                    model.config().dilate_freq,
                                    delta_t_dot,
-                                   model.config().units == "TDB" };
+                                   model.config().units == "TDB",
+                                   fb_ephemeris };
         const TtTdbResult tt = compute_tt_tdb(tt_input, time_ephemeris);
         cache.teph_correction_seconds = tt.teph_correction_seconds;
         cache.tt_tb_correction_seconds = tt.tb_correction_seconds;
@@ -266,7 +269,8 @@ void stage_solar_system(const TimingModel& model,
             input.site_arrival_time,
             model.position_reference_epoch(),
             clock_corr + static_cast<double>(cache.tt_tb_correction_seconds),
-            site_coords.observatory_earth);
+            site_coords.observatory_earth,
+            static_cast<double>(model.numeric_or("PMRV", 0.0L)));
         cache.roemer_seconds = delays.roemer_seconds;
         cache.shapiro_sun_seconds = delays.shapiro_sun_seconds;
         for (int k = 0; k < 3; ++k) {
@@ -287,6 +291,20 @@ void stage_solar_system(const TimingModel& model,
             ne_sw_sin_param != nullptr && ne_sw_sin_param->is_set
                 ? static_cast<double>(ne_sw_sin_param->value)
                 : 0.0;
+        // dm_delays.C:324: ne_sw_ifunc = ifunc(table, SAT); added to tdis2
+        // through the spherical factor.
+        double ne_sw_ifunc_value = 0.0;
+        {
+            const IfuncState& table = model.ne_sw_ifunc_table();
+            const std::size_t n_sw = table.t.size();
+            if (n_sw > 0) {
+                ne_sw_ifunc_value =
+                    ifunc_sum(table.t,
+                              table.v,
+                              static_cast<long double>(input.site_arrival_time.days),
+                              n_sw);
+            }
+        }
         const SolarWindInput sw_input{ cache.psr_position,
                                        cache.sun_ssb,
                                        cache.earth_ssb,
@@ -299,6 +317,7 @@ void stage_solar_system(const TimingModel& model,
                                        cache.einstein_rate,
                                        static_cast<double>(input.site_arrival_time.days),
                                        model.config().ne_sw,
+                                       ne_sw_ifunc_value,
                                        ne_sw_sin_value };
         const SolarWindResult sw = compute_solar_wind_delay(sw_input);
         cache.tdis2_seconds = sw.delay_seconds;
@@ -556,6 +575,7 @@ void stage_spin_phase(const TimingModel& model,
 void stage_residual_formation(const TimingModel& model,
                               const Ephemeris* ephemeris,
                               const TimeEphemeris* time_ephemeris,
+                              const FbTimeEphemeris* fb_ephemeris,
                               const PulsarSkyState& sky_state,
                               long_double parallax_mas,
                               const std::vector<ToaInput>& toas,
@@ -623,6 +643,7 @@ void stage_residual_formation(const TimingModel& model,
             stage_solar_system(model,
                                *ephemeris,
                                *te,
+                               fb_ephemeris,
                                sky_state,
                                parallax_mas,
                                tzr_toas,
@@ -692,6 +713,8 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
     // needed by tt2tdb for any non-'@' site; open it lazily.
     std::unique_ptr<TimeEphemeris> time_ephemeris;
     const TimeEphemeris* time_ephemeris_ptr = nullptr;
+    std::unique_ptr<FbTimeEphemeris> fb_ephemeris;
+    const FbTimeEphemeris* fb_ephemeris_ptr = nullptr;
     if (any_chain_site) {
         const std::string data_root = runtime_data_root();
         if (data_root.empty()) {
@@ -702,6 +725,12 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
         time_ephemeris =
             TimeEphemeris::open(data_root + "/ephemeris/TIMEEPH_short.te405");
         time_ephemeris_ptr = time_ephemeris.get();
+        // TIMEEPH FB90 (tt2tdb.C:96): the deltaT comes from the FB table
+        // while the derivative / earth-velocity blocks stay IF99.
+        if (model.config().timeeph == "FB90") {
+            fb_ephemeris = FbTimeEphemeris::open(data_root + "/ephemeris/TDB.1950.2050");
+            fb_ephemeris_ptr = fb_ephemeris.get();
+        }
     }
 
     const Ephemeris* ephem = ephemeris;
@@ -728,6 +757,7 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
             stage_solar_system(model,
                                *ephem,
                                *time_ephemeris_ptr,
+                               fb_ephemeris_ptr,
                                sky_state,
                                parallax,
                                toas,
@@ -758,6 +788,7 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
         stage_residual_formation(model,
                                  ephem,
                                  time_ephemeris_ptr,
+                                 fb_ephemeris_ptr,
                                  sky_state,
                                  parallax,
                                  toas,

@@ -27,6 +27,7 @@
 #include "phametron/model/wave.hpp"
 
 #include "phametron/model/jump.hpp"
+#include <array>
 #include <map>
 #include <memory>
 #include <string>
@@ -64,6 +65,34 @@ struct ParameterPrior {
     double uncertainty = 0; ///< prior sigma in the parameter's units
 };
 
+/// One standard DMMODEL constraint row (CONSTRAIN DMMODEL* families —
+/// readParfile.C:1305-1365). The rows are appended in the order they appear
+/// in the .par (the reference's constraint list order); fit/design_matrix
+/// turns each into an augmented row with its own weight shape:
+///   MeanDm  : DM columns, weight dmoffsDM_weight[k] (= 1/nDM)
+///   Cw      : CM columns, weight dmoffsCM_weight[k] * (T[k]-PEPOCH)^order
+///   Dm1     : DM columns, weight dmoffsDM_weight[k] * (T[k]-DMEPOCH)
+///   Year    : CM columns, weight dmoffsCM_weight[k] * f_order(x),
+///             x = 2 pi (T[k]-PEPOCH)/365.25 (sin/cos/x sin/x cos/sin2/cos2)
+struct DmmodelConstraintRow {
+    enum class Kind { MeanDm, Cw, Dm1, Year };
+    Kind kind = Kind::MeanDm;
+    int order = 0;
+};
+
+/// One CONSTRAIN NE_SW_IFUNC_SIN / _SIGMA line (readParfile.C:1277-1291):
+/// SIN: <mean> <amp> <t0> <period> <err>; SIGMA: <err>. One constraint row
+/// per table entry (RHS = (mean - amp cos(2 pi (T - t0)/p) - V)/err for SIN,
+/// 0 for SIGMA).
+struct NeSwIfuncConstraint {
+    bool is_sin = false;
+    double mean = 0;
+    double amp = 0;
+    double t0 = 0;
+    double period = 0;
+    double err = 0;
+};
+
 /// Par-file configuration keywords that describe the pulsar/model setup.
 /// Process-wide choices (search paths, emulation modes) live in
 /// RuntimeConfig instead — a par keyword only lands here if it is per-pulsar.
@@ -85,8 +114,10 @@ struct PulsarParConfig {
     bool global_fit = false;     ///< TEMPO2 -global: fit flag-2 parameters
                                  ///< jointly across the session's pulsars
     bool constrain_auto = false; ///< CONSTRAIN AUTO (autoConstraints)
-    bool constrain_dmmodel_mean = false;          ///< CONSTRAIN DMMODEL_MEAN
-    std::vector<ParameterPrior> parameter_priors; ///< CONSTRAIN PARAM lines
+    bool constrain_dmmodel_mean = false;                      ///< CONSTRAIN DMMODEL_MEAN
+    std::vector<DmmodelConstraintRow> dmmodel_constraints;    ///< DMMODEL rows
+    std::vector<NeSwIfuncConstraint> ne_sw_ifunc_constraints; ///< NE_SW_IFUNC
+    std::vector<ParameterPrior> parameter_priors;             ///< CONSTRAIN PARAM lines
     /// CONSTRAIN IFUNC_COV files (readParfile.C:1294): one Gaussian-prior
     /// block per file over the IFUNC table, the covariance Cholesky factor
     /// as the constraint rows.
@@ -151,6 +182,9 @@ public:
     const DmoffsState& dmoffs_table() const { return dmoffs_table_; }
     TelOffsetsState& tel_offsets() { return tel_offsets_; }
     const TelOffsetsState& tel_offsets() const { return tel_offsets_; }
+    /// The NE_SW_IFUNC solar-wind density interpolation table (_NE_SW rows).
+    IfuncState& ne_sw_ifunc_table() { return ne_sw_ifunc_; }
+    const IfuncState& ne_sw_ifunc_table() const { return ne_sw_ifunc_; }
 
     /// Raw lines for parameters the registry does not know. They are warned
     /// about at parse time, kept verbatim, and echoed back on .par output —
@@ -250,6 +284,7 @@ private:
     IfuncState ifunc_table_;
     DmoffsState dmoffs_table_;
     TelOffsetsState tel_offsets_;
+    IfuncState ne_sw_ifunc_;
     std::vector<JumpSpec> jumps_;
     std::vector<double> orbifunc_times_;
     std::vector<double> orbifunc_values_;

@@ -186,6 +186,18 @@ void apply_parameter_updates(TimingModel& model,
             add_value(model, name, val, err);
             continue;
         }
+        if (name == "PMRV") {
+            // t2UpdateFunc_stdPosition param_pmrv branch:
+            //   val += 10 * val * 360 * 60 * 60 / (2 pi)  (same factor on err)
+            const double factor = 10.0 * 360.0 * 60.0 * 60.0 / (2.0 * M_PI);
+            ParameterValue& pmrv = mutable_parameter(model, name);
+            pmrv.value += val * factor;
+            pmrv.is_set = true;
+            if (err >= 0) {
+                pmrv.uncertainty = err * factor;
+            }
+            continue;
+        }
         if (name == "DM") {
             // t2UpdateFunc_simpleAdd.
             add_value(model, name, val, err);
@@ -330,6 +342,19 @@ void apply_parameter_updates(TimingModel& model,
                 axis.v[k] -= val;
                 if (err >= 0) {
                     axis.e[k] = err;
+                }
+            }
+            continue;
+        }
+        // --- NE_SW_IFUNC table updates (t2UpdateFunc_ne_sw_ifunc):
+        // V[k] += val, E[k] = err --------------------------------------------
+        if (name == "NE_SW_IFUNC") {
+            IfuncState& table = model.ne_sw_ifunc_table();
+            const std::size_t k = static_cast<std::size_t>(column.element);
+            if (k < table.v.size()) {
+                table.v[k] += val;
+                if (err >= 0) {
+                    table.e[k] = err;
                 }
             }
             continue;

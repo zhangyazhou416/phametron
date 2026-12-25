@@ -374,4 +374,144 @@ TimeEphemeris::EarthVelocity TimeEphemeris::earth_velocity_dot(double jd_whole,
     return out;
 }
 
+
+// ---------------------------------------------------------------------------
+// FB90 time ephemeris (the reference's FB_deltaT, tt2tdb.C:217-305).
+// File TDB.1950.2050: big-endian header (ttbd1, tdbd2, tdbdt, tdbncf and
+// five doubles), then records of tdbncf doubles (Chebyshev coefficients).
+// ---------------------------------------------------------------------------
+
+struct FbTimeEphemeris::Impl {
+    std::FILE* f = nullptr;
+    double tdbd1 = 0;
+    double tdbd2 = 0;
+    int tdbdt = 0;
+    int tdbncf = 0;
+    int last_nr = -1;
+    double buf[64] = { 0 };
+};
+
+namespace {
+
+double read_be_double(std::FILE* f)
+{
+    unsigned char bytes[8] = { 0 };
+    if (std::fread(bytes, 1, 8, f) != 8) {
+        return 0.0;
+    }
+    unsigned long long raw = 0;
+    for (int i = 0; i < 8; ++i) {
+        raw = (raw << 8) | bytes[i];
+    }
+    double value = 0;
+    std::memcpy(&value, &raw, sizeof(double));
+    return value;
+}
+
+int read_be_int(std::FILE* f)
+{
+    unsigned char bytes[4] = { 0 };
+    if (std::fread(bytes, 1, 4, f) != 4) {
+        return 0;
+    }
+    unsigned int raw = (static_cast<unsigned int>(bytes[0]) << 24)
+                       | (static_cast<unsigned int>(bytes[1]) << 16)
+                       | (static_cast<unsigned int>(bytes[2]) << 8)
+                       | static_cast<unsigned int>(bytes[3]);
+    return static_cast<int>(raw);
+}
+
+} // namespace
+
+std::unique_ptr<FbTimeEphemeris> FbTimeEphemeris::open(const std::string& path)
+{
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (f == nullptr) {
+        PHAMETRON_THROW(EphemerisError, "cannot open FB90 time ephemeris '{}'", path);
+    }
+    std::unique_ptr<FbTimeEphemeris> result(new FbTimeEphemeris());
+    result->impl_ = new Impl();
+    result->impl_->f = f;
+    result->impl_->tdbd1 = read_be_double(f);
+    result->impl_->tdbd2 = read_be_double(f);
+    result->impl_->tdbdt = read_be_int(f);
+    result->impl_->tdbncf = read_be_int(f);
+    for (int i = 0; i < 5; ++i) {
+        (void)read_be_double(f); // header padding (as the reference reads)
+    }
+    return result;
+}
+
+FbTimeEphemeris::~FbTimeEphemeris()
+{
+    if (impl_ != nullptr) {
+        if (impl_->f != nullptr) {
+            std::fclose(impl_->f);
+        }
+        delete impl_;
+    }
+    impl_ = nullptr;
+}
+
+double FbTimeEphemeris::delta_t_seconds(long_double mjd_tt) const
+{
+    Impl& impl = *impl_;
+    // tdt = mjd_tt + 2400000.5 (long double); the reference then splits it
+    // into jda/jdb double halves around the half-day boundary.
+    const long_double tdt = mjd_tt + 2400000.5L;
+    double jda = 0;
+    double jdb = 0;
+    if (static_cast<double>(tdt) - static_cast<int>(tdt) >= 0.5) {
+        jda = static_cast<int>(tdt) + 0.5;
+        jdb = static_cast<double>(tdt) - static_cast<int>(tdt) - 0.5;
+    } else {
+        jda = static_cast<int>(tdt) - 0.5;
+        jdb = static_cast<double>(tdt) - static_cast<int>(tdt) + 0.5;
+    }
+    const int nr = static_cast<int>((jda - impl.tdbd1) / impl.tdbdt) + 2;
+    if (nr < 1 || static_cast<double>(tdt) > impl.tdbd2) {
+        PHAMETRON_THROW(EphemerisError,
+                        "Date {} out of range of TDB-TDT table",
+                        static_cast<double>(tdt));
+    }
+    if (nr != impl.last_nr) {
+        impl.last_nr = nr;
+        // The reference's skip loop runs (nr-1) times from the start of
+        // record 1, leaving the last-read record (nr-1) in buf — the
+        // record whose start time is (nr-2)*tdbdt + tdbd1.
+        const long offset = 64L + static_cast<long>(nr - 2) * impl.tdbncf * 8L;
+        std::fseek(impl.f, offset, SEEK_SET);
+        for (int k = 0; k < impl.tdbncf; ++k) {
+            impl.buf[k] = read_be_double(impl.f);
+        }
+    }
+
+    const double t0 = ((jda - ((nr - 2) * impl.tdbdt + impl.tdbd1)) + jdb) / impl.tdbdt;
+    // Interpolation: np = 2, twot = 0.
+    double pc[64] = { 0 };
+    pc[0] = 1.0;
+    pc[1] = 0.0;
+    const int dt1 = static_cast<int>(t0);
+    const double temp = 1.0 * t0;
+    const double frac = temp - static_cast<int>(temp / 1.0) * 1.0;
+    const double tc = 2.0 * (frac + dt1) - 1.0;
+    int np = 2;
+    double twot = 0.0;
+    if (tc != pc[1]) {
+        np = 2;
+        pc[1] = tc;
+        twot = tc + tc;
+    }
+    if (np < impl.tdbncf) {
+        for (int k = np + 1; k <= impl.tdbncf; ++k) {
+            pc[k - 1] = twot * pc[k - 2] - pc[k - 3];
+        }
+    }
+    double ctatv = 0.0;
+    for (int j = impl.tdbncf; j >= 1; --j) {
+        ctatv = ctatv + pc[j - 1] * impl.buf[j - 1];
+    }
+    return ctatv;
+}
+
 } // namespace phametron

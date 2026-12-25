@@ -126,7 +126,8 @@ AstrometricDelays compute_astrometric_delays(const PulsarSkyState& sky_state,
                                              MJD sat_days,
                                              MJD posepoch_days,
                                              double tt_correction_seconds,
-                                             const double* observatory_earth)
+                                             const double* observatory_earth,
+                                             double pmrv)
 {
     // Port of calculate_bclt.C (delayCorr==1 branch), with:
     //   rca = earth_ssb + observatory_earth (the site term is zero for '@';
@@ -146,7 +147,9 @@ AstrometricDelays compute_astrometric_delays(const PulsarSkyState& sky_state,
         rca[j] = earth_ssb.state[j] + site[j];
     }
 
-    const double pmrvrad = 0.0; // TEMPO2 param_pmrv — not implemented yet (rare)
+    // Radial velocity contribution (calculate_bclt.C:115-117):
+    //   pmrvrad = PMRV * (2 pi / 360) / 36000
+    const double pmrvrad = (pmrv != 0.0) ? pmrv * (2.0 * M_PI / 360.0) / 36000.0 : 0.0;
 
     double dt_SSB = 0.0;
     double dt_SSB_old = 0.0;
@@ -432,6 +435,25 @@ void register_astrometry_descriptors(ParameterRegistry& registry)
         d.description = std::string(pm_name) == "PX"
                             ? "Annual parallax"
                             : "Proper motion component (" + std::string(pm_name) + ")";
+        d.reference = "Edwards et al. 2006, Section 2.2";
+        d.apply = [](TimingModel& model, const ParsedParLine& line) {
+            ParameterValue value;
+            value.name = normalize_param_name(line.name);
+            value.value = parse_number_strict(line.value_text, value.name + " value");
+            value.is_set = true;
+            value.is_fitted = line.fit_flag > 0;
+            model.set_parameter(std::move(value));
+        };
+        registry.add(std::move(d));
+    }
+    {
+        // PMRV (readParfile.C:564): radial velocity — consumed by the
+        // astrometric delay (dt_pmtr) and fit by t2FitFunc_stdPosition's
+        // param_pmrv branch.
+        ParameterDescriptor d;
+        d.name = "PMRV";
+        d.units = "mas/yr";
+        d.description = "Radial velocity (consumed by the astrometric delay)";
         d.reference = "Edwards et al. 2006, Section 2.2";
         d.apply = [](TimingModel& model, const ParsedParLine& line) {
             ParameterValue value;

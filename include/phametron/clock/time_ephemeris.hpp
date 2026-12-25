@@ -51,4 +51,27 @@ private:
     TimeEphemeris() = default;
 };
 
+/// The FB90 time ephemeris (TIMEEPH FB90, Fairhead & Bretagnon via the
+/// reference's FB_deltaT): reads `$PHAMETRON/ephemeris/TDB.1950.2050`
+/// (big-endian records of Chebyshev coefficients) and returns the
+/// Teph - TDB periodic term at MJD_TT.
+class FbTimeEphemeris
+{
+public:
+    /// Open and read the header of the TDB-TDT file. Throws
+    /// phametron::Error(EphemerisError) on failure.
+    static std::unique_ptr<FbTimeEphemeris> open(const std::string& path);
+    ~FbTimeEphemeris();
+
+    /// Teph - TDB term in seconds at mjd_tt (port of the reference's
+    /// FB_deltaT; the caller subtracts IFTE_TEPH0 to get TT - TDB).
+    double delta_t_seconds(long_double mjd_tt) const;
+
+    struct Impl;
+    Impl* impl_ = nullptr;
+
+private:
+    FbTimeEphemeris() = default;
+};
+
 } // namespace phametron

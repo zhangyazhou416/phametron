@@ -51,6 +51,9 @@ struct Options {
     std::string modify_file;               // --modify
     bool debug = false;                    // --debug
     bool tcheck = false;                   // --tcheck (stage timing table)
+    bool reminder = false;                 // --reminder (append T2command.input)
+    bool all_par_tim = false;              // --allParTim (pair every par with its tim)
+    std::string name_override;             // --name <JNAME> (override PSRJ)
     bool version = false;                  // -v
 };
 

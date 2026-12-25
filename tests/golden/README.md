@@ -490,6 +490,20 @@ SWGPAmp/Gam/C 球面太阳风基）——四组 F0 均与参考逐位一致（�
 F0/F1 近共线，#16 类）。TELX 列（Maclaurin，STL_FBAT 门控）在 test_tel 中解析验证。
 CTEST 回归点：tests/unit/test_tnfam.cpp、tests/unit/test_tel.cpp。
 
+## G6-m5u — 小模型补全（M5u，g6_m5u/）
+
+数据（coe 数据 `coe.par`/`coe.tim`；dmmodel 数据 `dmmodel.tim`）：
+
+| 文件 | 内容 | 验证 |
+|------|------|------|
+| `pmrv.par` | `PMRA 10 / PMDEC -5 / PMRV 1e9 1` | PMRV 残差项+拟合列；F0/误差逐位一致（PMRV 常规量级贡献 ~1e-17 s 被 double roemer ulp 吞掉，参考亦然，故用大值） |
+| `nesw.par` | `NE_SW_IFUNC 1 1` + 3 行 `_NE_SW` | 风速表残差/列/更新；F0/误差逐位一致、表值 1e-8 相对 |
+| `fb.par` | `TIMEEPH FB90` | FB90 时间历表（TDB.1950.2050）；残差形状一致（差 #7 DC 常量） |
+| `dx.par` | `dmmodel.par` 的 `CONSTRAIN DMMODEL_MEAN` → `DMMODEL_X` | mean+cw_0 行；F0 逐位一致、误差一致 |
+
+实现见 DEVIATIONS #40。CLI `-reminder/-name/-allParTim` 冒烟验证（无 golden 文件）。
+CTEST 回归点：tests/unit/test_extras.cpp。
+
 ## G5 — fitting（M4 验收）
 
 数据：`g5_fit/fit_f0f1.par`（F0/F1 拟合，BT 固定轨道）+ `g5_fit/injected.tim`

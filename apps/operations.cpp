@@ -275,6 +275,10 @@ void apply_model_overrides(phametron::TimingModel& model,
     if (tim.header.mode_set) {
         model.config().weighted_fit = tim.header.mode != 0;
     }
+    if (!options.name_override.empty()) {
+        // preProcess.C:156: -name sets psr->name for every pulsar.
+        model.config().pulsar_name = options.name_override;
+    }
     if (options.nojump) {
         const std::size_t removed = model.jump_count();
         model.clear_jumps();

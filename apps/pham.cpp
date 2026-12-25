@@ -30,8 +30,12 @@
 
 #include <CLI/CLI.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -44,6 +48,10 @@ constexpr const char* kVersion = "0.1.0";
 
 int main(int argc, char** argv)
 {
+    // Keep the original command line for -reminder (the reference records
+    // argv before any option parsing).
+    const std::vector<std::string> original_args(argv + 1, argv + argc);
+
     // --- 1. command line ---------------------------------------------------
     std::vector<std::string> rewritten;
     phametron::cli::rewrite_single_dash_options(argc, argv, rewritten);
@@ -64,6 +72,46 @@ int main(int argc, char** argv)
     if (options.version) {
         std::printf("pham %s (Phametron: pulsar timing engine)\n", kVersion);
         return 0;
+    }
+    // tempo2.C:200-221: -reminder appends "[date]>> <argv...>" to
+    // T2command.input (a log of invocations).
+    if (options.reminder) {
+        std::ofstream out("T2command.input", std::ios::app);
+        if (out) {
+            const std::time_t now = std::time(nullptr);
+            std::string text = std::asctime(std::localtime(&now));
+            if (!text.empty() && text.back() == '\n') {
+                text.pop_back();
+            }
+            out << "[" << text << "]>> ";
+            out << argv[0] << " ";
+            for (const std::string& arg : original_args) {
+                out << " " << arg << " ";
+            }
+            out << "\n";
+        }
+    }
+    if (options.all_par_tim) {
+        // getInputs.C:132-159: pair every *.par in the CWD with its
+        // matching *.tim (ls | sed pipeline equivalent, sorted by name).
+        std::vector<std::string> stems;
+        std::error_code ec;
+        for (const auto& entry : std::filesystem::directory_iterator(".", ec)) {
+            const std::string name = entry.path().filename().string();
+            if (name.size() > 4 && name.compare(name.size() - 4, 4, ".par") == 0) {
+                const std::string stem = name.substr(0, name.size() - 4);
+                if (std::filesystem::exists(stem + ".tim", ec)) {
+                    stems.push_back(stem);
+                }
+            }
+        }
+        std::sort(stems.begin(), stems.end());
+        std::printf("Using all available .par and .tim files\n");
+        for (const std::string& stem : stems) {
+            options.par_tim.push_back(stem + ".par");
+            options.par_tim.push_back(stem + ".tim");
+        }
+        std::printf("Obtained files for %zu pulsars\n", stems.size());
     }
     if (options.par_tim.empty()) {
         std::printf("%s\n", app.help().c_str());
