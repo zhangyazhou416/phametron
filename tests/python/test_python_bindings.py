@@ -396,6 +396,35 @@ class PythonBindingTests(unittest.TestCase):
                 session.write_side_outputs(str(side_dir))
                 self.assertTrue((side_dir / "ifunc.dat").exists())
 
+    def test_write_polyco_and_predictor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = DATA / "golden" / "g8_polyco"
+            with phametron.load_session(
+                str(fixture / "minimal.par"), str(fixture / "minimal.tim")
+            ) as session:
+                prefix = str(Path(tmp) / "py_")
+                session.write_polyco(
+                    "55264.6 55265.6 60 12 12 @ 1400",
+                    file_prefix=prefix,
+                    output_dir=tmp,
+                )
+                self.assertTrue(Path(prefix + "polyco_new.dat").exists())
+                self.assertTrue(Path(prefix + "newpolyco.dat").exists())
+                text = Path(prefix + "polyco_new.dat").read_text()
+                self.assertIn("0000+0000", text)
+
+            fixture = DATA / "golden" / "g8_pred"
+            with phametron.load_session(
+                str(fixture / "minimal.par"), str(fixture / "minimal.tim")
+            ) as session:
+                session.write_predictor(
+                    "@ 55264.0 55266.0 400.0 800.0 12 10 86400",
+                    output_dir=tmp,
+                )
+                pred = Path(tmp) / "t2pred.dat"
+                self.assertTrue(pred.exists())
+                self.assertIn("ChebyModelSet", pred.read_text())
+
     def test_errors_and_context_manager(self) -> None:
         session = phametron.Session()
         with self.assertRaises(phametron.PhametronError):

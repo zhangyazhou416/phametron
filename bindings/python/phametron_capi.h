@@ -340,6 +340,21 @@ int pham_session_write_tim(const pham_session* session,
 int pham_session_write_side_outputs(const pham_session* session,
                                     char* err,
                                     size_t err_len);
+/// Generate polycos (-polyco syntax: "MJD1 MJD2 NSPAN NCOEFF MAXHA SITE
+/// FREQ"); files are written into the current working directory using
+/// `file_prefix` (polyco_new.dat / newpolyco.dat).
+int pham_session_write_polyco(pham_session* session,
+                              const char* spec,
+                              const char* file_prefix,
+                              char* err,
+                              size_t err_len);
+/// Build the 2D Chebyshev predictor (-pred syntax: "site mjd1 mjd2 freq1
+/// freq2 ntimecoeff nfreqcoeff seg_length_s"), writing t2pred.dat in the
+/// current working directory.
+int pham_session_write_predictor(pham_session* session,
+                                 const char* spec,
+                                 char* err,
+                                 size_t err_len);
 
 #ifdef __cplusplus
 }

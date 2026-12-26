@@ -23,6 +23,8 @@
 #include "phametron/model/update_epoch.hpp"
 #include "phametron/pipeline/pipeline.hpp"
 #include "phametron/plugin/plugin_manager.hpp"
+#include "phametron/predict/chebyshev.hpp"
+#include "phametron/predict/polyco.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -1740,6 +1742,86 @@ int pham_session_write_side_outputs(const pham_session* session,
     });
 }
 
+
+int pham_session_write_polyco(pham_session* session,
+                              const char* spec_text,
+                              const char* file_prefix,
+                              char* err,
+                              size_t err_len)
+{
+    if (session == nullptr || spec_text == nullptr) {
+        write_error(err, err_len, "invalid argument");
+        return 1;
+    }
+    return guarded(err, err_len, [&] {
+        std::istringstream stream(spec_text);
+        std::string s1;
+        std::string s2;
+        std::string maxha;
+        std::string site;
+        std::string freq;
+        int nspan = 0;
+        int ncoeff = 0;
+        if (!(stream >> s1 >> s2 >> nspan >> ncoeff >> maxha >> site >> freq)) {
+            PHAMETRON_THROW(InvalidArgument,
+                            "error parsing polyco arguments: \"{}\" (expected "
+                            "\"MJD1 MJD2 NSPAN NCOEFF MAXHA SITE FREQ\")",
+                            spec_text);
+        }
+        phametron::PolycoSpec spec;
+        spec.mjd_start = std::strtold(s1.c_str(), nullptr);
+        spec.mjd_end = std::strtold(s2.c_str(), nullptr);
+        spec.nspan = nspan;
+        spec.ncoeff = ncoeff;
+        spec.maxha = std::strtold(maxha.c_str(), nullptr);
+        spec.site = site;
+        spec.freq = std::strtold(freq.c_str(), nullptr);
+        spec.file_prefix = file_prefix != nullptr ? file_prefix : "";
+        session->ephemeris = open_ephemeris_for_model(session->model);
+        phametron::write_polyco(session->model, session->ephemeris.get(), spec);
+    });
+}
+
+int pham_session_write_predictor(pham_session* session,
+                                 const char* spec_text,
+                                 char* err,
+                                 size_t err_len)
+{
+    if (session == nullptr || spec_text == nullptr) {
+        write_error(err, err_len, "invalid argument");
+        return 1;
+    }
+    return guarded(err, err_len, [&] {
+        std::istringstream stream(spec_text);
+        std::string site;
+        std::string mjd1;
+        std::string mjd2;
+        std::string freq1;
+        std::string freq2;
+        std::string seg;
+        int ntime = 0;
+        int nfreq = 0;
+        if (!(stream >> site >> mjd1 >> mjd2 >> freq1 >> freq2 >> ntime >> nfreq
+              >> seg)) {
+            PHAMETRON_THROW(InvalidArgument,
+                            "error parsing predictor arguments: \"{}\" (expected "
+                            "\"site mjd1 mjd2 freq1 freq2 ntimecoeff nfreqcoeff "
+                            "seg_length(s)\")",
+                            spec_text);
+        }
+        phametron::PredictorSpec spec;
+        spec.site = site;
+        spec.mjd_start = std::strtold(mjd1.c_str(), nullptr);
+        spec.mjd_end = std::strtold(mjd2.c_str(), nullptr);
+        spec.freq_start = std::strtold(freq1.c_str(), nullptr);
+        spec.freq_end = std::strtold(freq2.c_str(), nullptr);
+        spec.ntimecoeff = ntime % 2 ? ntime + 1 : ntime;
+        spec.nfreqcoeff = nfreq % 2 ? nfreq + 1 : nfreq;
+        spec.segment_length = std::strtold(seg.c_str(), nullptr) / 86400.0L;
+        session->ephemeris = open_ephemeris_for_model(session->model);
+        phametron::write_predictor(session->model, session->ephemeris.get(), spec);
+    });
+}
 
 int pham_session_filter_flags(pham_session* session,
                               const char* const* tokens,

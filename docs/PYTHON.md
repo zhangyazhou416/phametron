@@ -140,7 +140,9 @@ with phametron.load_session("pulsar.par", "pulsar.tim") as s:
 | `write_par(path)` | 写 post-fit `.par`（带拟合误差） |
 | `write_residuals(path, classic=True)` | 写 `residuals.dat`（`classic=True`）或 `--resid` 格式 |
 | `write_tim(path)` | 写 FORMAT 1 `out.tim` |
-| `write_side_outputs()` | 写 `ifunc.dat`/`clockOffset.dat`/`telescopeXYZ.dat`/`<PSR>.dm/.cm` 到当前工作目录 |
+| `write_side_outputs(output_dir=None)` | 写 `ifunc.dat`/`clockOffset.dat`/`telescopeXYZ.dat`/`<PSR>.dm/.cm`（默认当前目录） |
+| `write_polyco(spec, file_prefix="", output_dir=None)` | `-polyco "MJD1 MJD2 NSPAN NCOEFF MAXHA SITE FREQ"`：写 `<prefix>polyco_new.dat`/`newpolyco.dat` |
+| `write_predictor(spec, output_dir=None)` | `-pred "site mjd1 mjd2 freq1 freq2 ntimecoeff nfreqcoeff seg_length(s)"`：写 `t2pred.dat` |
 | `filter(*tokens)` / `pass_toas(*tokens)` | 删除/仅保留匹配 `-flag value` 对的 TOA（参数可为字符串或序列，如 `"-f L-wide"` 或 `"-f", "L-wide"`） |
 | `set_dm_file(path, trim_only=False)` | `-setdm/-trimonly`：按 MJD/DM 表加 `-dm` flags 或裁剪 TOA |
 | `delete_from_file(path)` / `modify_file(path)` / `select_file(path)` | `-del` / `-modify` / `-select` 选择文件 |
@@ -169,8 +171,8 @@ with phametron.load_session("pulsar.par", "pulsar.tim") as s:
 ## 当前范围与限制
 
 - **全局拟合**：`GlobalSession` 覆盖 `-global` 联合拟合；`-global` 与
-  `-dcf/-chol` GLS 同时使用仍不支持（CLI 同样限制）；尚未暴露 polyco/predictor
-  生成接口（CLI `--polyco`/`--pred` 可用）。
+  `-dcf/-chol` GLS 同时使用仍不支持（CLI 同样限制）；polyco/predictor 由
+  `write_polyco`/`write_predictor` 暴露。
 - **预处理**：`load_tim` 复刻 CLI 的 TOFFSET/`-to`/`.tim` 指令/噪声/FJUMP；
   额外的 `filter/pass_toas/delete_from_file/modify_file/select_file/set_dm_file/
   simulate/set_start_last/set_epoch/clear_jumps` 方法直接复用库实现。

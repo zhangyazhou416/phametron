@@ -213,5 +213,5 @@ stride*.res/stride 诊断，见 #65/#66）、fixData（表与 fixData.tim 逐字
 angle（angles 逐字节）输出，并覆盖模板命令、`--plugin-arg`、导数 token、
 `-pnadd` 清理、JSON stdout 策略、`-gr` 映射/错误路径与图形插件 PostScript 生成
 （`plotMany`/`plk`/`quickplot`/`splk` 的交互菜单与点位编辑未移植）。
-`tests/python/test_python_bindings.py` 另覆盖 Python 预处理、GLS、GlobalSession、
-插件调用/捕获/搜索目录与 `list_plugins`。
+`tests/python/test_python_bindings.py`（12 用例）另覆盖 Python 预处理、GLS、
+GlobalSession、polyco/predictor、插件调用/捕获/搜索目录与 `list_plugins`。

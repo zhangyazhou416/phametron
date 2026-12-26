@@ -294,6 +294,21 @@ _lib.pham_session_write_tim.argtypes = [
     ctypes.c_char_p,
     ctypes.c_size_t,
 ]
+_lib.pham_session_write_polyco.restype = ctypes.c_int
+_lib.pham_session_write_polyco.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_char_p,
+    ctypes.c_char_p,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_session_write_predictor.restype = ctypes.c_int
+_lib.pham_session_write_predictor.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_char_p,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
 _lib.pham_session_write_side_outputs.restype = ctypes.c_int
 _lib.pham_session_write_side_outputs.argtypes = [
     ctypes.c_void_p,
@@ -1161,6 +1176,54 @@ class Session:
             self._require(), os.fspath(path).encode("utf-8"), err, _ERR_LEN
         )
         _check(status, err)
+        return self
+
+    def write_polyco(
+        self,
+        spec: str,
+        file_prefix: str = "",
+        output_dir: Optional[str] = None,
+    ) -> "Session":
+        """Generate polycos (-polyco \"MJD1 MJD2 NSPAN NCOEFF MAXHA SITE FREQ\")."""
+        old_cwd: Optional[str] = None
+        if output_dir is not None:
+            old_cwd = os.getcwd()
+            os.chdir(os.fspath(output_dir))
+        try:
+            err = _error_buffer()
+            status = _lib.pham_session_write_polyco(
+                self._require(),
+                str(spec).encode("utf-8"),
+                str(file_prefix).encode("utf-8"),
+                err,
+                _ERR_LEN,
+            )
+            _check(status, err)
+        finally:
+            if old_cwd is not None:
+                os.chdir(old_cwd)
+        return self
+
+    def write_predictor(
+        self, spec: str, output_dir: Optional[str] = None
+    ) -> "Session":
+        """Build the 2D Chebyshev predictor and write t2pred.dat."""
+        old_cwd: Optional[str] = None
+        if output_dir is not None:
+            old_cwd = os.getcwd()
+            os.chdir(os.fspath(output_dir))
+        try:
+            err = _error_buffer()
+            status = _lib.pham_session_write_predictor(
+                self._require(),
+                str(spec).encode("utf-8"),
+                err,
+                _ERR_LEN,
+            )
+            _check(status, err)
+        finally:
+            if old_cwd is not None:
+                os.chdir(old_cwd)
         return self
 
     def write_side_outputs(self, output_dir: Optional[str] = None) -> "Session":

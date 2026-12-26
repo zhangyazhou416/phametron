@@ -23,6 +23,7 @@ target_link_libraries(phametron_python
         phametron::fit
         phametron::io
         phametron::plugin
+        phametron::predict
         phametron_warnings
         phametron_internal_logging
 )
