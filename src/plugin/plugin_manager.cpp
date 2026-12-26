@@ -355,6 +355,37 @@ int plugin_write_tim_bridge(void* user_data,
                : 0;
 }
 
+int plugin_dm_bridge(void* user_data,
+                     const pham_dm_request_v1* request,
+                     pham_dm_result_v1* result)
+{
+    if (user_data == nullptr || request == nullptr || result == nullptr
+        || request->struct_size < sizeof(pham_dm_request_v1)) {
+        return 0;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    if (!dataset->apply_dm_stride) {
+        return 0;
+    }
+    PluginDmRequest converted;
+    converted.mjd1 = request->mjd1;
+    converted.mjd2 = request->mjd2;
+    converted.fit_f0 = request->fit_f0 != 0;
+    converted.stride_index = static_cast<int>(request->stride_index);
+    converted.par_path = request->par_path != nullptr ? request->par_path : "";
+    converted.tim_path = request->tim_path != nullptr ? request->tim_path : "";
+    PluginDmResult out;
+    if (!dataset->apply_dm_stride(converted, out)) {
+        return 0;
+    }
+    result->struct_size = static_cast<uint32_t>(sizeof(pham_dm_result_v1));
+    result->nfit = out.nfit;
+    result->epoch_mjd = out.epoch_mjd;
+    result->dm = out.dm;
+    result->dm_error = out.dm_error;
+    return 1;
+}
+
 int plugin_stridefit_bridge(void* user_data, const pham_stridefit_request_v1* request)
 {
     if (user_data == nullptr || request == nullptr
@@ -746,6 +777,8 @@ PluginManager::PluginManager()
     builtin_order_.push_back("fixData");
     builtins_["stridefit2"] = &plugin_builtins::stridefit2_descriptor();
     builtin_order_.push_back("stridefit2");
+    builtins_["dm"] = &plugin_builtins::dm_descriptor();
+    builtin_order_.push_back("dm");
     builtins_["grTemplate"] = &plugin_builtins::gr_template_descriptor();
     builtin_order_.push_back("grTemplate");
     builtins_["plotMany"] = &plugin_builtins::plot_many_descriptor();
@@ -1110,6 +1143,8 @@ void PluginManager::run(const std::string& name,
     host.average_data_user_data = const_cast<PluginDataset*>(&dataset);
     host.apply_stridefit = &plugin_stridefit_bridge;
     host.stridefit_user_data = const_cast<PluginDataset*>(&dataset);
+    host.apply_dm_stride = &plugin_dm_bridge;
+    host.dm_user_data = const_cast<PluginDataset*>(&dataset);
 
     const std::string dir = output_dir.empty() ? std::string(".") : output_dir;
     int status = 0;

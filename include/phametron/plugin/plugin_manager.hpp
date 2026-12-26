@@ -92,6 +92,23 @@ struct PluginStrideFitRequest {
     std::vector<std::string> params;
 };
 
+/// TEMPO2 dm plugin stride request/result (see pham_dm_* structs).
+struct PluginDmRequest {
+    double mjd1 = 0.0;
+    double mjd2 = 0.0;
+    bool fit_f0 = false;
+    int stride_index = 0;
+    std::string par_path;
+    std::string tim_path;
+};
+
+struct PluginDmResult {
+    uint32_t nfit = 0;
+    double epoch_mjd = 0.0;
+    double dm = 0.0;
+    double dm_error = 0.0;
+};
+
 /// Owned value snapshot handed to plugins as pham_dataset_v1 / extras. Keep
 /// vectors alive for the duration of PluginManager::run (the manager builds
 /// the C views internally and owns temporary string pointer arrays).
@@ -207,6 +224,8 @@ struct PluginDataset {
         average_data_stride;
     /// Host service for stridefit2.
     std::function<bool(const PluginStrideFitRequest&)> apply_stridefit;
+    /// Host service for dm-plugin per-stride fits.
+    std::function<bool(const PluginDmRequest&, PluginDmResult&)> apply_dm_stride;
     /// Multi-model batch position/count exposed through host->batch_index/count.
     int32_t batch_index = 0;
     int32_t batch_count = 1;

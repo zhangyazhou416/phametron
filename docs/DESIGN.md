@@ -634,7 +634,8 @@ RTLD_GLOBAL)` → `dlsym("plugVersionCheck")` 字符串比对版本 → 入口
   可选临时删除+宿主重拟合、写标记 TIM）、`autoDM`（`DMMODEL`/`DMOFF` 网格 par）、
   `averageData`（完整逐 stride 移植：重读/重定历元/拟合/伪 TOA 迭代 + 诊断文件）、
   `angle`（脉冲星两两角距）、`fixData`（plot 1 结构函数/EFAC 表 + `fixData.tim`）、
-  `stridefit2`（滑动窗口拟合写 `stridefit.out`）、`grTemplate`、
+  `stridefit2`（滑动窗口拟合写 `stridefit.out`）、`dm`（逐 stride DM 拟合写
+  `dmvals.dat`）、`grTemplate`、
   `plotMany`/`plk`/`quickplot`/`splk`（非交互 PGPLOT 子集，
   `plot_multi_residuals` 多面板/overlay 绘制、参考常见轴码与 `.res` 输出；
   `-gr` 参考式参数在 CLI11 前拆分转发）。CLI 用 `--list-plugins` 列出，

@@ -40,6 +40,9 @@ const pham_plugin_v1& fix_data_descriptor();
 /// TEMPO2 stridefit2 plugin (sliding-window parameter fits, stridefit.out).
 const pham_plugin_v1& stridefit2_descriptor();
 
+/// TEMPO2 dm plugin (per-stride DM fits writing dmvals.dat).
+const pham_plugin_v1& dm_descriptor();
+
 /// TEMPO2 grTemplate graphical plugin (standard fit already performed by CLI).
 const pham_plugin_v1& gr_template_descriptor();
 

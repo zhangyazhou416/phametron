@@ -9,6 +9,7 @@
 #include "phametron/ephemeris/ephemeris.hpp"
 #include "phametron/fit/auto_dm.hpp"
 #include "phametron/fit/average_data.hpp"
+#include "phametron/fit/dm.hpp"
 #include "phametron/fit/fit_columns.hpp"
 #include "phametron/fit/fit_labels.hpp"
 #include "phametron/fit/output_files.hpp"
@@ -137,8 +138,8 @@ int prepare_run(Options& options)
         const std::string name =
             !options.gr_plugin.empty() ? options.gr_plugin : options.gr2_plugin;
         static const char* const kGraphicalPlugins[] = {
-            "autoDM", "averageData", "angle", "fixData",    "plotMany",
-            "plk",    "quickplot",   "splk",  "grTemplate", "stridefit2",
+            "autoDM",    "averageData", "angle",      "fixData",    "plotMany", "plk",
+            "quickplot", "splk",        "grTemplate", "stridefit2", "dm",
         };
         bool supported = false;
         for (const char* candidate : kGraphicalPlugins) {
@@ -153,7 +154,7 @@ int prepare_run(Options& options)
                 "pham: -gr/-gr2 %s: legacy TEMPO2 graphical plugin is "
                 "not supported; supported built-ins: autoDM, "
                 "averageData, angle, fixData, plotMany, plk, "
-                "quickplot, splk, grTemplate, stridefit2 (or use --plugin NAME|PATH "
+                "quickplot, splk, grTemplate, stridefit2, dm (or use --plugin NAME|PATH "
                 "with --plugin-arg)\n",
                 name.c_str());
             return 2;
@@ -1493,6 +1494,27 @@ void run_selected_plugins(phametron::TimingModel& model,
             out.nfit = result.nfit;
             out.site = result.site;
             out.flag_values = result.flag_values;
+            return true;
+        } catch (...) {
+            return false;
+        }
+    };
+    dataset.apply_dm_stride = [par_path,
+                               tim_path](const phametron::PluginDmRequest& request,
+                                         phametron::PluginDmResult& out) -> bool {
+        try {
+            phametron::DmStrideRequest converted;
+            converted.mjd1 = request.mjd1;
+            converted.mjd2 = request.mjd2;
+            converted.fit_f0 = request.fit_f0;
+            converted.stride_index = request.stride_index;
+            converted.par_path = request.par_path.empty() ? par_path : request.par_path;
+            converted.tim_path = request.tim_path.empty() ? tim_path : request.tim_path;
+            const phametron::DmStrideResult result = phametron::run_dm_stride(converted);
+            out.nfit = result.nfit;
+            out.epoch_mjd = result.epoch_mjd;
+            out.dm = result.dm;
+            out.dm_error = result.dm_error;
             return true;
         } catch (...) {
             return false;

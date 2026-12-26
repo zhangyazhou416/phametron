@@ -205,6 +205,25 @@ typedef struct pham_stridefit_request_v1 {
     const char* const* params;
 } pham_stridefit_request_v1;
 
+/// TEMPO2 dm plugin per-stride request/result (ABI v1 tail extension).
+typedef struct pham_dm_request_v1 {
+    uint32_t struct_size;
+    uint32_t stride_index;
+    int32_t fit_f0;
+    double mjd1;
+    double mjd2;
+    const char* par_path;
+    const char* tim_path;
+} pham_dm_request_v1;
+
+typedef struct pham_dm_result_v1 {
+    uint32_t struct_size;
+    uint32_t nfit;
+    double epoch_mjd;
+    double dm;
+    double dm_error;
+} pham_dm_result_v1;
+
 /// Host-side services available to a plugin. Opaque beyond the fields listed
 /// here; plugins must check `struct_size` before reading optional newer fields.
 /// Fields after `log_user_data` are ABI v1 tail extensions (same ABI version;
@@ -309,6 +328,13 @@ typedef struct pham_host_v1 {
     /// fresh par/tim, writing stridefit.out). Returns 1 on success.
     int (*apply_stridefit)(void* user_data, const pham_stridefit_request_v1* request);
     void* stridefit_user_data;
+
+    /// Host service implementing one TEMPO2 dm-plugin stride (fresh par/tim,
+    /// re-epoch, DM(+F0) fit). Returns 1 on success.
+    int (*apply_dm_stride)(void* user_data,
+                           const pham_dm_request_v1* request,
+                           pham_dm_result_v1* result);
+    void* dm_user_data;
 } pham_host_v1;
 
 /// Read-only snapshot of one pulsar's residuals, built by the host. All arrays

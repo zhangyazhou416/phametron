@@ -13,6 +13,7 @@ set(PHAMETRON_PLUGIN_SOURCES
     angle_plugin.cpp
     fix_data_plugin.cpp
     stridefit2_plugin.cpp
+    dm_plugin.cpp
     gr_template_plugin.cpp
     graphical_plugins.cpp
 )

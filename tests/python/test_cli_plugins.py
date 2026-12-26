@@ -853,6 +853,43 @@ class CliPluginTests(unittest.TestCase):
                 read_lines(GOLDEN / "g6_plugins" / "ref_stridefit2_spin.out"),
             )
 
+    def test_dm_plugin_matches_reference(self) -> None:
+        fixture = GOLDEN / "g3_clocks"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            par = tmp_path / "minimal.par"
+            par.write_text(
+                (fixture / "minimal.par").read_text() + "DM 15.0 1\n"
+            )
+            lines = read_lines(fixture / "minimal.tim")
+            tim_lines = [lines[0]]
+            for index, line in enumerate(lines[1:]):
+                parts = line.split()
+                parts[1] = "1400.000" if index % 2 == 0 else "800.000"
+                tim_lines.append(" ".join(parts))
+            tim = tmp_path / "minimal.tim"
+            tim.write_text("\n".join(tim_lines) + "\n")
+            (tmp_path / "stride.txt").write_text(
+                "57753.9 57754.2 minimal.par minimal.tim\n"
+                "57754.4 57757.9 minimal.par minimal.tim\n"
+            )
+            result = run_pham(
+                "-gr",
+                "dm",
+                "-f",
+                str(par),
+                str(tim),
+                "-t",
+                "stride.txt",
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            assert_fields_close(
+                self,
+                read_lines(tmp_path / "dmvals.dat"),
+                read_lines(GOLDEN / "g6_plugins" / "ref_dm_clocks_dmvals.dat"),
+            )
+
     def test_graphical_plugin_mapping_errors_and_template(self) -> None:
         fixture = GOLDEN / "g3_clocks"
         with tempfile.TemporaryDirectory() as tmp:

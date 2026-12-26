@@ -94,6 +94,7 @@ int main()
         bool has_angle = false;
         bool has_fix_data = false;
         bool has_stridefit2 = false;
+        bool has_dm = false;
         bool has_plot_many = false;
         bool has_plk = false;
         bool has_splk = false;
@@ -137,6 +138,9 @@ int main()
             if (info.name == "stridefit2" && info.builtin) {
                 has_stridefit2 = true;
             }
+            if (info.name == "dm" && info.builtin) {
+                has_dm = true;
+            }
             if (info.name == "plotMany" && info.builtin) {
                 has_plot_many = true;
             }
@@ -160,6 +164,7 @@ int main()
         CHECK(has_angle);
         CHECK(has_fix_data);
         CHECK(has_stridefit2);
+        CHECK(has_dm);
         CHECK(has_plot_many);
         CHECK(has_plk);
         CHECK(has_splk);
@@ -175,6 +180,7 @@ int main()
         CHECK(manager.has("angle"));
         CHECK(manager.has("fixData"));
         CHECK(manager.has("stridefit2"));
+        CHECK(manager.has("dm"));
         CHECK(manager.has("plotMany"));
         CHECK(manager.has("plk"));
         CHECK(manager.has("quickplot"));

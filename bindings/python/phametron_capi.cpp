@@ -8,6 +8,7 @@
 #include "phametron/ephemeris/ephemeris.hpp"
 #include "phametron/fit/auto_dm.hpp"
 #include "phametron/fit/average_data.hpp"
+#include "phametron/fit/dm.hpp"
 #include "phametron/fit/fit_columns.hpp"
 #include "phametron/fit/fit_labels.hpp"
 #include "phametron/fit/fitter.hpp"
@@ -741,6 +742,28 @@ void run_plugin_impl(pham_session& session,
             out.nfit = result.nfit;
             out.site = result.site;
             out.flag_values = result.flag_values;
+            return true;
+        } catch (...) {
+            return false;
+        }
+    };
+    dataset.apply_dm_stride = [&session](const phametron::PluginDmRequest& request,
+                                         phametron::PluginDmResult& out) -> bool {
+        try {
+            phametron::DmStrideRequest converted;
+            converted.mjd1 = request.mjd1;
+            converted.mjd2 = request.mjd2;
+            converted.fit_f0 = request.fit_f0;
+            converted.stride_index = request.stride_index;
+            converted.par_path =
+                request.par_path.empty() ? session.par_path : request.par_path;
+            converted.tim_path =
+                request.tim_path.empty() ? session.tim_path : request.tim_path;
+            const phametron::DmStrideResult result = phametron::run_dm_stride(converted);
+            out.nfit = result.nfit;
+            out.epoch_mjd = result.epoch_mjd;
+            out.dm = result.dm;
+            out.dm_error = result.dm_error;
             return true;
         } catch (...) {
             return false;
