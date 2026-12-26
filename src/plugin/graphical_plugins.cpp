@@ -784,10 +784,39 @@ int parse_plk_args(const pham_host_v1* host, PlkOptions& options, const char* pl
 
 bool device_is_interactive(const std::string& device)
 {
-    if (device == "?" || device == "x11" || device == "X11") {
+    if (device == "?") {
         return true;
     }
-    return device.size() >= 2 && device[0] == '/' && device[1] == 'x';
+    std::string type = device;
+    const std::size_t slash = device.rfind('/');
+    if (slash != std::string::npos) {
+        type = device.substr(slash + 1);
+    }
+    for (char& c : type) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return type == "xs" || type == "xwindow" || type == "xserve" || type == "sdl"
+           || type == "wg" || type == "x11" || type == "xterm";
+}
+
+void prepare_interactive_device_env(const std::string& device)
+{
+#if !defined(_WIN32)
+    std::string lower = device;
+    const std::size_t slash = lower.rfind('/');
+    if (slash != std::string::npos) {
+        lower = lower.substr(slash + 1);
+    }
+    for (char& c : lower) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    // The interactive loop closes the device when the user presses q; for
+    // /SDL don't additionally hold the final frame waiting for Esc/Q/close
+    // unless the user explicitly set PGPLOT_SDL_HOLD.
+    if (lower == "sdl" && std::getenv("PGPLOT_SDL_HOLD") == nullptr) {
+        setenv("PGPLOT_SDL_HOLD", "0", 0);
+    }
+#endif
 }
 
 std::vector<ScriptEvent> parse_keys_script(const std::string& keys)
@@ -1369,6 +1398,7 @@ int run_interactive_plk(const pham_host_v1* host,
     if (!options.record_file.empty()) {
         record = std::fopen(options.record_file.c_str(), "w");
     }
+    prepare_interactive_device_env(options.device);
     if (cpgbeg(0, options.device.c_str(), 1, 1) != 1) {
         if (record != nullptr) {
             std::fclose(record);
@@ -2199,6 +2229,7 @@ int run_interactive_splk(const pham_host_v1* host, const std::string& output_dir
             cpgend();
             device_open = false;
         }
+        prepare_interactive_device_env(device);
         if (cpgbeg(0, device.c_str(), 1, 1) != 1) {
             return false;
         }

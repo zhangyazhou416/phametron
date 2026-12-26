@@ -142,6 +142,16 @@ pham -gr splk -f pulsar.par pulsar.tim -g /xs
 pham -gr plk -f pulsar.par pulsar.tim -grdev out.ps/cps -keys "2xE:q" -record strokes.txt
 pham -gr plk -f pulsar.par pulsar.tim -grdev out.ps/cps -interactive -replay strokes.txt
 pham -gr splk -f pulsar.par pulsar.tim -g out.ps/cps -keys "prxyq"
+# 设备可指定 PGPLOT 支持的任意后端：
+#   交互窗口：/SDL（SDL2）、/XWINDOW（X11）、/XSERVE（X11 别名）、/WG（Windows GDI）
+#   文件输出：/PNG、/PDF、/PS、/CPS、/VPS、/VCPS、/PPM、/GIF、/LATEX、/CGM
+# 例：SDL 窗口（Linux/macOS，无需 X11）
+pham -gr plk -f pulsar.par pulsar.tim -grdev /SDL -us
+#   静态图写入指定文件：设备串使用 "路径/类型"
+pham -gr plotMany -f pulsar.par pulsar.tim -g out.png/png
+pham --plot out.ps/cps -f pulsar.par pulsar.tim
+# 注意：静态 --plot /SDL 默认保持窗口直到关闭/Esc/Q（PGPLOT_SDL_HOLD=0 关闭等待）；
+# 交互循环内按 q 退出时会自动关闭 SDL 窗口（未显式设置 PGPLOT_SDL_HOLD 时）。
 # 图形插件（脚本/非交互绘制模式；-gr 模式直接接受参考式插件参数）
 pham -gr plotMany -f pulsar.par pulsar.tim -g out.ps/cps -plotus
 pham -gr plotMany -f a.par a.tim -f b.par b.tim -g out.ps/cps -overlay 1
