@@ -78,8 +78,11 @@ double dmx_step_value(const TimingModel& model, double sat_days);
 /// @param planet_earth   5 states (Venus, Jupiter, Saturn, Uranus, Neptune
 ///                       in that order), positions w.r.t. Earth (light seconds)
 /// @param observatory_position observatory_earth (zeros for '@'/'coe')
+/// @param components optional 5-element output: individual delays in the
+///                   order Venus, Jupiter, Saturn, Uranus, Neptune
 double compute_planet_shapiro_delay(const double* psr_position,
                                     const double* const planet_earth[5],
-                                    const double* observatory_position);
+                                    const double* observatory_position,
+                                    double* components = nullptr);
 
 } // namespace phametron

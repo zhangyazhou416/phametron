@@ -164,10 +164,12 @@ void form_residuals_cycles(ReferencePolicy policy,
     const long_double phas1 = fractional_part_cycles(first_phase);
 
     // Step 2 — per-observation fold.
+    std::vector<long_double> phase_after_sub(toas.size(), 0.0L);
     for (std::size_t i = 0; i < toas.size(); ++i) {
-        caches[i].residual_cycles =
-            fold_phase_cycles(caches[i].model_phase_cycles - phas1);
+        phase_after_sub[i] = caches[i].model_phase_cycles - phas1;
+        caches[i].residual_cycles = fold_phase_cycles(phase_after_sub[i]);
     }
+    std::vector<long long> ntrk_at(toas.size(), 0);
 
     // TEMPO2 formResiduals.C:2225-2347 — TRACK pulse-number tracking runs
     // while the folded residual is formed (before TZR shift and /F0). All
@@ -293,11 +295,40 @@ void form_residuals_cycles(ReferencePolicy policy,
                     time = 1;
                 }
                 caches[i].residual_cycles = residual;
+                ntrk_at[i] = static_cast<long long>(ntrk);
                 prior_residual = last_residual;
                 prior_bat = last_bat;
                 last_residual = residual;
                 last_bat = bat;
             }
+        }
+    }
+
+    // TEMPO2 formResiduals.C:2341 sets residualtn = residual/F0 at this
+    // point (before phase jumps, TZR shift and mean removal). The pipeline
+    // overwrites it with the TN-subtracted mean-centred value when any
+    // TNsubtract* flag is active (formResiduals.C:2416-2472).
+    const long_double f0_all = model.numeric_or("F0", 0.0L);
+    for (std::size_t i = 0; i < toas.size(); ++i) {
+        caches[i].residualtn_seconds = caches[i].residual_cycles / f0_all;
+    }
+
+    // TEMPO2 formResiduals.C:2356-2369: obsn.phase and obsn.pulseN use the
+    // unfolded phase5 (after subtracting phas1) plus the integer F0 * ntpd
+    // term, minus the tracking counter ntrk. Phase-jump dirs are subtracted
+    // from pulseN in the pipeline's phase-jump block.
+    {
+        const int nf0 = static_cast<int>(f0_all);
+        const long_double pepoch = model.numeric_or("PEPOCH", 0.0L);
+        for (std::size_t i = 0; i < toas.size(); ++i) {
+            const int ntpd = static_cast<int>(caches[i].barycentric_arrival_time.days)
+                             - static_cast<int>(pepoch);
+            const long_double phaseint = static_cast<double>(nf0 * ntpd) * 86400.0;
+            caches[i].phase_cycles = phaseint + phase_after_sub[i];
+            const long_double rounded =
+                static_cast<long double>(round_half_away(phase_after_sub[i]));
+            caches[i].pulse_number =
+                static_cast<long long>(phaseint + rounded) - ntrk_at[i];
         }
     }
 

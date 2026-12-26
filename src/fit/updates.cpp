@@ -959,11 +959,18 @@ void apply_parameter_updates(TimingModel& model,
                                           : is_chrom_fourier ? fit_noise.tn_chrom_signal
                                           : is_swgp_fourier  ? fit_noise.swgp_signal
                                                              : fit_noise.tn_red_signal;
+            std::vector<double>& err_sq = is_dm_fourier      ? fit_noise.tn_dm_err_sq
+                                          : is_chrom_fourier ? fit_noise.tn_chrom_err_sq
+                                          : is_swgp_fourier  ? fit_noise.swgp_err_sq
+                                                             : fit_noise.tn_red_err_sq;
             signal.resize(design.data_row_count(), 0.0);
+            err_sq.resize(design.data_row_count(), 0.0);
             const std::size_t rows = design.data_row_count();
             for (std::size_t row = 0; row < rows; ++row) {
                 const std::size_t obs = design.observation_indices[row];
-                signal[obs] += design.columns[column_index].values[row] * val;
+                const double basis = design.columns[column_index].values[row];
+                signal[obs] += basis * val;
+                err_sq[obs] += (basis * err) * (basis * err);
             }
             continue;
         }

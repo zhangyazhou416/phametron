@@ -1049,3 +1049,21 @@ tmp=$(mktemp -d) && cp tests/data/golden/g6_tnfam/chrom.par \
 tempo2 -f chrom.par coe.tim -writeres   # tnred*.meta
 ctest --preset debug -R outputs_golden
 ```
+
+## G6-PLUGINS — 移植的 TEMPO2 输出插件（M5z，g6_plugins/）
+
+DEVIATIONS #63：`general2`（覆盖 93 个 token 与 `FORMAT`/`TAB`/`SUB1` 等命令）
+与 `exportres` 内置插件，参考输出由 TEMPO2 构建树（匹配的 libtempo2 + `.t2`
+插件）生成：
+
+- `ref_general2_minimal.txt`：g1_spin/minimal（@ 自转）上的
+  `{sat}|{bat}|{post}|{pre}|{err}|{freq}|{file}|{pulseN0}|{pulseN}|{npulse}|{x}`；
+- `ref_general2_clocks.txt`：g3_clocks/minimal（gbt/pks 真实台站）上的
+  `{sat}|{bat}|{post}|{clock0}|{clock2}|{clock4}|{clkchain}|{clk_corrA}|{tt2tb}|{ut1}|{earth_ssb1}|{sun_earth1}|{shapiro}|{roemer}|{freqSSB}|{solarangle}|{solar-theta}|{x}`；
+- `ref_general2_noise.txt`：g6_tnfam/chrom.par + coe.tim 拟合后的
+  `{posttn}|{tnrn}|{tnrnerr}|{tnchrom}|{tnchromerr}|{tndm}|{tndmerr}|{tnswgp}|{tnswgperr}|{tnwhite}|{tnwhiteerr}`；
+- `ref_exportres_minimal.res`：g1_spin/minimal 的 `out.res`。
+
+数值逐字段按相对 1e-8 / 绝对 1e-12 容差比对；文本字段（clkchain 等）精确匹配。
+CTEST 回归点：tests/python/test_cli_plugins.py（cli_plugins）与
+tests/unit/test_plugin.cpp（plugin_runtime）。

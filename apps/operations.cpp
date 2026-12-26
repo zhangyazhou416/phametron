@@ -7,10 +7,13 @@
 #include "phametron/core/error.hpp"
 #include "phametron/core/log.hpp"
 #include "phametron/ephemeris/ephemeris.hpp"
+#include "phametron/fit/fit_columns.hpp"
 #include "phametron/fit/output_files.hpp"
 #include "phametron/io/parfile.hpp"
 #include "phametron/io/residual_file.hpp"
 #include "phametron/io/timfile_writer.hpp"
+#include "phametron/model/astrometry.hpp"
+#include "phametron/model/parameter.hpp"
 #include "phametron/model/toa_selection.hpp"
 #include "phametron/model/update_epoch.hpp"
 #include "phametron/pipeline/pipeline.hpp"
@@ -915,11 +918,14 @@ namespace {
 phametron::PluginDataset
 make_plugin_dataset(const phametron::TimingModel& model,
                     const phametron::TimFile& tim,
-                    const std::vector<phametron::ToaCache>& caches)
+                    const std::vector<phametron::ToaCache>& caches,
+                    const std::vector<long double>* prefit_residual_seconds)
 {
     phametron::PluginDataset dataset;
     dataset.pulsar_name = model.config().pulsar_name;
     const std::size_t n = tim.toas.size();
+
+    // Base snapshot (ABI v1 core arrays).
     dataset.sat_mjd.resize(n);
     dataset.bat_mjd.assign(n, 0.0);
     dataset.residual_seconds.assign(n, 0.0);
@@ -927,26 +933,202 @@ make_plugin_dataset(const phametron::TimingModel& model,
     dataset.freq_mhz.resize(n);
     dataset.deleted.resize(n);
     dataset.sites.resize(n);
+
+    // Extended snapshot arrays (all sized to n; the manager exposes each as a
+    // pointer only when its size matches the dataset).
+    dataset.sat_mjd_ld.resize(n);
+    dataset.bat_mjd_ld.resize(n);
+    dataset.bbat_mjd_ld.resize(n);
+    dataset.pet_mjd_ld.resize(n);
+    dataset.torb_seconds_ld.resize(n);
+    dataset.residual_seconds_ld.resize(n);
+    dataset.residualtn_seconds_ld.resize(n);
+    dataset.phase_cycles.resize(n);
+    dataset.tt_tb_correction_seconds_ld.resize(n);
+    dataset.ut1_correction_seconds_ld.resize(n);
+    dataset.roemer_seconds_ld.resize(n);
+    dataset.pulse_number.resize(n);
+    if (prefit_residual_seconds != nullptr && prefit_residual_seconds->size() == n) {
+        dataset.prefit_residual_seconds_ld = *prefit_residual_seconds;
+    }
+    dataset.archive.resize(n);
+    dataset.flag_offsets.reserve(n + 1);
+    dataset.flag_offsets.push_back(0);
+    dataset.clock_step_offsets.reserve(n + 1);
+    dataset.clock_step_offsets.push_back(0);
+    dataset.clock_correction_seconds.resize(n);
+    dataset.error_us.resize(n);
+    dataset.freq_ssb_hz.resize(n);
+    dataset.einstein_rate.resize(n);
+    dataset.shapiro_sun_seconds.resize(n);
+    dataset.shapiro_planet_seconds.assign(n * 5, 0.0);
+    dataset.troposphere_seconds.resize(n);
+    dataset.tdis1_seconds.resize(n);
+    dataset.tdis2_seconds.resize(n);
+    dataset.spherical_solar_wind.resize(n);
+    dataset.average_residual_seconds.resize(n);
+    dataset.average_error_seconds.resize(n);
+    dataset.earth_ssb.assign(n * 3, 0.0);
+    dataset.earth_ssb_velocity.assign(n * 3, 0.0);
+    dataset.sun_ssb.assign(n * 3, 0.0);
+    dataset.sun_earth.assign(n * 3, 0.0);
+    dataset.observatory_earth.assign(n * 3, 0.0);
+    dataset.site_velocity.assign(n * 3, 0.0);
+    dataset.zenith.assign(n * 3, 0.0);
+    dataset.psr_position.assign(n * 3, 0.0);
+
     for (std::size_t i = 0; i < n; ++i) {
         const phametron::ToaInput& toa = tim.toas[i];
         dataset.sat_mjd[i] = static_cast<double>(toa.site_arrival_time.days);
+        dataset.sat_mjd_ld[i] = toa.site_arrival_time.days;
+        dataset.bat_mjd_ld[i] = toa.site_arrival_time.days;
+        dataset.bbat_mjd_ld[i] = toa.site_arrival_time.days;
+        dataset.pet_mjd_ld[i] = toa.site_arrival_time.days;
+        dataset.archive[i] = toa.source_archive;
+        for (const phametron::ToaFlag& flag : toa.flags) {
+            std::string name = flag.name;
+            if (name.empty() || name[0] != '-') {
+                name = "-" + name;
+            }
+            dataset.flag_names.push_back(std::move(name));
+            dataset.flag_values.push_back(flag.value);
+        }
+        dataset.flag_offsets.push_back(
+            static_cast<std::uint32_t>(dataset.flag_names.size()));
         if (i < caches.size()) {
-            dataset.bat_mjd[i] =
-                static_cast<double>(caches[i].barycentric_arrival_time.days);
-            dataset.residual_seconds[i] = static_cast<double>(caches[i].residual.value);
+            const phametron::ToaCache& cache = caches[i];
+            dataset.bat_mjd[i] = static_cast<double>(cache.barycentric_arrival_time.days);
+            dataset.residual_seconds[i] = static_cast<double>(cache.residual.value);
+            dataset.bat_mjd_ld[i] = cache.bat_before_shklovskii.days;
+            dataset.bbat_mjd_ld[i] = cache.barycentric_arrival_time.days;
+            dataset.torb_seconds_ld[i] = cache.binary_delay_seconds;
+            dataset.pet_mjd_ld[i] =
+                cache.barycentric_arrival_time.days
+                - cache.binary_delay_seconds / static_cast<long double>(86400.0);
+            dataset.residual_seconds_ld[i] = cache.residual.value;
+            dataset.residualtn_seconds_ld[i] = cache.residualtn_seconds;
+            dataset.phase_cycles[i] = cache.phase_cycles;
+            dataset.tt_tb_correction_seconds_ld[i] = cache.tt_tb_correction_seconds;
+            dataset.ut1_correction_seconds_ld[i] =
+                static_cast<long double>(cache.ut1_correction_seconds);
+            dataset.roemer_seconds_ld[i] = static_cast<long double>(cache.roemer_seconds);
+            dataset.pulse_number[i] = cache.pulse_number;
+            dataset.clock_correction_seconds[i] = cache.clock_correction_seconds;
+            for (const phametron::ToaClockStep& step : cache.clock_steps) {
+                dataset.clock_step_corrections.push_back(step.correction);
+                dataset.clock_step_corrects_to.push_back(step.corrects_to);
+            }
+            dataset.clock_step_offsets.push_back(
+                static_cast<std::uint32_t>(dataset.clock_step_corrections.size()));
+            dataset.freq_ssb_hz[i] = cache.freq_ssb_hz;
+            dataset.einstein_rate[i] = cache.einstein_rate;
+            dataset.shapiro_sun_seconds[i] = cache.shapiro_sun_seconds;
+            for (int k = 0; k < 5; ++k) {
+                dataset.shapiro_planet_seconds[i * 5 + static_cast<std::size_t>(k)] =
+                    cache.shapiro_planet_seconds[k];
+            }
+            dataset.troposphere_seconds[i] = cache.troposphere_seconds;
+            dataset.tdis1_seconds[i] = cache.tdis1_seconds;
+            dataset.tdis2_seconds[i] = cache.tdis2_seconds;
+            dataset.spherical_solar_wind[i] = cache.spherical_solar_wind;
+            dataset.average_residual_seconds[i] = cache.average_residual_seconds;
+            dataset.average_error_seconds[i] = cache.average_error_seconds;
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::size_t j = i * 3 + k;
+                dataset.earth_ssb[j] = cache.earth_ssb[k];
+                dataset.earth_ssb_velocity[j] = cache.earth_ssb_velocity[k];
+                dataset.sun_ssb[j] = cache.sun_ssb[k];
+                dataset.sun_earth[j] = cache.sun_earth[k];
+                dataset.observatory_earth[j] = cache.observatory_earth[k];
+                dataset.site_velocity[j] = cache.site_velocity[k];
+                dataset.zenith[j] = cache.zenith[k];
+                dataset.psr_position[j] = cache.psr_position[k];
+            }
+        } else {
+            dataset.clock_step_offsets.push_back(
+                static_cast<std::uint32_t>(dataset.clock_step_corrections.size()));
         }
         dataset.error_seconds[i] = toa.toa_uncertainty_us * 1.0e-6;
+        dataset.error_us[i] = toa.toa_uncertainty_us;
         dataset.freq_mhz[i] = toa.observing_frequency_mhz;
         dataset.deleted[i] = toa.is_deleted ? 1 : 0;
         dataset.sites[i] = toa.observatory_id;
     }
+
+    // TempoNest fitted realisations/errors (exposed only when sized to the
+    // TOA sequence; squared accumulators are square-rooted like t2fit_postfit).
+    const phametron::NoiseParameters& noise = model.noise();
+    auto copy_if_sized = [n](const std::vector<double>& source,
+                             std::vector<double>& target,
+                             bool sqrt_values = false) {
+        if (source.size() != n) {
+            return;
+        }
+        target.resize(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            target[i] = sqrt_values ? std::sqrt(std::max(0.0, source[i])) : source[i];
+        }
+    };
+    copy_if_sized(noise.tn_red_signal, dataset.tn_red_signal);
+    copy_if_sized(noise.tn_dm_signal, dataset.tn_dm_signal);
+    copy_if_sized(noise.tn_chrom_signal, dataset.tn_chrom_signal);
+    copy_if_sized(noise.swgp_signal, dataset.swgp_signal);
+    copy_if_sized(noise.tn_white_signal, dataset.tn_white_signal);
+    copy_if_sized(noise.tn_red_err_sq, dataset.tn_red_err, true);
+    copy_if_sized(noise.tn_dm_err_sq, dataset.tn_dm_err, true);
+    copy_if_sized(noise.tn_chrom_err_sq, dataset.tn_chrom_err, true);
+    copy_if_sized(noise.swgp_err_sq, dataset.swgp_err, true);
+    copy_if_sized(noise.tn_white_err_sq, dataset.tn_white_err, true);
+
+    // Host callbacks: parameter lookup, model-level sky state and design
+    // matrix derivatives (general2's d_<param> token).
+    dataset.get_parameter = [&model](const std::string& raw,
+                                     phametron::PluginParameter& out) {
+        const std::string name = upper_case(raw);
+        const phametron::ParameterValue* parameter = model.find_parameter(name);
+        if (parameter == nullptr) {
+            return false;
+        }
+        out.value = parameter->value;
+        out.uncertainty = static_cast<double>(parameter->uncertainty);
+        out.is_set = parameter->is_set;
+        out.fit_flag = parameter->fit_flag;
+        return true;
+    };
+    dataset.get_pulsar_state = [&model](double position[3], double velocity[3]) {
+        const phametron::PulsarSkyState sky = phametron::compute_sky_state(model);
+        for (int k = 0; k < 3; ++k) {
+            position[k] = sky.position[k];
+            velocity[k] = sky.velocity[k];
+        }
+    };
+    dataset.get_derivative = [&model, &tim, &caches](std::uint32_t toa_index,
+                                                     const std::string& raw,
+                                                     double& value) -> bool {
+        if (toa_index >= tim.toas.size() || toa_index >= caches.size()) {
+            return false;
+        }
+        const std::string name = upper_case(raw);
+        const phametron::ToaInput& toa = tim.toas[toa_index];
+        const phametron::ToaCache& cache = caches[toa_index];
+        const double x_days = static_cast<double>(cache.barycentric_arrival_time.days
+                                                  - model.numeric_or("PEPOCH", 0.0L));
+        const phametron::ColumnContext ctx{ model, toa, cache, name, toa_index, x_days };
+        try {
+            value = phametron::fit_column_value(phametron::fit_column_family(name), ctx);
+            return true;
+        } catch (...) {
+            return false;
+        }
+    };
     return dataset;
 }
 
 void run_selected_plugins(const phametron::TimingModel& model,
                           const phametron::TimFile& tim,
                           const std::vector<phametron::ToaCache>& caches,
-                          const Options& options)
+                          const Options& options,
+                          const std::vector<long double>* prefit_residual_seconds)
 {
     if (options.plugins.empty()) {
         return;
@@ -956,7 +1138,21 @@ void run_selected_plugins(const phametron::TimingModel& model,
         manager.add_search_path(directory);
     }
     manager.discover();
-    const phametron::PluginDataset dataset = make_plugin_dataset(model, tim, caches);
+    phametron::PluginDataset dataset =
+        make_plugin_dataset(model, tim, caches, prefit_residual_seconds);
+    auto append_arg = [&dataset](const char* flag, const std::string& value) {
+        if (!value.empty()) {
+            dataset.args.push_back(flag);
+            dataset.args.push_back(value);
+        }
+    };
+    // Legacy TEMPO2 output-plugin flags mapped onto the plugin argv.
+    append_arg("-file", options.plugin_file);
+    append_arg("-s", options.plugin_string);
+    append_arg("-outfile", options.plugin_outfile);
+    for (const std::string& arg : options.plugin_args) {
+        dataset.args.push_back(arg);
+    }
     for (const std::string& plugin : options.plugins) {
         manager.run(plugin, dataset, ".");
     }
@@ -968,7 +1164,8 @@ void write_outputs(const phametron::TimingModel& model,
                    const phametron::TimFile& tim,
                    const std::vector<phametron::ToaCache>& caches,
                    const Options& options,
-                   const GlobalOutputContext* global)
+                   const GlobalOutputContext* global,
+                   const std::vector<long double>* prefit_residual_seconds)
 {
     if (!options.resid_path.empty()) {
         phametron::write_resid_file(tim.toas, caches, options.resid_path);
@@ -1070,7 +1267,7 @@ void write_outputs(const phametron::TimingModel& model,
         // global_covar.cvm is written even when no QIFUNC table is present.
         phametron::write_global_covariance_outputs(model, *global->solution);
     }
-    run_selected_plugins(model, tim, caches, options);
+    run_selected_plugins(model, tim, caches, options, prefit_residual_seconds);
 }
 
 } // namespace phametron::cli

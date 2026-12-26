@@ -64,6 +64,10 @@ struct Options {
     bool jbo = false;                      // -jbo: read JBO binary BAT .tim
     std::vector<std::string> plugin_dirs;  // --plugin-dir (repeatable)
     std::vector<std::string> plugins;      // --plugin NAME|path (repeatable)
+    std::vector<std::string> plugin_args;  // --plugin-arg (repeatable raw tokens)
+    std::string plugin_string;             // -s legacy general/general2 template
+    std::string plugin_file;               // -file legacy general/general2 template file
+    std::string plugin_outfile;            // -outfile legacy output-plugin output file
     bool list_plugins = false;             // --list-plugins
     bool no_warnings = false;              // -noWarnings (suppress warn logs)
     std::string fitfunc;                   // -fitfunc NAME (legacy fit plugin)

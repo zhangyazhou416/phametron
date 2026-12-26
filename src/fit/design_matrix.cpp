@@ -2040,6 +2040,8 @@ DesignMatrix build_design_matrix(TimingModel& model,
         || (fit_noise.tn_dm_amp != 0 && fit_noise.tn_dm_gam != 0)) {
         fit_noise.tn_red_signal.assign(toas.size(), 0.0);
         fit_noise.tn_dm_signal.assign(toas.size(), 0.0);
+        fit_noise.tn_red_err_sq.assign(toas.size(), 0.0);
+        fit_noise.tn_dm_err_sq.assign(toas.size(), 0.0);
     }
     if (!fit_noise.ecorr.empty() || !fit_noise.nsecorr.empty()) {
         // ECORR jitter groups + accumulated realisation state, rebuilt at

@@ -378,4 +378,10 @@ if(Python3_Interpreter_FOUND)
             "${CMAKE_CURRENT_SOURCE_DIR}/python/test_cli_extensions.py"
             $<TARGET_FILE:pham>
     )
+    add_test(
+        NAME cli_plugins
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/python/test_cli_plugins.py"
+            $<TARGET_FILE:pham>
+    )
 endif()

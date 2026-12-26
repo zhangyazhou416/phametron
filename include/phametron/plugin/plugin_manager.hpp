@@ -12,6 +12,7 @@
 #include "phametron/plugin/plugin_api.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -28,9 +29,19 @@ struct PluginInfo {
     bool builtin = false;
 };
 
-/// Owned value snapshot handed to plugins as pham_dataset_v1. Keep vectors
-/// alive for the duration of PluginManager::run (the manager builds the C
-/// view internally and owns temporary string pointer arrays).
+/// One numeric model parameter returned by the host parameter callback.
+struct PluginParameter {
+    long double value = 0;
+    double uncertainty = 0;
+    bool is_set = false;
+    int fit_flag = 0;
+};
+
+/// Owned value snapshot handed to plugins as pham_dataset_v1 / extras. Keep
+/// vectors alive for the duration of PluginManager::run (the manager builds
+/// the C views internally and owns temporary string pointer arrays).
+/// Extended fields are optional; leave them empty (or give them n_toas
+/// entries) when constructing a dataset by hand.
 struct PluginDataset {
     std::string pulsar_name;
     std::vector<double> sat_mjd;
@@ -40,6 +51,74 @@ struct PluginDataset {
     std::vector<double> freq_mhz;
     std::vector<int32_t> deleted;
     std::vector<std::string> sites;
+
+    /// Raw plugin arguments (host->argc / host->argv).
+    std::vector<std::string> args;
+
+    // --- extended per-TOA snapshot (see pham_toa_extras_v1) ---------------
+    std::vector<long double> sat_mjd_ld;
+    std::vector<long double> bat_mjd_ld;  // TEMPO2 obsn.bat
+    std::vector<long double> bbat_mjd_ld; // TEMPO2 obsn.bbat
+    std::vector<long double> pet_mjd_ld;
+    std::vector<long double> torb_seconds_ld;
+    std::vector<long double> residual_seconds_ld;
+    std::vector<long double> prefit_residual_seconds_ld;
+    std::vector<long double> residualtn_seconds_ld;
+    std::vector<long double> phase_cycles;
+    std::vector<long double> tt_tb_correction_seconds_ld;
+    std::vector<long double> ut1_correction_seconds_ld;
+    std::vector<long double> roemer_seconds_ld;
+    std::vector<int64_t> pulse_number;
+
+    std::vector<std::string> archive;
+    std::vector<uint32_t> flag_offsets; // n_toas + 1
+    std::vector<std::string> flag_names;
+    std::vector<std::string> flag_values;
+
+    std::vector<uint32_t> clock_step_offsets; // n_toas + 1
+    std::vector<double> clock_step_corrections;
+    std::vector<std::string> clock_step_corrects_to;
+    std::vector<double> clock_correction_seconds;
+
+    std::vector<double> error_us;
+    std::vector<double> freq_ssb_hz;
+    std::vector<double> einstein_rate;
+    std::vector<double> shapiro_sun_seconds;
+    std::vector<double> shapiro_planet_seconds; // n_toas * 5
+    std::vector<double> troposphere_seconds;
+    std::vector<double> tdis1_seconds;
+    std::vector<double> tdis2_seconds;
+    std::vector<double> spherical_solar_wind;
+    std::vector<double> average_residual_seconds;
+    std::vector<double> average_error_seconds;
+
+    std::vector<double> earth_ssb;          // n_toas * 3
+    std::vector<double> earth_ssb_velocity; // n_toas * 3
+    std::vector<double> sun_ssb;            // n_toas * 3
+    std::vector<double> sun_earth;          // n_toas * 3
+    std::vector<double> observatory_earth;  // n_toas * 3
+    std::vector<double> site_velocity;      // n_toas * 3
+    std::vector<double> zenith;             // n_toas * 3
+    std::vector<double> psr_position;       // n_toas * 3
+
+    std::vector<double> tn_red_signal;
+    std::vector<double> tn_dm_signal;
+    std::vector<double> tn_chrom_signal;
+    std::vector<double> swgp_signal;
+    std::vector<double> tn_white_signal;
+    std::vector<double> tn_red_err;
+    std::vector<double> tn_dm_err;
+    std::vector<double> tn_chrom_err;
+    std::vector<double> swgp_err;
+    std::vector<double> tn_white_err;
+
+    // --- host callbacks -----------------------------------------------------
+    /// Query a model parameter by name (canonical or case-insensitive).
+    std::function<bool(const std::string&, PluginParameter&)> get_parameter;
+    /// Model-level pulsar position/velocity (TEMPO2 posPulsar/velPulsar).
+    std::function<void(double position[3], double velocity[3])> get_pulsar_state;
+    /// Design-matrix derivative for one TOA and parameter name.
+    std::function<bool(uint32_t toa_index, const std::string&, double&)> get_derivative;
 };
 
 /// Loads and runs built-in + runtime analysis plugins.

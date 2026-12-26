@@ -1,18 +1,33 @@
 # Phametron 分析插件指南（C ABI v1）
 
 Phametron 的运行期插件是**自己的 C ABI 分析插件**，不是 TEMPO2 `.t2` 插件。
-设计理由与边界见 [DESIGN.md](DESIGN.md) §16；偏差记录见 [DEVIATIONS.md](DEVIATIONS.md) #59。
+设计理由与边界见 [DESIGN.md](DESIGN.md) §16；偏差记录见
+[DEVIATIONS.md](DEVIATIONS.md) #59 / #63。
 
 ## 能力范围
 
-- 插件在宿主完成残差/拟合和文件输出后运行，拿到一个只读数据快照
+- 插件在宿主完成残差/拟合和文件输出后运行，拿到只读数据快照
   `pham_dataset_v1`（pulsar 名、每条 TOA 的 SAT/BAT MJD、残差秒、误差秒、
-  观测频率 MHz、删除标记、台站码），向 `output_dir`（CLI 当前为 `.`）写文件。
-- 内置插件与动态插件使用同一描述符/回调接口：
+  观测频率 MHz、删除标记、台站码）及其尾部扩展 `pham_toa_extras_v1`
+  （归档名、flags、长双精度 SAT/BAT/BBAT/PET/residual/prefit/residualtn/
+  phase/pulseN、时钟链 steps、UT1/TT-TB、行星 Shapiro 分量、地球/太阳/台站
+  几何向量、TempoNest 噪声信号与误差等），向 `output_dir`（CLI 当前为 `.`）
+  写文件。
+- 宿主通过 `pham_host_v1` 提供日志、插件参数（`argc`/`argv`）、模型参数查询
+  `get_parameter`、模型级天空状态 `get_pulsar_state`（TEMPO2
+  `posPulsar`/`velPulsar`）和设计矩阵导数查询 `get_derivative`（general2 的
+  `{d_<param>}`）；这些字段都是 ABI v1 尾部追加，旧插件按 `struct_size` 忽略。
+- 内置插件与动态插件使用同一描述符/回调接口。当前内置：
   - `residuals_csv` → `residuals.csv`
   - `residual_stats` → `residual_stats.json`
+  - `general2` → TEMPO2 `general2` 模板输出（`-s`/`-file`/`-outfile`；覆盖全部
+    93 个 token 与 `FORMAT`/`TAB`/`SUB1`/`ERRMULT`/`NULL`/转义命令，保留参考
+    quirks：`solar-theta` 的 shadowing sign、`SUB1` 的 first-index 行为等）
+  - `exportres` → `out.res`（TEMPO2 `exportres` 格式，START/FINISH 过滤）
 - 不提供物理模型（新延迟项/拟合列）插件 ABI；这类扩展走 C++ 编译期注册表
-  （L1）或未来值级回调 ABI。
+  （L1）或未来值级回调 ABI。会修改模型/TOA/拟合状态的 TEMPO2 插件
+  （`flagOutliers`、`autoDM`、`averageData`、`efacEquad`、`glitch` 等）需要
+  额外的宿主能力，尚未移植；`matrix`（协方差）待后续批次。
 
 ## 写一个插件
 
@@ -80,6 +95,16 @@ pham --plugin-dir /path/to/plugins --list-plugins
 # 运行内置插件（输出到当前目录）
 pham -f pulsar.par pulsar.tim --plugin residual_stats --plugin residuals_csv
 
+# general2 模板输出：传统写法（-output + -s/-file/-outfile）
+pham -f pulsar.par pulsar.tim -output general2 -s "{sat} {post} {err}\n"
+pham -f pulsar.par pulsar.tim -output general2 -file template.txt -outfile out.txt
+# 通用写法：--plugin-arg 把原始参数按顺序交给插件（值以 - 开头时用 =）
+pham -f pulsar.par pulsar.tim --plugin general2 --plugin-arg=-s \
+     --plugin-arg="{sat} {post}\n" --plugin-arg=-outfile --plugin-arg=out.txt
+
+# exportres：写 out.res
+pham -f pulsar.par pulsar.tim --plugin exportres
+
 # 运行动态插件：按发现名称或直接给共享库路径
 pham -f pulsar.par pulsar.tim --plugin-dir /path/to/plugins --plugin my_plugin
 PHAM_PLUGIN_PATH=/path/to/plugins pham -f pulsar.par pulsar.tim --plugin my_plugin
@@ -97,7 +122,17 @@ pham -f pulsar.par pulsar.tim --plugin /path/to/plugins/my_plugin.so
 - `PHAM_PLUGIN_ABI_VERSION` 为 1；不兼容变更必须递增版本，插件入口收到宿主
   版本并返回 `nullptr` 表示不接受。
 - 宿主和插件都检查 `struct_size`；描述符/数据集结构只允许在尾部追加字段，
-  并相应增大 `struct_size`（同 ABI 版本内向后兼容）。
+  并相应增大 `struct_size`（同 ABI 版本内向后兼容）。`pham_dataset_v1.extras`
+  指向 `pham_toa_extras_v1`，其中每个数组都可能为 `nullptr`（宿主在数据不可用
+  时不提供），插件必须容忍空指针并先检查 `struct_size`。
+- `pham_toa_extras_v1` 约定：`flag_names`/`flag_values` 为扁平数组，
+  `flag_offsets` 有 `n_toas+1` 项且名字带前导 `-`（TEMPO2 flagID 形式）；
+  3-vector 数组按 `n_toas * 3` 排列（每个 TOA 连续 3 个分量）；
+  `shapiro_planet_seconds` 按 `n_toas * 5` 排列，顺序为
+  Venus/Jupiter/Saturn/Uranus/Neptune。
+- 参数与导数回调：`get_parameter` 返回 `pham_parameter_v1`
+  （`long double value` + `uncertainty` + `is_set` + `fit_flag`）；
+  `get_derivative` 返回设计矩阵同一缩放口径的列值，参数不存在时返回 0。
 - 回调返回 0 成功、非 0 失败；宿主会把非 0 转为 `InvalidState` 错误。
 - 不要在 C 边界抛出 C++ 异常（宿主会捕获 `...` 并报错，但行为不可依赖）；
   不要跨 DSO 传递 `std::string`/`std::vector`/内部 C++ 类，也不要假设
@@ -109,4 +144,8 @@ pham -f pulsar.par pulsar.tim --plugin /path/to/plugins/my_plugin.so
 
 `tests/unit/test_plugin.cpp`（CTEST `plugin_runtime`）用 CMake MODULE 目标
 `plugin_test_module.cpp` / `plugin_bad_abi.cpp` 覆盖：内置插件执行、环境变量
-发现、显式路径运行、ABI 不匹配拒绝、缺失插件错误。
+发现、显式路径运行、ABI 不匹配拒绝、缺失插件错误、宿主参数/argv 回调；
+`tests/python/test_cli_plugins.py`（CTEST `cli_plugins`，8 用例）对比
+`tests/data/golden/g6_plugins/` 中参考 TEMPO2 生成的 general2（minimal / 时钟链 /
+TempoNest 噪声 token）与 exportres 输出，并覆盖模板命令、`--plugin-arg`、
+导数 token 与缺模板错误。

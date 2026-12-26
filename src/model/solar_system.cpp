@@ -133,7 +133,8 @@ SolarWindResult compute_solar_wind_delay(const SolarWindInput& input)
 
 double compute_planet_shapiro_delay(const double* psr_position,
                                     const double* const planet_earth[5],
-                                    const double* observatory_position)
+                                    const double* observatory_position,
+                                    double* components)
 {
     // TEMPO2 shapiro_delay.C planet loop: rsa = -planet_earth + observatory.
     double total = 0.0;
@@ -148,6 +149,9 @@ double compute_planet_shapiro_delay(const double* psr_position,
                               / r;
         const double delay =
             -2.0 * kGmPlanetC3[p] * std::log(r / kAuLightSeconds * (1.0 + ctheta));
+        if (components != nullptr) {
+            components[p] = delay;
+        }
         total += delay;
     }
     return total;

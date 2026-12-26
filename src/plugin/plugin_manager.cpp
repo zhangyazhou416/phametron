@@ -3,6 +3,8 @@
 
 #include "phametron/plugin/plugin_manager.hpp"
 
+#include "builtin_plugins.hpp"
+
 #include "internal/log_macros.hpp"
 #include "phametron/core/error.hpp"
 #include "phametron/core/log.hpp"
@@ -10,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -261,17 +264,175 @@ std::string safe_string(const char* value)
     return value != nullptr ? std::string(value) : std::string();
 }
 
+struct DatasetViewStorage {
+    std::vector<const char*> site_ptrs;
+    std::vector<const char*> archive_ptrs;
+    std::vector<const char*> flag_name_ptrs;
+    std::vector<const char*> flag_value_ptrs;
+    std::vector<const char*> clock_corrects_ptrs;
+    pham_toa_extras_v1 extras{};
+};
+
+int plugin_parameter_bridge(void* user_data, const char* name, pham_parameter_v1* out)
+{
+    if (user_data == nullptr || name == nullptr || out == nullptr) {
+        return 0;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    if (!dataset->get_parameter) {
+        return 0;
+    }
+    PluginParameter parameter;
+    if (!dataset->get_parameter(name, parameter)) {
+        return 0;
+    }
+    out->value = parameter.value;
+    out->uncertainty = parameter.uncertainty;
+    out->is_set = parameter.is_set ? 1 : 0;
+    out->fit_flag = parameter.fit_flag;
+    return 1;
+}
+
+void plugin_pulsar_state_bridge(void* user_data, double position[3], double velocity[3])
+{
+    for (int k = 0; k < 3; ++k) {
+        position[k] = 0.0;
+        velocity[k] = 0.0;
+    }
+    if (user_data == nullptr) {
+        return;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    if (dataset->get_pulsar_state) {
+        dataset->get_pulsar_state(position, velocity);
+    }
+}
+
+int plugin_derivative_bridge(void* user_data,
+                             uint32_t toa_index,
+                             const char* name,
+                             double* value)
+{
+    if (user_data == nullptr || name == nullptr || value == nullptr) {
+        return 0;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    if (!dataset->get_derivative) {
+        return 0;
+    }
+    return dataset->get_derivative(toa_index, name, *value) ? 1 : 0;
+}
+
 pham_dataset_v1 make_dataset_view(const PluginDataset& dataset,
-                                  std::vector<const char*>& site_ptrs)
+                                  DatasetViewStorage& storage)
 {
     const std::size_t n = dataset.sat_mjd.size();
-    site_ptrs.clear();
+
+    storage.site_ptrs.clear();
     if (dataset.sites.size() == n) {
-        site_ptrs.reserve(n);
+        storage.site_ptrs.reserve(n);
         for (const std::string& site : dataset.sites) {
-            site_ptrs.push_back(site.c_str());
+            storage.site_ptrs.push_back(site.c_str());
         }
     }
+
+    auto string_ptrs = [](const std::vector<std::string>& values,
+                          std::vector<const char*>& out) -> const char* const* {
+        out.clear();
+        out.reserve(values.size());
+        for (const std::string& value : values) {
+            out.push_back(value.c_str());
+        }
+        return out.empty() ? nullptr : out.data();
+    };
+
+    pham_toa_extras_v1& extras = storage.extras;
+    extras = pham_toa_extras_v1{};
+    extras.struct_size = static_cast<uint32_t>(sizeof(pham_toa_extras_v1));
+    extras.n_toas = static_cast<uint32_t>(n);
+
+    if (dataset.archive.size() == n && n > 0) {
+        extras.archive = string_ptrs(dataset.archive, storage.archive_ptrs);
+    }
+    if (dataset.flag_offsets.size() == n + 1 && !dataset.flag_names.empty()
+        && dataset.flag_names.size() == dataset.flag_values.size()) {
+        extras.flag_offsets = dataset.flag_offsets.data();
+        extras.flag_names = string_ptrs(dataset.flag_names, storage.flag_name_ptrs);
+        extras.flag_values = string_ptrs(dataset.flag_values, storage.flag_value_ptrs);
+    }
+    if (dataset.clock_step_offsets.size() == n + 1
+        && dataset.clock_step_corrections.size() == dataset.clock_step_corrects_to.size()
+        && !dataset.clock_step_corrections.empty()) {
+        extras.clock_step_offsets = dataset.clock_step_offsets.data();
+        extras.clock_step_corrections = dataset.clock_step_corrections.data();
+        extras.clock_step_corrects_to =
+            string_ptrs(dataset.clock_step_corrects_to, storage.clock_corrects_ptrs);
+    }
+
+    auto ptr_d = [n](const std::vector<double>& values) -> const double* {
+        return values.size() == n && n > 0 ? values.data() : nullptr;
+    };
+    auto ptr_ld = [n](const std::vector<long double>& values) -> const long double* {
+        return values.size() == n && n > 0 ? values.data() : nullptr;
+    };
+    auto ptr_vec3 = [n](const std::vector<double>& values) -> const double* {
+        return values.size() == n * 3 && n > 0 ? values.data() : nullptr;
+    };
+    auto ptr_i64 = [n](const std::vector<int64_t>& values) -> const int64_t* {
+        return values.size() == n && n > 0 ? values.data() : nullptr;
+    };
+
+    extras.sat_mjd = ptr_ld(dataset.sat_mjd_ld);
+    extras.bat_mjd = ptr_ld(dataset.bat_mjd_ld);
+    extras.bbat_mjd = ptr_ld(dataset.bbat_mjd_ld);
+    extras.pet_mjd = ptr_ld(dataset.pet_mjd_ld);
+    extras.torb_seconds = ptr_ld(dataset.torb_seconds_ld);
+    extras.residual_seconds = ptr_ld(dataset.residual_seconds_ld);
+    extras.prefit_residual_seconds = ptr_ld(dataset.prefit_residual_seconds_ld);
+    extras.residualtn_seconds = ptr_ld(dataset.residualtn_seconds_ld);
+    extras.phase_cycles = ptr_ld(dataset.phase_cycles);
+    extras.tt_tb_correction_seconds = ptr_ld(dataset.tt_tb_correction_seconds_ld);
+    extras.ut1_correction_seconds = ptr_ld(dataset.ut1_correction_seconds_ld);
+    extras.roemer_seconds = ptr_ld(dataset.roemer_seconds_ld);
+    extras.pulse_number = ptr_i64(dataset.pulse_number);
+
+    extras.clock_correction_seconds = ptr_d(dataset.clock_correction_seconds);
+    extras.error_seconds = ptr_d(dataset.error_seconds);
+    extras.error_us = ptr_d(dataset.error_us);
+    extras.freq_ssb_hz = ptr_d(dataset.freq_ssb_hz);
+    extras.einstein_rate = ptr_d(dataset.einstein_rate);
+    extras.shapiro_sun_seconds = ptr_d(dataset.shapiro_sun_seconds);
+    extras.shapiro_planet_seconds =
+        dataset.shapiro_planet_seconds.size() == n * 5 && n > 0
+            ? dataset.shapiro_planet_seconds.data()
+            : nullptr;
+    extras.troposphere_seconds = ptr_d(dataset.troposphere_seconds);
+    extras.tdis1_seconds = ptr_d(dataset.tdis1_seconds);
+    extras.tdis2_seconds = ptr_d(dataset.tdis2_seconds);
+    extras.spherical_solar_wind = ptr_d(dataset.spherical_solar_wind);
+    extras.average_residual_seconds = ptr_d(dataset.average_residual_seconds);
+    extras.average_error_seconds = ptr_d(dataset.average_error_seconds);
+
+    extras.earth_ssb = ptr_vec3(dataset.earth_ssb);
+    extras.earth_ssb_velocity = ptr_vec3(dataset.earth_ssb_velocity);
+    extras.sun_ssb = ptr_vec3(dataset.sun_ssb);
+    extras.sun_earth = ptr_vec3(dataset.sun_earth);
+    extras.observatory_earth = ptr_vec3(dataset.observatory_earth);
+    extras.site_velocity = ptr_vec3(dataset.site_velocity);
+    extras.zenith = ptr_vec3(dataset.zenith);
+    extras.psr_position = ptr_vec3(dataset.psr_position);
+
+    extras.tn_red_signal = ptr_d(dataset.tn_red_signal);
+    extras.tn_dm_signal = ptr_d(dataset.tn_dm_signal);
+    extras.tn_chrom_signal = ptr_d(dataset.tn_chrom_signal);
+    extras.swgp_signal = ptr_d(dataset.swgp_signal);
+    extras.tn_white_signal = ptr_d(dataset.tn_white_signal);
+    extras.tn_red_err = ptr_d(dataset.tn_red_err);
+    extras.tn_dm_err = ptr_d(dataset.tn_dm_err);
+    extras.tn_chrom_err = ptr_d(dataset.tn_chrom_err);
+    extras.swgp_err = ptr_d(dataset.swgp_err);
+    extras.tn_white_err = ptr_d(dataset.tn_white_err);
+
     pham_dataset_v1 view{};
     view.struct_size = static_cast<uint32_t>(sizeof(pham_dataset_v1));
     view.n_toas = static_cast<uint32_t>(n);
@@ -284,7 +445,9 @@ pham_dataset_v1 make_dataset_view(const PluginDataset& dataset,
         dataset.error_seconds.size() == n ? dataset.error_seconds.data() : nullptr;
     view.freq_mhz = dataset.freq_mhz.size() == n ? dataset.freq_mhz.data() : nullptr;
     view.deleted = dataset.deleted.size() == n ? dataset.deleted.data() : nullptr;
-    view.sites = site_ptrs.size() == n && n > 0 ? site_ptrs.data() : nullptr;
+    view.sites =
+        storage.site_ptrs.size() == n && n > 0 ? storage.site_ptrs.data() : nullptr;
+    view.extras = &extras;
     return view;
 }
 
@@ -301,6 +464,10 @@ PluginManager::PluginManager()
     builtin_order_.push_back("residuals_csv");
     builtins_["residual_stats"] = &kResidualStatsPlugin;
     builtin_order_.push_back("residual_stats");
+    builtins_["general2"] = &plugin_builtins::general2_descriptor();
+    builtin_order_.push_back("general2");
+    builtins_["exportres"] = &plugin_builtins::exportres_descriptor();
+    builtin_order_.push_back("exportres");
 
     for (const std::string& path : default_search_paths()) {
         add_search_path(path);
@@ -616,12 +783,30 @@ void PluginManager::run(const std::string& name,
                         name);
     }
 
-    std::vector<const char*> site_ptrs;
-    const pham_dataset_v1 view = make_dataset_view(dataset, site_ptrs);
+    DatasetViewStorage storage;
+    const pham_dataset_v1 view = make_dataset_view(dataset, storage);
+
+    std::vector<const char*> argv_ptrs;
+    argv_ptrs.reserve(dataset.args.size());
+    for (const std::string& arg : dataset.args) {
+        argv_ptrs.push_back(arg.c_str());
+    }
+    pham_host_v1 host = host_;
+    host.struct_size = static_cast<uint32_t>(sizeof(pham_host_v1));
+    host.abi_version = PHAM_PLUGIN_ABI_VERSION;
+    host.argc = static_cast<int32_t>(argv_ptrs.size());
+    host.argv = argv_ptrs.empty() ? nullptr : argv_ptrs.data();
+    host.get_parameter = &plugin_parameter_bridge;
+    host.parameter_user_data = const_cast<PluginDataset*>(&dataset);
+    host.get_pulsar_state = &plugin_pulsar_state_bridge;
+    host.pulsar_state_user_data = const_cast<PluginDataset*>(&dataset);
+    host.get_derivative = &plugin_derivative_bridge;
+    host.derivative_user_data = const_cast<PluginDataset*>(&dataset);
+
     const std::string dir = output_dir.empty() ? std::string(".") : output_dir;
     int status = 0;
     try {
-        status = descriptor->run_analysis(&host_, &view, dir.c_str());
+        status = descriptor->run_analysis(&host, &view, dir.c_str());
     } catch (...) {
         PHAMETRON_THROW(InvalidState,
                         "plugin '{}' threw an exception across the C boundary",

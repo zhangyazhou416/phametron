@@ -257,6 +257,7 @@ int main(int argc, char** argv)
             }
 
             std::unique_ptr<phametron::GlobalFitSolution> last_global_solution;
+            std::vector<std::vector<long double>> session_prefit(session.size());
             bool do_fit =
                 !options.nofit && phametron::has_fitted_parameters(session[0].model);
             if (!do_fit && options.nofit && !session[0].model.config().f_jump_flag.empty()
@@ -269,7 +270,8 @@ int main(int argc, char** argv)
             if (do_fit) {
                 for (long long iteration = 0; iteration < nits; ++iteration) {
                     std::vector<phametron::DesignMatrix> designs;
-                    for (SessionModel& entry : session) {
+                    for (std::size_t m = 0; m < session.size(); ++m) {
+                        SessionModel& entry = session[m];
                         std::vector<phametron::Seconds> previous(entry.tim.toas.size());
                         if (entry.caches.size() == entry.tim.toas.size()) {
                             for (std::size_t i = 0; i < entry.tim.toas.size(); ++i) {
@@ -283,6 +285,13 @@ int main(int argc, char** argv)
                             -1,
                             nullptr,
                             entry.caches.empty() ? nullptr : &previous);
+                        if (iteration == 0) {
+                            session_prefit[m].resize(entry.caches.size());
+                            for (std::size_t i = 0; i < entry.caches.size(); ++i) {
+                                session_prefit[m][i] = static_cast<long double>(
+                                    entry.caches[i].residual.value);
+                            }
+                        }
                         designs.push_back(phametron::build_design_matrix(entry.model,
                                                                          entry.tim.toas,
                                                                          entry.caches));
@@ -374,11 +383,23 @@ int main(int argc, char** argv)
                 phametron::cli::GlobalOutputContext global_output;
                 global_output.solution = (m == 0) ? last_global_solution.get() : nullptr;
                 global_output.first_model = (m == 0);
-                phametron::cli::write_outputs(entry.model,
-                                              entry.tim,
-                                              entry.caches,
-                                              model_options,
-                                              &global_output);
+                if (session_prefit[m].empty()) {
+                    // TEMPO2 t2Fit copies obsn.residual to obsn.prefitResidual
+                    // even when no parameter is fitted (-nofit): report the
+                    // current residuals as the prefit vector.
+                    session_prefit[m].resize(entry.caches.size());
+                    for (std::size_t i = 0; i < entry.caches.size(); ++i) {
+                        session_prefit[m][i] =
+                            static_cast<long double>(entry.caches[i].residual.value);
+                    }
+                }
+                phametron::cli::write_outputs(
+                    entry.model,
+                    entry.tim,
+                    entry.caches,
+                    model_options,
+                    &global_output,
+                    session_prefit[m].empty() ? nullptr : &session_prefit[m]);
                 if (json_output) {
                     json_reports.push_back(
                         phametron::cli::format_json_result(entry.model,
@@ -465,6 +486,7 @@ int main(int argc, char** argv)
             std::vector<phametron::ToaCache> caches;
             std::vector<phametron::StageTiming> timings; // filled when -tcheck
             std::vector<phametron::Seconds> previous_residuals;
+            std::vector<long double> prefit_residual_seconds;
             if (do_fit) {
                 for (long long iteration = 0; iteration < nits; ++iteration) {
                     // residuals at the current model
@@ -478,6 +500,13 @@ int main(int argc, char** argv)
                     previous_residuals.resize(caches.size());
                     for (std::size_t k = 0; k < caches.size(); ++k) {
                         previous_residuals[k] = caches[k].residual;
+                    }
+                    if (iteration == 0) {
+                        prefit_residual_seconds.resize(caches.size());
+                        for (std::size_t k = 0; k < caches.size(); ++k) {
+                            prefit_residual_seconds[k] =
+                                static_cast<long double>(caches[k].residual.value);
+                        }
                     }
                     if (options.list_params && !json_output && iteration == 0) {
                         // tempo2.C:559: displayParameters(13, ...) runs once,
@@ -643,7 +672,22 @@ int main(int argc, char** argv)
                 phametron::cli::print_trace(options.trace_index, tim.toas, caches);
             }
             phametron::cli::log_residual_summary(tim.toas, caches, do_fit);
-            phametron::cli::write_outputs(model, tim, caches, options);
+            if (prefit_residual_seconds.empty()) {
+                // -nofit: TEMPO2's t2Fit still snapshots the residuals into
+                // obsn.prefitResidual before finding no fitted parameters.
+                prefit_residual_seconds.resize(caches.size());
+                for (std::size_t k = 0; k < caches.size(); ++k) {
+                    prefit_residual_seconds[k] =
+                        static_cast<long double>(caches[k].residual.value);
+                }
+            }
+            phametron::cli::write_outputs(
+                model,
+                tim,
+                caches,
+                options,
+                nullptr,
+                prefit_residual_seconds.empty() ? nullptr : &prefit_residual_seconds);
             if (json_output) {
                 json_reports.push_back(
                     phametron::cli::format_json_result(model, tim, caches, do_fit));

@@ -40,6 +40,22 @@ phametron::PluginDataset sample_dataset()
     dataset.freq_mhz = { 1400.0, 1400.0, 1400.0 };
     dataset.deleted = { 0, 0, 1 };
     dataset.sites = { "coe", "coe", "coe" };
+    dataset.args = { "--alpha", "beta" };
+    dataset.get_parameter = [](const std::string& name, phametron::PluginParameter& out) {
+        if (name == "F0") {
+            out.value = 205.93089372975930L;
+            out.uncertainty = 1.0e-9;
+            out.is_set = true;
+            out.fit_flag = 1;
+            return true;
+        }
+        if (name == "PEPOCH") {
+            out.value = 55264.0L;
+            out.is_set = true;
+            return true;
+        }
+        return false;
+    };
     return dataset;
 }
 
@@ -67,6 +83,8 @@ int main()
         const std::vector<PluginInfo> plugins = manager.list();
         bool has_csv = false;
         bool has_stats = false;
+        bool has_general2 = false;
+        bool has_exportres = false;
         for (const PluginInfo& info : plugins) {
             if (info.name == "residuals_csv" && info.builtin) {
                 has_csv = true;
@@ -74,10 +92,20 @@ int main()
             if (info.name == "residual_stats" && info.builtin) {
                 has_stats = true;
             }
+            if (info.name == "general2" && info.builtin) {
+                has_general2 = true;
+            }
+            if (info.name == "exportres" && info.builtin) {
+                has_exportres = true;
+            }
         }
         CHECK(has_csv);
         CHECK(has_stats);
+        CHECK(has_general2);
+        CHECK(has_exportres);
         CHECK(manager.has("residuals_csv"));
+        CHECK(manager.has("general2"));
+        CHECK(manager.has("exportres"));
         CHECK(!manager.has("no_such_plugin"));
     }
 
@@ -136,6 +164,9 @@ int main()
         const std::string dump = read_file(dir + "/test_plugin_output.txt");
         CHECK(dump.find("plugin=test_runtime_plugin\n") != std::string::npos);
         CHECK(dump.find("pulsar=J0000+0000\nn=3\n") != std::string::npos);
+        CHECK(dump.find("argc=2\n") != std::string::npos);
+        CHECK(dump.find("argv=--alpha\nargv=beta\n") != std::string::npos);
+        CHECK(dump.find("F0=205.93089373 is_set=1\n") != std::string::npos);
         CHECK(dump.find("55264.500000 55264.500100 -1e-06 2e-06 1400.000000 0 coe\n")
               != std::string::npos);
         CHECK(dump.find("55268.500000 55268.500300 5e-06 2e-06 1400.000000 1 coe\n")
@@ -167,6 +198,66 @@ int main()
             bad_threw = error.code() == ErrorCode::InvalidState;
         }
         CHECK(bad_threw);
+    }
+
+    testkit::section("built-in general2 template output and extended fields");
+    {
+        PluginDataset dataset = sample_dataset();
+        dataset.args = { "-s",
+                         "{FORMAT%.6Lg}{sat} {post} {pre} {err} {file} {flags} "
+                         "{pulseN0}\n" };
+        const std::size_t n = dataset.sat_mjd.size();
+        dataset.sat_mjd_ld = { 55264.5L, 55266.5L, 55268.5L };
+        dataset.bat_mjd_ld = { 55264.5001L, 55266.5002L, 55268.5003L };
+        dataset.bbat_mjd_ld = dataset.bat_mjd_ld;
+        dataset.residual_seconds_ld = { -1.0e-6L, 3.0e-6L, 5.0e-6L };
+        dataset.prefit_residual_seconds_ld = { -2.0e-6L, 1.0e-6L, 4.0e-6L };
+        dataset.error_us = { 2.0, 2.0, 2.0 };
+        dataset.archive = { "a.rf", "b.rf", "c.rf" };
+        dataset.pulse_number = { 100, 130, 170 };
+        dataset.flag_offsets = { 0, 1, 2, 2 };
+        dataset.flag_names = { "-f", "-fe" };
+        dataset.flag_values = { "1400", "L-wide" };
+        dataset.clock_step_offsets.assign(n + 1, 0);
+        const std::string dir = temp_dir("general2");
+        PluginManager manager;
+        // -outfile writes into output_dir.
+        dataset.args = { "-s",
+                         "{FORMAT%.6Lg}{sat} {post} {pre} {err} {file} {flags} "
+                         "{pulseN0}\n",
+                         "-outfile",
+                         "g2.txt" };
+        manager.run("general2", dataset, dir);
+        const std::string g2 = read_file(dir + "/g2.txt");
+        CHECK(g2.find("55264.5 -1e-06 -2e-06 2 a.rf -f 1400  0\n") != std::string::npos);
+        CHECK(g2.find("55266.5 3e-06 1e-06 2 b.rf -fe L-wide  30\n")
+              != std::string::npos);
+        CHECK(g2.find("55268.5") == std::string::npos); // deleted TOA skipped
+    }
+
+    testkit::section("built-in exportres output");
+    {
+        PluginDataset dataset = sample_dataset();
+        const std::size_t n = dataset.sat_mjd.size();
+        dataset.sat_mjd_ld = { 55264.5L, 55266.5L, 55268.5L };
+        dataset.bat_mjd_ld = { 55264.5001L, 55266.5002L, 55268.5003L };
+        dataset.bbat_mjd_ld = dataset.bat_mjd_ld;
+        dataset.residual_seconds_ld = { -1.0e-6L, 3.0e-6L, 5.0e-6L };
+        dataset.error_us = { 2.0, 2.0, 2.0 };
+        dataset.archive = { "a.rf", "b.rf", "c.rf" };
+        dataset.pulse_number = { 100, 130, 170 };
+        dataset.freq_ssb_hz = { 1400.0e6, 1400.0e6, 1400.0e6 };
+        dataset.clock_step_offsets.assign(n + 1, 0);
+        dataset.clock_correction_seconds = { 0.0, 0.0, 0.0 };
+        const std::string dir = temp_dir("exportres");
+        PluginManager manager;
+        manager.run("exportres", dataset, dir);
+        const std::string res = read_file(dir + "/out.res");
+        CHECK(res.find("55264.500000000000000 -0.000206 0.000412 0 a.rf")
+              != std::string::npos);
+        CHECK(res.find("55266.500000000000000 0.000618 0.000412 30 b.rf")
+              != std::string::npos);
+        CHECK(res.find("55268.5") == std::string::npos);
     }
 
     const int status = testkit::report("test_plugin");

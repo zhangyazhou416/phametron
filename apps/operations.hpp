@@ -139,10 +139,13 @@ struct GlobalOutputContext {
 /// -newpar, -writetim, the textOutput side files (ifunc.dat,
 /// clockOffset.dat, telescopeXYZ.dat, <PSR>.dm/.cm, aplus_t2/across_t2),
 /// and — with a global context — global_covar.cvm / aplus_across.cvm.
+/// `prefit_residual_seconds` (when non-null and sized to the TOA sequence)
+/// supplies TEMPO2's obsn.prefitResidual to plugins (general2 `{pre}`).
 void write_outputs(const TimingModel& model,
                    const TimFile& tim,
                    const std::vector<ToaCache>& caches,
                    const Options& options,
-                   const GlobalOutputContext* global = nullptr);
+                   const GlobalOutputContext* global = nullptr,
+                   const std::vector<long double>* prefit_residual_seconds = nullptr);
 
 } // namespace phametron::cli

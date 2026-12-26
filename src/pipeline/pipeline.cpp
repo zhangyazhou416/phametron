@@ -187,6 +187,7 @@ void stage_clock_corrections(const TimingModel& model,
     for (std::size_t i = 0; i < toas.size(); ++i) {
         if (is_barycentric_input(toas[i])) {
             caches[i].clock_correction_seconds = 0.0;
+            caches[i].clock_steps.clear();
             if (static_cast<long long>(i) == traced_index) {
                 trace_add(caches[i],
                           "clock_corrections",
@@ -197,6 +198,7 @@ void stage_clock_corrections(const TimingModel& model,
         if (is_satellite_site(toas[i].observatory_id)) {
             // readTimfile.C:441-451: clockCorr=0 for STL / STL_FBAT.
             caches[i].clock_correction_seconds = 0.0;
+            caches[i].clock_steps.clear();
             if (static_cast<long long>(i) == traced_index) {
                 trace_add(caches[i],
                           "clock_corrections",
@@ -215,6 +217,11 @@ void stage_clock_corrections(const TimingModel& model,
                                       target_clock,
                                       toas[i].site_arrival_time);
         caches[i].clock_correction_seconds = result.total_seconds;
+        caches[i].clock_steps.clear();
+        caches[i].clock_steps.reserve(result.steps.size());
+        for (const ClockCorrectionStep& step : result.steps) {
+            caches[i].clock_steps.push_back({ step.correction, step.corrects_to });
+        }
 
         if (static_cast<long long>(i) == traced_index) {
             std::string chain;
@@ -258,9 +265,13 @@ void stage_solar_system(const TimingModel& model,
             // TEMPO2 formBats.C: delayCorr==0 -> bat = sat exactly.
             // calculate_bclt.C:82: freqSSB = freq (MHz) in this branch.
             cache.barycentric_arrival_time = input.site_arrival_time;
+            cache.bat_before_shklovskii = input.site_arrival_time;
             cache.freq_ssb_hz = input.observing_frequency_mhz;
             cache.roemer_seconds = 0.0;
             cache.shapiro_sun_seconds = 0.0;
+            for (int k = 0; k < 5; ++k) {
+                cache.shapiro_planet_seconds[k] = 0.0;
+            }
             cache.barycentric_time_ready = true;
             cache.spherical_solar_wind = 0.0; // dm_delays skips '@' TOAs
             if (static_cast<long long>(i) == traced_index) {
@@ -312,6 +323,7 @@ void stage_solar_system(const TimingModel& model,
                                                     input.site_arrival_time)
                               .total_seconds;
                 }
+                cache.ut1_correction_seconds = correction_ut1;
                 const double mjd_ut1 = static_cast<double>(input.site_arrival_time.days)
                                        + correction_ut1 / 86400.0;
                 site_coords = compute_site_coordinates_tempo(site,
@@ -320,6 +332,7 @@ void stage_solar_system(const TimingModel& model,
                                                              nutations[1]);
                 utc_mjd = input.site_arrival_time.days;
             } else {
+                cache.ut1_correction_seconds = 0.0;
                 const ClockCorrectionResult utc_correction =
                     compute_clock_corrections(site.clock_name,
                                               "UTC",
@@ -394,6 +407,7 @@ void stage_solar_system(const TimingModel& model,
                                           EphemerisBody::SolarSystemBarycentre,
                                           jd_final)
                                    .state[k];
+            cache.sun_earth[k] = cache.sun_ssb[k] - cache.earth_ssb[k];
         }
         // DMASSPLANET<k> (readEphemeris.C:207-219, 337-351): the SSB state
         // is adjusted for the reflex motion due to a planet-mass error:
@@ -479,6 +493,7 @@ void stage_solar_system(const TimingModel& model,
                                                 EphemerisBody::SolarSystemBarycentre,
                                                 jd_final)
                                          .state[k + 3];
+            cache.earth_ssb_velocity[k] = earth_state.state[k + 3];
         }
         const AstrometricDelays delays = compute_astrometric_delays(
             sky_state,
@@ -499,10 +514,22 @@ void stage_solar_system(const TimingModel& model,
 
         // Planet Shapiro (shapiro_delay.C planet loop; PLANET_SHAPIRO Y
         // default). Skipped for STL_FBAT (shapiro_delay.C:86 guard).
-        cache.shapiro_planets_seconds =
-            (model.config().planet_shapiro && !ssb_satellite)
-                ? compute_planet_shapiro_delay(cache.psr_position, planet_ptrs, obs_earth)
-                : 0.0;
+        for (int p = 0; p < 5; ++p) {
+            cache.shapiro_planet_seconds[p] = 0.0;
+        }
+        if (model.config().planet_shapiro && !ssb_satellite) {
+            double components[5] = {};
+            cache.shapiro_planets_seconds =
+                compute_planet_shapiro_delay(cache.psr_position,
+                                             planet_ptrs,
+                                             obs_earth,
+                                             components);
+            for (int p = 0; p < 5; ++p) {
+                cache.shapiro_planet_seconds[p] = components[p];
+            }
+        } else {
+            cache.shapiro_planets_seconds = 0.0;
+        }
 
         // Solar wind (dm_delays.C tdis2, spherical model with NE_SW default 4).
         const ParameterValue* ne_sw_sin_param = model.find_parameter("NE_SW_SIN");
@@ -754,6 +781,7 @@ void stage_solar_system(const TimingModel& model,
             - static_cast<long_double>(cache.tdis2_seconds);
         cache.barycentric_arrival_time =
             input.site_arrival_time + Seconds(tt_total) + Seconds(delay_sum);
+        cache.bat_before_shklovskii = cache.barycentric_arrival_time;
         cache.barycentric_time_ready = true;
 
         if (static_cast<long long>(i) == traced_index) {
@@ -1030,7 +1058,7 @@ double average_tobs_of(const ToaInput& toa)
 
 void write_average_residuals(const TimingModel& model,
                              const std::vector<ToaInput>& toas,
-                             const std::vector<ToaCache>& caches)
+                             std::vector<ToaCache>& caches)
 {
     const float timestep = model.config().average_epoch_width;
     const std::string& flag_name = model.config().average_flag;
@@ -1197,6 +1225,8 @@ void write_average_residuals(const TimingModel& model,
             averageres[o] = average_res[fi][bi] / weight;
             averageerr[o] = std::sqrt(1.0 / weight + std::pow(ecorr_val, 2)
                                       + std::pow(secorr_val, 2));
+            caches[o].average_residual_seconds = averageres[o];
+            caches[o].average_error_seconds = averageerr[o];
         }
     }
 
@@ -1403,14 +1433,16 @@ void stage_residual_formation(const TimingModel& model,
             const bool tzr_jumped = policy == ReferencePolicy::Tzr
                                     && static_cast<double>(tzrmjd_sat) > anchor_sat;
             for (std::size_t i = 0; i < toas.size(); ++i) {
-                long_double offset =
-                    static_cast<double>(toas[i].site_arrival_time.days) > anchor_sat
-                        ? jump_seconds
-                        : 0.0L;
+                const bool jumped =
+                    static_cast<double>(toas[i].site_arrival_time.days) > anchor_sat;
+                long_double offset = jumped ? jump_seconds : 0.0L;
                 if (tzr_jumped) {
                     offset -= jump_seconds;
                 }
                 offsets[i] += offset;
+                if (jumped) {
+                    caches[i].pulse_number -= static_cast<long long>(jump.dir);
+                }
             }
         }
         for (std::size_t i = 0; i < toas.size(); ++i) {
@@ -1445,6 +1477,62 @@ void stage_residual_formation(const TimingModel& model,
             for (std::size_t i = 0; i < toas.size(); ++i) {
                 caches[i].residual =
                     Seconds(static_cast<long double>(caches[i].residual.value) - mean);
+            }
+        }
+    }
+
+    // formResiduals.C:2416-2472: when any TNsubtract* flag is set,
+    // residualtn is rebuilt from the final residual minus the selected
+    // fitted noise realisations, then mean-centred over the non-deleted TOAs.
+    {
+        const NoiseParameters& noise = model.noise();
+        const bool subtract_any = noise.tn_subtract_red == 1 || noise.tn_subtract_dm == 1
+                                  || noise.tn_subtract_chrom == 1
+                                  || noise.tn_subtract_swgp == 1
+                                  || noise.tn_subtract_white == 1;
+        if (subtract_any) {
+            const DmoffsState& dmoffs = model.dmoffs_table();
+            for (std::size_t i = 0; i < toas.size(); ++i) {
+                long_double value = static_cast<long_double>(caches[i].residual.value);
+                if (noise.tn_subtract_red == 1) {
+                    if (i < noise.tn_red_signal.size()) {
+                        value -= static_cast<long_double>(noise.tn_red_signal[i]);
+                    }
+                    if (!dmoffs.cm_mjd.empty()) {
+                        value -= static_cast<long_double>(
+                            ifunc_sum(dmoffs.cm_mjd,
+                                      dmoffs.cm,
+                                      toas[i].site_arrival_time.days,
+                                      dmoffs.cm_mjd.size()));
+                    }
+                }
+                if (noise.tn_subtract_dm == 1 && i < noise.tn_dm_signal.size()) {
+                    value -= static_cast<long_double>(noise.tn_dm_signal[i]);
+                }
+                if (noise.tn_subtract_swgp == 1 && i < noise.swgp_signal.size()) {
+                    value -= static_cast<long_double>(noise.swgp_signal[i]);
+                }
+                if (noise.tn_subtract_chrom == 1 && i < noise.tn_chrom_signal.size()) {
+                    value -= static_cast<long_double>(noise.tn_chrom_signal[i]);
+                }
+                if (noise.tn_subtract_white == 1 && i < noise.tn_white_signal.size()) {
+                    value -= static_cast<long_double>(noise.tn_white_signal[i]);
+                }
+                caches[i].residualtn_seconds = value;
+            }
+            long_double sum = 0;
+            std::size_t count = 0;
+            for (std::size_t i = 0; i < toas.size(); ++i) {
+                if (!toas[i].is_deleted) {
+                    sum += caches[i].residualtn_seconds;
+                    ++count;
+                }
+            }
+            if (count > 0) {
+                const long_double mean = sum / static_cast<long_double>(count);
+                for (std::size_t i = 0; i < toas.size(); ++i) {
+                    caches[i].residualtn_seconds -= mean;
+                }
             }
         }
     }
@@ -1556,6 +1644,7 @@ std::vector<ToaCache> compute_residuals(const TimingModel& model,
             // '@'-only: bat = sat, no delays — still mark ready for the trace.
             for (std::size_t i = 0; i < toas.size(); ++i) {
                 caches[i].barycentric_arrival_time = toas[i].site_arrival_time;
+                caches[i].bat_before_shklovskii = toas[i].site_arrival_time;
                 caches[i].barycentric_time_ready = true;
                 if (static_cast<long long>(i) == traced_index) {
                     trace_add(caches[i],

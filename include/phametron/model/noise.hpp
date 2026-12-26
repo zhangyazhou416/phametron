@@ -173,6 +173,12 @@ struct NoiseParameters {
     // and the reference engine's average-residual diagnostic helpers.
     std::vector<double> tn_red_signal;
     std::vector<double> tn_dm_signal;
+    /// Accumulated squared 1-sigma errors for the fitted realisations
+    /// (obsn.TNRedErr/TNDMErr before t2fit_postfit's sqrt). Chromatic and
+    /// solar-wind squared errors live above; together these feed the output
+    /// plugins' tn*err tokens.
+    std::vector<double> tn_red_err_sq;
+    std::vector<double> tn_dm_err_sq;
 };
 
 /// Register the noise .par descriptors (T2EFAC, T2EQUAD, TNEF, TNEQ,

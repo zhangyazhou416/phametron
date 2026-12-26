@@ -37,7 +37,8 @@ bool is_known_long_option(const std::string& name)
         "noaccel",     "version",      "help",           "jbo",       "plugin",
         "plugin-dir",  "list-plugins", "noWarnings",     "fitfunc",   "splug",
         "gr",          "gr2",          "model",          "machine",   "output",
-        "test",        "strict-par",   "print-pipeline", "format",
+        "test",        "strict-par",   "print-pipeline", "format",    "plugin-arg",
+        "file",        "outfile",
     };
     for (const char* candidate : kNames) {
         if (name == candidate) {
@@ -215,6 +216,19 @@ void configure_cli(CLI::App& app, Options& options)
         options.plugins,
         "run an analysis plugin after outputs: built-in name or shared-library "
         "path (repeatable)");
+    app.add_option("--plugin-arg",
+                   options.plugin_args,
+                   "raw argument passed to every selected plugin (repeatable; use "
+                   "--plugin-arg=-s when the value starts with a dash)");
+    app.add_option("-s,--plugin-string",
+                   options.plugin_string,
+                   "template string for output plugins (legacy general2 -s)");
+    app.add_option("--file",
+                   options.plugin_file,
+                   "template file for output plugins (legacy general2 -file)");
+    app.add_option("--outfile",
+                   options.plugin_outfile,
+                   "output file for output plugins (legacy general2 -outfile)");
     app.add_flag("--list-plugins",
                  options.list_plugins,
                  "list built-in and discoverable runtime plugins and exit");

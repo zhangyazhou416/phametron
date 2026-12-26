@@ -2,6 +2,8 @@
 
 set(PHAMETRON_PLUGIN_SOURCES
     plugin_manager.cpp
+    general2_plugin.cpp
+    exportres_plugin.cpp
 )
 add_library(phametron_plugin ${PHAMETRON_PLUGIN_SOURCES})
 add_library(phametron::plugin ALIAS phametron_plugin)

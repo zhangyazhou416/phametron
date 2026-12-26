@@ -38,6 +38,18 @@ int run_analysis(const pham_host_v1* host,
                  "plugin=test_runtime_plugin\npulsar=%s\nn=%u\n",
                  dataset->pulsar_name != nullptr ? dataset->pulsar_name : "",
                  dataset->n_toas);
+    std::fprintf(out, "argc=%d\n", host->argc);
+    for (int i = 0; i < host->argc; ++i) {
+        const char* arg =
+            host->argv != nullptr && host->argv[i] != nullptr ? host->argv[i] : "";
+        std::fprintf(out, "argv=%s\n", arg);
+    }
+    if (host->get_parameter != nullptr) {
+        pham_parameter_v1 parameter{};
+        if (host->get_parameter(host->parameter_user_data, "F0", &parameter) != 0) {
+            std::fprintf(out, "F0=%.12Lg is_set=%d\n", parameter.value, parameter.is_set);
+        }
+    }
     for (uint32_t i = 0; i < dataset->n_toas; ++i) {
         const char* site = (dataset->sites != nullptr && dataset->sites[i] != nullptr)
                                ? dataset->sites[i]

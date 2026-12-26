@@ -45,13 +45,130 @@ enum pham_plugin_log_level_v1 {
     PHAM_PLUGIN_LOG_ERROR = 3
 };
 
+/// One numeric model parameter queried through host->get_parameter.
+typedef struct pham_parameter_v1 {
+    long double value;
+    double uncertainty;
+    int32_t is_set;   ///< non-zero when the parameter appears in the model
+    int32_t fit_flag; ///< raw .par fit flag (START/FINISH: 1 = SAT, 2 = BAT)
+} pham_parameter_v1;
+
+/// Optional extended per-TOA snapshot (ABI v1 tail extension). The host
+/// allocates this next to pham_dataset_v1 and points dataset->extras at it;
+/// plugins must check `struct_size` before reading fields and must tolerate
+/// any pointer being nullptr (the corresponding data is unavailable).
+///
+/// Conventions:
+///   - `flag_names`/`flag_values` form a flattened list; `flag_offsets` has
+///     n_toas + 1 entries indexing into them. Names are TEMPO2-style flag
+///     IDs including the leading '-' (e.g. "-f").
+///   - 3-vector arrays (`earth_ssb`, `zenith`, ...) hold n_toas * 3 doubles,
+///     component-major within each TOA: [i*3 + 0..2].
+///   - `shapiro_planet_seconds` holds n_toas * 5 doubles in the order Venus,
+///     Jupiter, Saturn, Uranus, Neptune.
+///   - The `*_seconds` arrays are seconds unless named `*_mjd` (days).
+typedef struct pham_toa_extras_v1 {
+    uint32_t struct_size;
+    uint32_t n_toas;
+
+    /// Per-TOA strings and flags.
+    const char* const* archive; ///< .tim archive/profile name
+    const uint32_t* flag_offsets;
+    const char* const* flag_names;
+    const char* const* flag_values;
+
+    /// High-precision time, phase and residual fields.
+    const long double* sat_mjd;
+    const long double* bat_mjd;  ///< TEMPO2 obsn.bat (pre-Shklovskii)
+    const long double* bbat_mjd; ///< TEMPO2 obsn.bbat
+    const long double* pet_mjd;
+    const long double* torb_seconds;
+    const long double* residual_seconds;
+    const long double* prefit_residual_seconds;
+    const long double* residualtn_seconds;
+    const long double* phase_cycles;
+    const long double* tt_tb_correction_seconds;
+    const long double* ut1_correction_seconds;
+    const long double* roemer_seconds;
+    const int64_t* pulse_number;
+
+    /// Clock correction chain (TEMPO2 obsn.correctionsTT).
+    const uint32_t* clock_step_offsets; ///< n_toas + 1
+    const double* clock_step_corrections;
+    const char* const* clock_step_corrects_to;
+    const double* clock_correction_seconds;
+
+    /// Per-TOA delay and diagnostic fields.
+    const double* error_seconds;
+    const double* error_us; ///< TOA error in microseconds (obsn.toaErr)
+    const double* freq_ssb_hz;
+    const double* einstein_rate;
+    const double* shapiro_sun_seconds;
+    const double* shapiro_planet_seconds;
+    const double* troposphere_seconds;
+    const double* tdis1_seconds;
+    const double* tdis2_seconds;
+    const double* spherical_solar_wind;
+    const double* average_residual_seconds;
+    const double* average_error_seconds;
+
+    /// Geometry / ephemeris state (3-vectors, n_toas * 3).
+    const double* earth_ssb;
+    const double* earth_ssb_velocity;
+    const double* sun_ssb;
+    const double* sun_earth;
+    const double* observatory_earth;
+    const double* site_velocity;
+    const double* zenith;
+    const double* psr_position; ///< PM-propagated unit vector (obsn.psrPos)
+
+    /// TempoNest fitted noise realisations and their 1-sigma errors.
+    const double* tn_red_signal;
+    const double* tn_dm_signal;
+    const double* tn_chrom_signal;
+    const double* swgp_signal;
+    const double* tn_white_signal;
+    const double* tn_red_err;
+    const double* tn_dm_err;
+    const double* tn_chrom_err;
+    const double* swgp_err;
+    const double* tn_white_err;
+} pham_toa_extras_v1;
+
 /// Host-side services available to a plugin. Opaque beyond the fields listed
 /// here; plugins must check `struct_size` before reading optional newer fields.
+/// Fields after `log_user_data` are ABI v1 tail extensions (same ABI version;
+/// older plugins simply ignore them because their struct_size is smaller).
 typedef struct pham_host_v1 {
     uint32_t struct_size;
     uint32_t abi_version;
     void (*log)(void* user_data, int level, const char* message);
     void* log_user_data;
+
+    /// Plugin arguments (the host command line's plugin arguments, in order;
+    /// argv[0] is the first argument, not a program name). May be empty.
+    int32_t argc;
+    const char* const* argv;
+
+    /// Query a numeric model parameter by canonical name (e.g. "F0",
+    /// "PEPOCH", "START"). Returns 1 when found, 0 otherwise.
+    int (*get_parameter)(void* user_data, const char* name, pham_parameter_v1* out);
+    void* parameter_user_data;
+
+    /// Model-level pulsar sky state (TEMPO2 posPulsar / velPulsar):
+    /// position[3] is the unit pointing vector and velocity[3] the proper
+    /// motion in radians per century.
+    void (*get_pulsar_state)(void* user_data, double position[3], double velocity[3]);
+    void* pulsar_state_user_data;
+
+    /// Residual derivative w.r.t. one fit parameter at a TOA (the same
+    /// scaled column value used by the design matrix). Returns 1 when the
+    /// parameter has derivative support, 0 otherwise.
+    int (*get_derivative)(void* user_data,
+                          uint32_t toa_index,
+                          const char* name,
+                          double* value);
+    void* derivative_user_data;
 } pham_host_v1;
 
 /// Read-only snapshot of one pulsar's residuals, built by the host. All arrays
@@ -67,6 +184,9 @@ typedef struct pham_dataset_v1 {
     const double* freq_mhz;
     const int32_t* deleted;
     const char* const* sites; ///< observatory codes (may be nullptr)
+    /// ABI v1 tail extension: optional extended per-TOA snapshot. Nullptr
+    /// when unavailable; check `struct_size` before reading this field.
+    const pham_toa_extras_v1* extras;
 } pham_dataset_v1;
 
 /// Plugin descriptor returned by pham_plugin_entry_v1.
