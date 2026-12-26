@@ -144,6 +144,8 @@ pham -gr splk -f pulsar.par pulsar.tim -g out.ps/cps -reswrite
 pham -gr stridefit2 -f pulsar.par pulsar.tim -start 55264 -end 55291 -dt 10 -width 10 -param F0 -param F1
 # dm：逐 stride 拟合 DM（写 dmvals.dat；-fitf0 同时拟合 F0；扩展 -g device 绘图）
 pham -gr dm -f pulsar.par pulsar.tim -t stride.txt -fitf0
+# simulDM：同时双频（10cm/50cm）DM 列表；可选 -g device 画图
+pham -gr simulDM -f pulsar.par pulsar.tim -g out.ps/cps
 # 说明：-gr 会在 CLI11 解析前把非 pham 选项转发给插件；--plugin-arg 仍可用
 # 轴码：1/2 前/后拟合残差、3 MJD-PEPOCH、4 轨道相位、5 TOA 序号、6 年积日、
 # 7 频率、8 TOA 误差、10 年份、11 仰角、12 圆整 MJD
@@ -212,14 +214,14 @@ pham -f pulsar.par pulsar.tim --plugin /path/to/plugins/my_plugin.so
 `tests/unit/test_plugin.cpp`（CTEST `plugin_runtime`）用 CMake MODULE 目标
 `plugin_test_module.cpp` / `plugin_bad_abi.cpp` 覆盖：内置插件执行、环境变量
 发现、显式路径运行、ABI 不匹配拒绝、缺失插件错误、宿主参数/argv 回调；
-`tests/python/test_cli_plugins.py`（CTEST `cli_plugins`，25 用例）对比
+`tests/python/test_cli_plugins.py`（CTEST `cli_plugins`，26 用例）对比
 `tests/data/golden/g6_plugins/` 中参考 TEMPO2 生成的 general2（minimal / 时钟链 /
 TempoNest 噪声 token）、exportres、matrix（result 1/2/3、nofit、global 多脉冲星
 逐字节）、add_pulseNumber（withpn.tim）、storeTNDM（tndm_offset.txt/tndm.tim）、
 flagOutliers（sigma30/refit 输出 TIM 逐字节）、autoDM（dt20/dt40 mode2 网格行）、
 averageData（stride/autoblock/blockInterval/fitf0 的 avpts.tim + short.tim/
 stride*.res/stride 诊断，见 #65/#66）、fixData（表与 fixData.tim 逐字节）、
-angle（angles 逐字节）、stridefit2（stridefit.out 字段容差）、dm（dmvals.dat 字段一致，含参考 TOA 累加 quirk）输出，并覆盖模板命令、`--plugin-arg`、参考式 `-gr` 参数透传、导数 token、
+angle（angles 逐字节）、stridefit2（stridefit.out 字段容差）、dm（dmvals.dat 字段一致，含参考 TOA 累加 quirk）、simulDM（stdout 逐字符）输出，并覆盖模板命令、`--plugin-arg`、参考式 `-gr` 参数透传、导数 token、
 `-pnadd` 清理、JSON stdout 策略、`-gr` 映射/错误路径与图形插件 PostScript 生成
 （`plotMany`/`plk`/`quickplot`/`splk` 支持参考式参数透传、常用轴码、overlay 与 `.res` 输出；交互菜单与点位编辑仍未移植，见 DEVIATIONS #67）。
 `tests/python/test_python_bindings.py`（12 用例）另覆盖 Python 预处理、GLS、

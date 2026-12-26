@@ -779,6 +779,8 @@ PluginManager::PluginManager()
     builtin_order_.push_back("stridefit2");
     builtins_["dm"] = &plugin_builtins::dm_descriptor();
     builtin_order_.push_back("dm");
+    builtins_["simulDM"] = &plugin_builtins::simul_dm_descriptor();
+    builtin_order_.push_back("simulDM");
     builtins_["grTemplate"] = &plugin_builtins::gr_template_descriptor();
     builtin_order_.push_back("grTemplate");
     builtins_["plotMany"] = &plugin_builtins::plot_many_descriptor();

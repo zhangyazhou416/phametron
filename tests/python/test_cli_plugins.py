@@ -890,6 +890,37 @@ class CliPluginTests(unittest.TestCase):
                 read_lines(GOLDEN / "g6_plugins" / "ref_dm_clocks_dmvals.dat"),
             )
 
+    def test_simul_dm_matches_reference(self) -> None:
+        fixture = GOLDEN / "g3_clocks"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            par = tmp_path / "minimal.par"
+            shutil.copyfile(fixture / "minimal.par", par)
+            (tmp_path / "minimal.tim").write_text(
+                "FORMAT 1\n"
+                "h0.rf 2500.000 57753.950000000000 10.0 gbt\n"
+                "l0.rf 700.000 57753.950010000000 10.0 gbt\n"
+                "h1.rf 2500.000 57754.500000000000 10.0 gbt\n"
+                "l1.rf 700.000 57754.500010000000 10.0 gbt\n"
+                "h2.rf 2500.000 57755.250000000000 10.0 gbt\n"
+                "l2.rf 700.000 57755.250010000000 10.0 gbt\n"
+                "h3.rf 2500.000 57756.100000000000 10.0 gbt\n"
+                "l3.rf 700.000 57756.100010000000 10.0 gbt\n"
+            )
+            result = run_pham(
+                "-gr",
+                "simulDM",
+                "-f",
+                str(par),
+                str(tmp_path / "minimal.tim"),
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                result.stdout,
+                (GOLDEN / "g6_plugins" / "ref_simulDM_clocks.txt").read_text(),
+            )
+
     def test_graphical_plugin_mapping_errors_and_template(self) -> None:
         fixture = GOLDEN / "g3_clocks"
         with tempfile.TemporaryDirectory() as tmp:

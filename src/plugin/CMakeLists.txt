@@ -14,6 +14,7 @@ set(PHAMETRON_PLUGIN_SOURCES
     fix_data_plugin.cpp
     stridefit2_plugin.cpp
     dm_plugin.cpp
+    simul_dm_plugin.cpp
     gr_template_plugin.cpp
     graphical_plugins.cpp
 )

@@ -139,7 +139,7 @@ int prepare_run(Options& options)
             !options.gr_plugin.empty() ? options.gr_plugin : options.gr2_plugin;
         static const char* const kGraphicalPlugins[] = {
             "autoDM",    "averageData", "angle",      "fixData",    "plotMany", "plk",
-            "quickplot", "splk",        "grTemplate", "stridefit2", "dm",
+            "quickplot", "splk",        "grTemplate", "stridefit2", "dm",       "simulDM",
         };
         bool supported = false;
         for (const char* candidate : kGraphicalPlugins) {
@@ -149,14 +149,14 @@ int prepare_run(Options& options)
             }
         }
         if (!supported) {
-            std::fprintf(
-                stderr,
-                "pham: -gr/-gr2 %s: legacy TEMPO2 graphical plugin is "
-                "not supported; supported built-ins: autoDM, "
-                "averageData, angle, fixData, plotMany, plk, "
-                "quickplot, splk, grTemplate, stridefit2, dm (or use --plugin NAME|PATH "
-                "with --plugin-arg)\n",
-                name.c_str());
+            std::fprintf(stderr,
+                         "pham: -gr/-gr2 %s: legacy TEMPO2 graphical plugin is "
+                         "not supported; supported built-ins: autoDM, "
+                         "averageData, angle, fixData, plotMany, plk, "
+                         "quickplot, splk, grTemplate, stridefit2, dm, simulDM (or use "
+                         "--plugin NAME|PATH "
+                         "with --plugin-arg)\n",
+                         name.c_str());
             return 2;
         }
         PHAMETRON_LOG_INFO("cli",

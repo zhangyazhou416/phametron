@@ -95,6 +95,7 @@ int main()
         bool has_fix_data = false;
         bool has_stridefit2 = false;
         bool has_dm = false;
+        bool has_simul_dm = false;
         bool has_plot_many = false;
         bool has_plk = false;
         bool has_splk = false;
@@ -141,6 +142,9 @@ int main()
             if (info.name == "dm" && info.builtin) {
                 has_dm = true;
             }
+            if (info.name == "simulDM" && info.builtin) {
+                has_simul_dm = true;
+            }
             if (info.name == "plotMany" && info.builtin) {
                 has_plot_many = true;
             }
@@ -165,6 +169,7 @@ int main()
         CHECK(has_fix_data);
         CHECK(has_stridefit2);
         CHECK(has_dm);
+        CHECK(has_simul_dm);
         CHECK(has_plot_many);
         CHECK(has_plk);
         CHECK(has_splk);
@@ -181,6 +186,7 @@ int main()
         CHECK(manager.has("fixData"));
         CHECK(manager.has("stridefit2"));
         CHECK(manager.has("dm"));
+        CHECK(manager.has("simulDM"));
         CHECK(manager.has("plotMany"));
         CHECK(manager.has("plk"));
         CHECK(manager.has("quickplot"));
