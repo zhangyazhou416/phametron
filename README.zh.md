@@ -28,7 +28,7 @@ golden 基准逐一对拍验证。
 ```bash
 export PHAMETRON=$PWD/config        # 构建树内运行
 cmake --preset debug && cmake --build --preset debug -j
-ctest --preset debug          # 10/10 单元测试
+ctest --preset debug          # 全部单元 + golden + 插件 + Python 测试
 ```
 
 Presets：`debug` / `release` / `asan`（ASan+UBSan）。第三方库全部源码入树
@@ -80,6 +80,19 @@ pham -v && pham -f pulsar.par observations.tim -n
 ```
 
 ## 用法
+
+也提供 Python 绑定（`import phametron`，C ABI + ctypes，见
+[docs/PYTHON.md](docs/PYTHON.md)）：
+
+```python
+import phametron
+s = phametron.load_session("pulsar.par", "observations.tim")
+s.compute_residuals()
+print(s.residuals().rms_us)
+s.fit()
+s.write_par("postfit.par")
+```
+
 
 ```bash
 # TEMPO2 兼容核心：
@@ -159,7 +172,7 @@ TOA #4  site=coe  sat=55276.6105273902  freq=1400.000000 MHz  err=13.750000 us
 ## 测试与回归
 
 ```bash
-ctest --preset debug              # 9/9 单元测试（日志/时间/参数/读取器/流水线/拟合）
+ctest --preset debug              # 全部单元 + golden + 插件 + Python 测试
 ```
 
 数值验收靠 golden 对拍套件（`tests/golden/`）：G1–G8 每组把一个功能域钉死在

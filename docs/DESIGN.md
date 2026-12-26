@@ -604,7 +604,7 @@ RTLD_GLOBAL)` → `dlsym("plugVersionCheck")` 字符串比对版本 → 入口
 |----|----------|------|------|
 | L1 编译期注册表 | 新参数/二元模型/噪声/约束/相位延迟组件 | 各 Registry + 实现文件一行注册，类型安全，框架零改动 | 已落地（参数/二元模型/组件注册表） |
 | L2 库 API | 分析工具（谱估计、模拟、批处理） | 直接链接 phametron_* 目标 + 公共头 | M4 起持续充实 |
-| L3 CLI + Python 绑定 | 交互 GUI（plk 用例）、脚本、可视化 | pybind11；PGPLOT 绘图为库内 plot 模块（`third_party/pgplot` vendored，离线编译） | M5 |
+| L3 CLI + Python 绑定 | 交互 GUI（plk 用例）、脚本、可视化 | 自有 C ABI（`bindings/python/phametron_capi.h`）+ 纯标准库 ctypes 包 `phametron`（离线优先，不依赖 pybind11/Python 开发头文件）；PGPLOT 绘图为库内 plot 模块（`third_party/pgplot` vendored，离线编译） | 已落地（M5z，docs/PYTHON.md，DEVIATIONS #61） |
 | L4 运行期分析插件（可选） | 输出/分析/统计类插件 | 自有 C ABI：`include/phametron/plugin/plugin_api.h` + `phametron::plugin` 管理器；`dlopen(..., RTLD_NOW\|RTLD_LOCAL)`，入口 `pham_plugin_entry_v1(uint32_t)`，只传不透明 host、值快照 `pham_dataset_v1` 和纯 C 回调表 | 已落地（M5z，DEVIATIONS #59） |
 
 **L4 规则与约束**

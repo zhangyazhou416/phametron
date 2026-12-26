@@ -30,7 +30,7 @@ tables). PHAMETRON locates it through `$PHAMETRON`:
 ```bash
 export PHAMETRON=$PWD/config        # build-tree runs
 cmake --preset debug && cmake --build --preset debug -j
-ctest --preset debug          # 10/10 unit tests
+ctest --preset debug          # all unit + golden + plugin + Python tests
 ```
 
 Presets: `debug` / `release` / `asan` (ASan+UBSan). Vendored third-party code
@@ -84,6 +84,19 @@ pham -v && pham -f pulsar.par observations.tim -n
 ```
 
 ## Usage
+
+Python bindings are available too (`import phametron` — C ABI + ctypes,
+see [docs/PYTHON.md](docs/PYTHON.md)):
+
+```python
+import phametron
+s = phametron.load_session("pulsar.par", "observations.tim")
+s.compute_residuals()
+print(s.residuals().rms_us)
+s.fit()
+s.write_par("postfit.par")
+```
+
 
 ```bash
 # TEMPO2-compatible core:
@@ -166,7 +179,7 @@ TOA #4  site=coe  sat=55276.6105273902  freq=1400.000000 MHz  err=13.750000 us
 ## Testing & regression
 
 ```bash
-ctest --preset debug              # 9/9 unit tests (log/time/params/readers/pipeline/fit)
+ctest --preset debug              # all unit + golden + plugin + Python tests
 ```
 
 Numerical acceptance is the golden regression suite (`tests/golden/`): each

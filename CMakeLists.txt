@@ -36,6 +36,7 @@ include(CTest)
 # ---------------------------------------------------------------------------
 option(BUILD_SHARED_LIBS             "Build shared libraries instead of static libraries" OFF)
 option(PHAMETRON_USE_SYSTEM_DEPS     "Prefer system libraries over vendored third_party/" OFF)
+option(PHAMETRON_BUILD_PYTHON        "Build the C ABI library + ctypes Python bindings" ON)
 option(PHAMETRON_BUILD_TESTS         "Build unit and regression tests" ON)
 option(PHAMETRON_ENABLE_SANITIZERS   "Enable ASan + UBSan (GCC/Clang)" OFF)
 
@@ -63,6 +64,7 @@ set(BUILD_TESTING "${_PHAMETRON_BUILD_TESTING}")
 #   -> io (par/tim readers) -> pipeline (stages, trace) -> apps (pham CLI)
 # ---------------------------------------------------------------------------
 add_subdirectory(src)
+add_subdirectory(bindings)
 add_subdirectory(apps)
 
 if(PHAMETRON_BUILD_TESTS)

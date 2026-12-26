@@ -1,6 +1,6 @@
 # TEMPO2 功能对齐清单（PARITY）
 
-状态：v1（2026-12-22）；v2（2026-12-25，补 M5w–M5y 落地状态与 §13 剩余差距规划）；v3（2026-12-26，M5z 侧输出/插件/CLI 环境变量收尾）
+状态：v1（2026-12-22）；v2（2026-12-25，补 M5w–M5y 落地状态与 §13 剩余差距规划）；v3（2026-12-26，M5z 侧输出/插件/CLI 环境变量收尾）；v4（2026-12-26，Python 绑定）
 配套文档：[DESIGN.md](DESIGN.md)（结构设计）。本文回答一个问题：
 **"与 TEMPO2 功能一致"具体指什么**——逐功能域盘点 TEMPO2 的现状，
 给出 Phametron 的结构落点与验收方式。对拍标准贯穿全文：
@@ -207,8 +207,9 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 **Phametron 扩展**（长选项）：`--log-level`、`--print-pipeline`、`--strict-par`、
 `--trace <toa>`（单 TOA 全链路追踪，学习与调试主工具，见 DESIGN.md §15）、
 `--format json|text`（输出）、`--plugin NAME|PATH`、`--plugin-dir DIR`、
-`--list-plugins`（自有 C ABI 分析插件，见 DESIGN.md §16 / DEVIATIONS #59）等，
-不与兼容集冲突。
+`--list-plugins`（自有 C ABI 分析插件，见 DESIGN.md §16 / DEVIATIONS #59）、
+Python 绑定 `import phametron`（`bindings/python`，C ABI + ctypes，见
+docs/PYTHON.md / DEVIATIONS #61）等，不与兼容集冲突。
 
 ## 10. golden 对拍基准组（tests/golden/）
 
@@ -223,6 +224,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | G7 global | 双脉冲星全局拟合、台站全局参数 | ✅ M5m（g7_global/：两脉冲星 + 全局 F0，F0 逐位一致、F1 机器精度、误差 10 位一致；CTEST test_global） |
 | G8 output | residuals/new.par/polyco/pred 文件逐值 | ✅（residuals/out.tim M5c；polyco M5l：g8_polyco/ 头字段与 rphase 逐位一致，系数至舍入底；pred M5s：g8_pred/ RMS/MAV 一致，系数段尺度 <1e-17；M5z 侧输出 g6_outputs/：ifunc.dat/clockOffset.dat/telescopeXYZ.dat/<PSR>.dm/.cm、global_covar.cvm/aplus_across.cvm、TempoNest meta、adesign/awhite/cvm.matrix，DEVIATIONS #58） |
 | Plugin runtime | C ABI v1 动态分析插件、内置插件、ABI 校验 | ✅（`phametron::plugin`；CLI `--plugin`/`--plugin-dir`/`--list-plugins`；test_plugin：内置 residuals_csv/residual_stats、PHAM_PLUGIN_PATH 发现、显式路径、坏 ABI/缺失插件错误；DEVIATIONS #59） |
+| Python bindings | `phametron` 包：par/tim、残差、设计矩阵、拟合、输出；C ABI + ctypes | ✅（`PHAMETRON_BUILD_PYTHON=ON` 默认；`bindings/python`；test_python_bindings.py 6 测试；DEVIATIONS #61） |
 
 生成方式：用系统 TEMPO2 对 `tests/golden/data/` 跑出基准（脚本入库，可重生成）；
 比对工具逐值断言 < 1e-15，不一致者进 `docs/DEVIATIONS.md` 书面记录。
