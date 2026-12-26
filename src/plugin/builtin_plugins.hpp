@@ -28,7 +28,22 @@ const pham_plugin_v1& flag_outliers_descriptor();
 /// TEMPO2 autoDM-compatible DMMODEL grid writer.
 const pham_plugin_v1& auto_dm_descriptor();
 
-/// TEMPO2 averageData-compatible avpts.tim writer (partial port).
+/// TEMPO2 averageData-compatible avpts.tim writer (full per-stride port).
 const pham_plugin_v1& average_data_descriptor();
+
+/// TEMPO2 angle plugin: pairwise angular separations (angles file).
+const pham_plugin_v1& angle_descriptor();
+
+/// TEMPO2 fixData plugin (plot 1 core: EFAC table + fixData.tim).
+const pham_plugin_v1& fix_data_descriptor();
+
+/// TEMPO2 grTemplate graphical plugin (standard fit already performed by CLI).
+const pham_plugin_v1& gr_template_descriptor();
+
+/// TEMPO2 graphical plot plugins (non-interactive PGPLOT subsets).
+const pham_plugin_v1& plot_many_descriptor();
+const pham_plugin_v1& plk_descriptor();
+const pham_plugin_v1& quickplot_descriptor();
+const pham_plugin_v1& splk_descriptor();
 
 } // namespace phametron::plugin_builtins

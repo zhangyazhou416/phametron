@@ -604,8 +604,8 @@ RTLD_GLOBAL)` → `dlsym("plugVersionCheck")` 字符串比对版本 → 入口
 |----|----------|------|------|
 | L1 编译期注册表 | 新参数/二元模型/噪声/约束/相位延迟组件 | 各 Registry + 实现文件一行注册，类型安全，框架零改动 | 已落地（参数/二元模型/组件注册表） |
 | L2 库 API | 分析工具（谱估计、模拟、批处理） | 直接链接 phametron_* 目标 + 公共头 | M4 起持续充实 |
-| L3 CLI + Python 绑定 | 交互 GUI（plk 用例）、脚本、可视化 | 自有 C ABI（`bindings/python/phametron_capi.h`）+ 纯标准库 ctypes 包 `phametron`（离线优先，不依赖 pybind11/Python 开发头文件）；含 TOA 预处理方法与插件调用/列表；PGPLOT 绘图为库内 plot 模块（`third_party/pgplot` vendored，离线编译） | 已落地（M5z，docs/PYTHON.md，DEVIATIONS #61/#65） |
-| L4 运行期分析插件（可选） | 输出/分析/统计类插件 | 自有 C ABI：`include/phametron/plugin/plugin_api.h` + `phametron::plugin` 管理器；`dlopen(..., RTLD_NOW\|RTLD_LOCAL)`，入口 `pham_plugin_entry_v1(uint32_t)`，只传不透明 host（日志/argv/参数/天空状态/导数/重拟合/写 par/autoDM/多 flag tim 编辑/批处理回调）、值快照 `pham_dataset_v1` + 扩展 `pham_toa_extras_v1`/`pham_fit_info_v1` 和纯 C 回调表 | 已落地（M5z，DEVIATIONS #59/#63/#64/#65；已移植 general2/exportres/matrix/add_pulseNumber/storeTNDM/flagOutliers/autoDM/averageData） |
+| L3 CLI + Python 绑定 | 交互 GUI（plk 用例）、脚本、可视化 | 自有 C ABI（`bindings/python/phametron_capi.h`）+ 纯标准库 ctypes 包 `phametron`（离线优先，不依赖 pybind11/Python 开发头文件）；含 TOA 预处理、插件调用/捕获/目录、GLS、GlobalSession 多脉冲星联合拟合；PGPLOT 绘图为库内 plot 模块（`third_party/pgplot` vendored，离线编译） | 已落地（M5z，docs/PYTHON.md，DEVIATIONS #61/#65/#66） |
+| L4 运行期分析插件（可选） | 输出/分析/统计类插件 | 自有 C ABI：`include/phametron/plugin/plugin_api.h` + `phametron::plugin` 管理器；`dlopen(..., RTLD_NOW\|RTLD_LOCAL)`，入口 `pham_plugin_entry_v1(uint32_t)`，只传不透明 host（日志/argv/参数/天空状态/导数/重拟合/写 par/autoDM/averageData stride/多 flag tim 编辑/批处理回调）、值快照 `pham_dataset_v1` + 扩展 `pham_toa_extras_v1`/`pham_fit_info_v1` 和纯 C 回调表 | 已落地（M5z，DEVIATIONS #59/#63/#64/#65/#66；已移植 general2/exportres/matrix/add_pulseNumber/storeTNDM/flagOutliers/autoDM/averageData/angle/fixData/grTemplate/plotMany/plk/quickplot/splk） |
 
 **L4 规则与约束**
 
@@ -615,7 +615,8 @@ RTLD_GLOBAL)` → `dlsym("plugVersionCheck")` 字符串比对版本 → 入口
   `nullptr`。
 - 边界上只有 POD / 指针 / 长度：`pham_host_v1`（日志、插件 argv、参数查询、
   天空状态、设计矩阵导数、单/多 flag TIM 编辑、重拟合、写 par、autoDM 网格服务、
-  多脉冲星批处理位置/总数）、`pham_dataset_v1`（pulsar 名 + SAT/BAT/残差/误差/
+  averageData 逐 stride 读取/重定历元/拟合/伪 TOA 迭代、多脉冲星批处理位置/总数）、
+  `pham_dataset_v1`（pulsar 名 + SAT/BAT/残差/误差/
   频率/删除标记/台站数组）与其尾部扩展
   `pham_toa_extras_v1`（flags、高精度时间/相位/pulseN、时钟链、延迟分量、几何
   向量、TempoNest 信号/误差）和 `pham_fit_info_v1`（协方差与 matrix 显示标签）；
@@ -631,9 +632,13 @@ RTLD_GLOBAL)` → `dlsym("plugVersionCheck")` 字符串比对版本 → 入口
   矩阵，`-result`/`-tol`/`-param`）、`add_pulseNumber`（`withpn.tim`）、
   `storeTNDM`（`tndm_offset.txt`/`tndm.tim`）、`flagOutliers`（两遍离群检测、
   可选临时删除+宿主重拟合、写标记 TIM）、`autoDM`（`DMMODEL`/`DMOFF` 网格 par）、
-  `averageData`（部分移植：`avpts.tim` 步长平均，见 DEVIATIONS #65）。CLI 用
-  `--list-plugins` 列出，`--plugin NAME|PATH` 在输出完成后运行（可重复）；插件参数
-  经 `--plugin-arg` 或兼容旗标 `-s`/`-file`/`-outfile` 传入 `host->argc/argv`。
+  `averageData`（完整逐 stride 移植：重读/重定历元/拟合/伪 TOA 迭代 + 诊断文件）、
+  `angle`（脉冲星两两角距）、`fixData`（plot 1 结构函数/EFAC 表 + `fixData.tim`）、
+  `grTemplate`、`plotMany`/`plk`/`quickplot`/`splk`（非交互 PGPLOT 子集，
+  `plot_multi_residuals` 多面板绘制）。CLI 用 `--list-plugins` 列出，
+  `--plugin NAME|PATH` 在输出完成后运行（可重复）；`-gr/-gr2` 将上述图形插件名
+  映射为内置插件；插件参数经 `--plugin-arg` 或兼容旗标 `-s`/`-file`/`-outfile`
+  传入 `host->argc/argv`。
 - TEMPO2 的 `.t2` 插件不兼容其 `pulsar*` ABI：发现时明确告警跳过；需要时通过
   独立进程调用 legacy `tempo2` 或把插件源码迁移到 L1/L4。
 - 当前 L4 仅覆盖**分析/输出插件**；参数/延迟/拟合列等物理扩展仍走 L1 注册表
@@ -641,10 +646,12 @@ RTLD_GLOBAL)` → `dlsym("plugVersionCheck")` 字符串比对版本 → 入口
 
 TEMPO2 插件迁移路线：general2 / exportres / matrix / add_pulseNumber /
 storeTNDM → 已作为内置插件落地（DEVIATIONS #63/#64）；flagOutliers / autoDM /
-averageData（部分移植）→ 第三批落地（DEVIATIONS #65，宿主提供重拟合/写 par/
-autoDM/多 flag TIM 编辑/批处理回调，Python 绑定也可调用）；efacEquad / glitch /
-cholesky / spectralModel 等待后续批次（部分计算核心已有库 API，可包装为内置插件
-或 C ABI）；plk→Python 绑定 GUI；splug→Session TOA 选择器。
+averageData（完整）→ 第三批落地（DEVIATIONS #65/#66，宿主提供重拟合/写 par/
+autoDM/averageData stride/多 flag TIM 编辑/批处理回调，Python 绑定也可调用）；
+angle/fixData(plot1)/grTemplate/plotMany/plk/quickplot/splk（非交互子集）→ 第四批
+落地（DEVIATIONS #66）；efacEquad / glitch / dm / calcDMe / addRed / simulDM /
+谱与协方差族 / GW 探测族等待后续批次（部分计算核心已有库 API，可包装为内置插件
+或 C ABI）；交互式 plk/quickplot GUI 菜单与事件循环、splug→Session 选择器待后续。
 作者指南见 [PLUGINS.md](PLUGINS.md)。
 
 放弃 TEMPO2 dlopen ABI 的理由一句话：其历史效果是把上帝对象焊死在 API 上；本项目

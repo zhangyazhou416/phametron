@@ -38,8 +38,11 @@ __all__ = [
     "Residuals",
     "DesignMatrix",
     "FitResult",
+    "GlobalFitResult",
     "Session",
+    "GlobalSession",
     "load_session",
+    "load_global_session",
     "list_plugins",
     "set_runtime_data",
     "version",
@@ -244,6 +247,15 @@ _lib.pham_session_fit.argtypes = [
     ctypes.c_char_p,
     ctypes.c_size_t,
 ]
+_lib.pham_session_fit_gls.restype = ctypes.c_int
+_lib.pham_session_fit_gls.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_char_p,
+    ctypes.c_int32,
+    ctypes.c_int32,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
 _lib.pham_session_fit_nparams.restype = ctypes.c_uint32
 _lib.pham_session_fit_nparams.argtypes = [ctypes.c_void_p]
 _lib.pham_session_fit_chi_squared.restype = ctypes.c_double
@@ -314,6 +326,14 @@ for _name in (
     _fn = getattr(_lib, _name)
     _fn.restype = ctypes.c_int
     _fn.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
+_lib.pham_session_set_dm_file.restype = ctypes.c_int
+_lib.pham_session_set_dm_file.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_char_p,
+    ctypes.c_int32,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
 _lib.pham_session_simulate.restype = ctypes.c_int
 _lib.pham_session_simulate.argtypes = [
     ctypes.c_void_p,
@@ -344,6 +364,128 @@ _lib.pham_session_run_plugin.argtypes = [
     ctypes.c_char_p,
     ctypes.POINTER(ctypes.c_char_p),
     ctypes.c_uint32,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_session_run_plugin_ex.restype = ctypes.c_int
+_lib.pham_session_run_plugin_ex.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_char_p,
+    ctypes.c_char_p,
+    ctypes.POINTER(ctypes.c_char_p),
+    ctypes.c_uint32,
+    ctypes.POINTER(ctypes.c_char_p),
+    ctypes.c_uint32,
+    ctypes.c_int32,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+    ctypes.POINTER(ctypes.c_size_t),
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_global_session_new.restype = ctypes.c_void_p
+_lib.pham_global_session_new.argtypes = []
+_lib.pham_global_session_free.restype = None
+_lib.pham_global_session_free.argtypes = [ctypes.c_void_p]
+_lib.pham_global_session_add_pulsar.restype = ctypes.c_int
+_lib.pham_global_session_add_pulsar.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_char_p,
+    ctypes.c_char_p,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_global_session_load_global_par.restype = ctypes.c_int
+_lib.pham_global_session_load_global_par.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_char_p,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_global_session_compute_residuals.restype = ctypes.c_int
+_lib.pham_global_session_compute_residuals.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_global_session_fit.restype = ctypes.c_int
+_lib.pham_global_session_fit.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_int32,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_global_session_num_pulsars.restype = ctypes.c_uint32
+_lib.pham_global_session_num_pulsars.argtypes = [ctypes.c_void_p]
+_lib.pham_global_session_pulsar_name.restype = ctypes.c_char_p
+_lib.pham_global_session_pulsar_name.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+_lib.pham_global_session_fit_nparams.restype = ctypes.c_uint32
+_lib.pham_global_session_fit_nparams.argtypes = [ctypes.c_void_p]
+_lib.pham_global_session_fit_label.restype = ctypes.c_char_p
+_lib.pham_global_session_fit_label.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+_lib.pham_global_session_fit_is_global.restype = ctypes.c_int32
+_lib.pham_global_session_fit_is_global.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+_lib.pham_global_session_fit_update.restype = ctypes.c_double
+_lib.pham_global_session_fit_update.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+_lib.pham_global_session_fit_uncertainty.restype = ctypes.c_double
+_lib.pham_global_session_fit_uncertainty.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+_lib.pham_global_session_fit_chi_squared.restype = ctypes.c_double
+_lib.pham_global_session_fit_chi_squared.argtypes = [ctypes.c_void_p]
+_lib.pham_global_session_get_covariance.restype = ctypes.c_int
+_lib.pham_global_session_get_covariance.argtypes = [
+    ctypes.c_void_p,
+    ctypes.POINTER(ctypes.c_double),
+    ctypes.c_uint32,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_global_session_num_parameters.restype = ctypes.c_uint32
+_lib.pham_global_session_num_parameters.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+_lib.pham_global_session_parameter_name.restype = ctypes.c_char_p
+_lib.pham_global_session_parameter_name.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_uint32,
+    ctypes.c_uint32,
+]
+_lib.pham_global_session_toa_site.restype = ctypes.c_char_p
+_lib.pham_global_session_toa_site.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_uint32,
+    ctypes.c_uint32,
+]
+_lib.pham_global_session_get_parameter.restype = ctypes.c_int
+_lib.pham_global_session_get_parameter.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_uint32,
+    ctypes.c_char_p,
+    ctypes.POINTER(ctypes.c_double),
+    ctypes.POINTER(ctypes.c_double),
+    ctypes.POINTER(ctypes.c_int32),
+    ctypes.POINTER(ctypes.c_int32),
+    ctypes.POINTER(ctypes.c_int32),
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_global_session_write_par.restype = ctypes.c_int
+_lib.pham_global_session_write_par.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_uint32,
+    ctypes.c_char_p,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_global_session_num_toas.restype = ctypes.c_uint32
+_lib.pham_global_session_num_toas.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+_lib.pham_global_session_get_results.restype = ctypes.c_int
+_lib.pham_global_session_get_results.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_uint32,
+    ctypes.POINTER(ctypes.c_double),
+    ctypes.POINTER(ctypes.c_double),
+    ctypes.POINTER(ctypes.c_double),
+    ctypes.POINTER(ctypes.c_double),
+    ctypes.POINTER(ctypes.c_double),
+    ctypes.POINTER(ctypes.c_int32),
     ctypes.c_char_p,
     ctypes.c_size_t,
 ]
@@ -770,6 +912,60 @@ class Session:
             covariance=covariance,
         )
 
+    def fit_gls(
+        self,
+        covariance_file: str,
+        rescale: bool = True,
+        apply: bool = True,
+    ) -> FitResult:
+        """Generalised least squares fit using a -dcf/-chol covariance file."""
+        handle = self._require()
+        err = _error_buffer()
+        status = _lib.pham_session_fit_gls(
+            handle,
+            os.fspath(covariance_file).encode("utf-8"),
+            1 if rescale else 0,
+            1 if apply else 0,
+            err,
+            _ERR_LEN,
+        )
+        _check(status, err)
+        nparams = int(_lib.pham_session_fit_nparams(handle))
+        labels: List[str] = []
+        counters: List[int] = []
+        for j in range(nparams):
+            raw = _lib.pham_session_design_label(handle, j)
+            labels.append(raw.decode("utf-8") if raw else "")
+            counters.append(int(_lib.pham_session_design_counter(handle, j)))
+        updates = [
+            float(_lib.pham_session_fit_update(handle, j)) for j in range(nparams)
+        ]
+        uncertainties = [
+            float(_lib.pham_session_fit_uncertainty(handle, j))
+            for j in range(nparams)
+        ]
+        covariance: Optional[List[List[float]]] = None
+        if nparams > 0:
+            err_cov = _error_buffer()
+            flat = (ctypes.c_double * (nparams * nparams))()
+            status_cov = _lib.pham_session_get_covariance(
+                handle, flat, nparams * nparams, err_cov, _ERR_LEN
+            )
+            if status_cov == 0:
+                covariance = [
+                    list(flat[i * nparams : (i + 1) * nparams])
+                    for i in range(nparams)
+                ]
+        chi_squared = float(_lib.pham_session_fit_chi_squared(handle))
+        return FitResult(
+            labels=labels,
+            counters=counters,
+            updates=updates,
+            uncertainties=uncertainties,
+            chi_squared=chi_squared,
+            covariance=covariance,
+        )
+
     # --- preprocessing (library toa_selection / update_epoch) ------------
     def _token_preprocess(self, fn, tokens: Sequence[object]) -> "Session":
         values = _normalize_flag_tokens(tokens)
@@ -810,6 +1006,19 @@ class Session:
         """Apply a PASS/REJECT selection file (CLI -select)."""
         return self._path_preprocess(_lib.pham_session_select_file, path)
 
+    def set_dm_file(self, path: str, trim_only: bool = False) -> "Session":
+        """Apply -setdm: add per-TOA -dm flags / trim from an MJD DM table."""
+        err = _error_buffer()
+        status = _lib.pham_session_set_dm_file(
+            self._require(),
+            os.fspath(path).encode("utf-8"),
+            1 if trim_only else 0,
+            err,
+            _ERR_LEN,
+        )
+        _check(status, err)
+        return self
+
     def simulate(self, amplitude: float) -> "Session":
         """Add amplitude/86400*sin(0.003*SAT) days to every TOA SAT."""
         err = _error_buffer()
@@ -843,32 +1052,86 @@ class Session:
         return self
 
     # --- plugins ----------------------------------------------------------
+    def _run_plugin_common(
+        self,
+        name: str,
+        args: Optional[Sequence[str]],
+        output_dir: str,
+        plugin_dirs: Optional[Sequence[str]],
+        capture: bool,
+    ):
+        values = [str(arg) for arg in (args or [])]
+        array, keep = _string_array(values)
+        dirs = [os.fspath(directory) for directory in (plugin_dirs or [])]
+        dir_array, keep_dirs = _string_array(dirs)
+        err = _error_buffer()
+        out_len = ctypes.c_size_t(0)
+        if capture:
+            capacity = 4 * 1024 * 1024
+            buffer = ctypes.create_string_buffer(capacity)
+            status = _lib.pham_session_run_plugin_ex(
+                self._require(),
+                name.encode("utf-8"),
+                os.fspath(output_dir).encode("utf-8"),
+                array,
+                len(values),
+                dir_array,
+                len(dirs),
+                1,
+                ctypes.cast(buffer, ctypes.c_char_p),
+                capacity,
+                ctypes.byref(out_len),
+                err,
+                _ERR_LEN,
+            )
+            _check(status, err)
+            return buffer.value.decode("utf-8", errors="replace")
+        status = _lib.pham_session_run_plugin_ex(
+            self._require(),
+            name.encode("utf-8"),
+            os.fspath(output_dir).encode("utf-8"),
+            array,
+            len(values),
+            dir_array,
+            len(dirs),
+            0,
+            None,
+            0,
+            ctypes.byref(out_len),
+            err,
+            _ERR_LEN,
+        )
+        _check(status, err)
+        return None
+
     def run_plugin(
         self,
         name: str,
         args: Optional[Sequence[str]] = None,
         output_dir: str = ".",
+        plugin_dirs: Optional[Sequence[str]] = None,
     ) -> "Session":
         """Run an analysis plugin (built-in name or shared-library path).
 
         The plugin receives the session's current model/TOA/residual snapshot
         and writes its files into `output_dir`; `args` are raw plugin tokens
         (for example ``["-s", "{SAT} {post}\\n", "-outfile", "out.txt"]``).
+        `plugin_dirs` adds search directories (like --plugin-dir).
         """
-        values = [str(arg) for arg in (args or [])]
-        array, keep = _string_array(values)
-        err = _error_buffer()
-        status = _lib.pham_session_run_plugin(
-            self._require(),
-            name.encode("utf-8"),
-            os.fspath(output_dir).encode("utf-8"),
-            array,
-            len(values),
-            err,
-            _ERR_LEN,
-        )
-        _check(status, err)
+        self._run_plugin_common(name, args, output_dir, plugin_dirs, False)
         return self
+
+    def run_plugin_capture(
+        self,
+        name: str,
+        args: Optional[Sequence[str]] = None,
+        output_dir: str = ".",
+        plugin_dirs: Optional[Sequence[str]] = None,
+    ) -> str:
+        """Like run_plugin, returning the plugin's captured stdout text."""
+        return str(
+            self._run_plugin_common(name, args, output_dir, plugin_dirs, True)
+        )
 
     def write_par(self, path: str) -> "Session":
         err = _error_buffer()
@@ -900,10 +1163,237 @@ class Session:
         _check(status, err)
         return self
 
-    def write_side_outputs(self) -> "Session":
+    def write_side_outputs(self, output_dir: Optional[str] = None) -> "Session":
+        old_cwd: Optional[str] = None
+        if output_dir is not None:
+            old_cwd = os.getcwd()
+            os.chdir(os.fspath(output_dir))
+        try:
+            err = _error_buffer()
+            status = _lib.pham_session_write_side_outputs(
+                self._require(), err, _ERR_LEN
+            )
+            _check(status, err)
+        finally:
+            if old_cwd is not None:
+                os.chdir(old_cwd)
+        return self
+
+
+@dataclass
+class GlobalFitResult:
+    labels: List[str]
+    is_global: List[bool]
+    updates: List[float]
+    uncertainties: List[float]
+    chi_squared: float
+    covariance: Optional[List[List[float]]] = None
+    nparams: int = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.nparams = len(self.labels)
+
+
+class GlobalSession:
+    """Multi-pulsar global fit session (-global semantics)."""
+
+    def __init__(self) -> None:
+        self._handle = _lib.pham_global_session_new()
+        if not self._handle:
+            raise PhametronError("failed to allocate a Phametron global session")
+
+    def close(self) -> None:
+        if getattr(self, "_handle", None):
+            _lib.pham_global_session_free(self._handle)
+            self._handle = None
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+    def __enter__(self) -> "GlobalSession":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+    def _require(self) -> ctypes.c_void_p:
+        if not getattr(self, "_handle", None):
+            raise PhametronError("global session is closed")
+        return self._handle
+
+    def add_pulsar(self, par_path: str, tim_path: str) -> "GlobalSession":
         err = _error_buffer()
-        status = _lib.pham_session_write_side_outputs(
+        status = _lib.pham_global_session_add_pulsar(
+            self._require(),
+            os.fspath(par_path).encode("utf-8"),
+            os.fspath(tim_path).encode("utf-8"),
+            err,
+            _ERR_LEN,
+        )
+        _check(status, err)
+        return self
+
+    def load_global_par(self, path: str) -> "GlobalSession":
+        err = _error_buffer()
+        status = _lib.pham_global_session_load_global_par(
+            self._require(), os.fspath(path).encode("utf-8"), err, _ERR_LEN
+        )
+        _check(status, err)
+        return self
+
+    def compute_residuals(self) -> "GlobalSession":
+        err = _error_buffer()
+        status = _lib.pham_global_session_compute_residuals(
             self._require(), err, _ERR_LEN
+        )
+        _check(status, err)
+        return self
+
+    def num_pulsars(self) -> int:
+        return int(_lib.pham_global_session_num_pulsars(self._require()))
+
+    def pulsar_name(self, index: int) -> str:
+        raw = _lib.pham_global_session_pulsar_name(self._require(), int(index))
+        return raw.decode("utf-8") if raw else ""
+
+    def fit(self, rescale: bool = True) -> GlobalFitResult:
+        handle = self._require()
+        err = _error_buffer()
+        status = _lib.pham_global_session_fit(
+            handle, 1 if rescale else 0, err, _ERR_LEN
+        )
+        _check(status, err)
+        nparams = int(_lib.pham_global_session_fit_nparams(handle))
+        labels: List[str] = []
+        is_global: List[bool] = []
+        updates: List[float] = []
+        uncertainties: List[float] = []
+        for j in range(nparams):
+            raw = _lib.pham_global_session_fit_label(handle, j)
+            labels.append(raw.decode("utf-8") if raw else "")
+            is_global.append(
+                bool(_lib.pham_global_session_fit_is_global(handle, j))
+            )
+            updates.append(
+                float(_lib.pham_global_session_fit_update(handle, j))
+            )
+            uncertainties.append(
+                float(_lib.pham_global_session_fit_uncertainty(handle, j))
+            )
+        covariance: Optional[List[List[float]]] = None
+        if nparams > 0:
+            err_cov = _error_buffer()
+            flat = (ctypes.c_double * (nparams * nparams))()
+            status_cov = _lib.pham_global_session_get_covariance(
+                handle, flat, nparams * nparams, err_cov, _ERR_LEN
+            )
+            if status_cov == 0:
+                covariance = [
+                    list(flat[i * nparams : (i + 1) * nparams])
+                    for i in range(nparams)
+                ]
+        return GlobalFitResult(
+            labels=labels,
+            is_global=is_global,
+            updates=updates,
+            uncertainties=uncertainties,
+            chi_squared=float(_lib.pham_global_session_fit_chi_squared(handle)),
+            covariance=covariance,
+        )
+
+    def parameter(self, index: int, name: str) -> Parameter:
+        handle = self._require()
+        value = ctypes.c_double()
+        uncertainty = ctypes.c_double()
+        fit_flag = ctypes.c_int32()
+        is_set = ctypes.c_int32()
+        is_fitted = ctypes.c_int32()
+        err = _error_buffer()
+        status = _lib.pham_global_session_get_parameter(
+            handle,
+            int(index),
+            name.encode("utf-8"),
+            ctypes.byref(value),
+            ctypes.byref(uncertainty),
+            ctypes.byref(fit_flag),
+            ctypes.byref(is_set),
+            ctypes.byref(is_fitted),
+            err,
+            _ERR_LEN,
+        )
+        _check(status, err)
+        return Parameter(
+            name=name,
+            value=value.value,
+            uncertainty=uncertainty.value,
+            fit_flag=int(fit_flag.value),
+            is_set=bool(is_set.value),
+            is_fitted=bool(is_fitted.value),
+        )
+
+    def parameters(self, index: int) -> Dict[str, Parameter]:
+        handle = self._require()
+        result: Dict[str, Parameter] = {}
+        count = int(_lib.pham_global_session_num_parameters(handle, int(index)))
+        for i in range(count):
+            raw = _lib.pham_global_session_parameter_name(
+                handle, int(index), i
+            )
+            if not raw:
+                continue
+            name = raw.decode("utf-8")
+            result[name] = self.parameter(index, name)
+        return result
+
+    def residuals(self, index: int) -> Residuals:
+        handle = self._require()
+        n = int(_lib.pham_global_session_num_toas(handle, int(index)))
+        sat = (ctypes.c_double * n)()
+        bat = (ctypes.c_double * n)()
+        res = (ctypes.c_double * n)()
+        errs = (ctypes.c_double * n)()
+        freq = (ctypes.c_double * n)()
+        deleted = (ctypes.c_int32 * n)()
+        err = _error_buffer()
+        status = _lib.pham_global_session_get_results(
+            handle,
+            int(index),
+            sat,
+            bat,
+            res,
+            errs,
+            freq,
+            deleted,
+            err,
+            _ERR_LEN,
+        )
+        _check(status, err)
+        sites: List[str] = []
+        for i in range(n):
+            raw = _lib.pham_global_session_toa_site(handle, int(index), i)
+            sites.append(raw.decode("utf-8") if raw else "")
+        return Residuals(
+            sat_mjd=list(sat),
+            bat_mjd=list(bat),
+            residual_seconds=list(res),
+            error_seconds=list(errs),
+            freq_mhz=list(freq),
+            deleted=[int(v) != 0 for v in deleted],
+            sites=sites,
+            pulsar_name=self.pulsar_name(index),
+        )
+
+    def write_par(self, index: int, path: str) -> "GlobalSession":
+        err = _error_buffer()
+        status = _lib.pham_global_session_write_par(
+            self._require(),
+            int(index),
+            os.fspath(path).encode("utf-8"),
+            err,
+            _ERR_LEN,
         )
         _check(status, err)
         return self
@@ -923,6 +1413,23 @@ def load_session(
             session.load_tim(tim_path, jbo=jbo)
         if ephemeris is not None:
             session.open_ephemeris(ephemeris)
+    except Exception:
+        session.close()
+        raise
+    return session
+
+
+def load_global_session(
+    pulsars: Sequence[Sequence[str]],
+    global_par: Optional[str] = None,
+) -> GlobalSession:
+    """Create a global session from (par, tim) pairs and an optional global par."""
+    session = GlobalSession()
+    try:
+        for par_path, tim_path in pulsars:
+            session.add_pulsar(par_path, tim_path)
+        if global_par is not None:
+            session.load_global_par(global_par)
     except Exception:
         session.close()
         raise

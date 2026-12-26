@@ -91,6 +91,11 @@ int main()
         bool has_flag_outliers = false;
         bool has_auto_dm = false;
         bool has_average_data = false;
+        bool has_angle = false;
+        bool has_fix_data = false;
+        bool has_plot_many = false;
+        bool has_plk = false;
+        bool has_splk = false;
         for (const PluginInfo& info : plugins) {
             if (info.name == "residuals_csv" && info.builtin) {
                 has_csv = true;
@@ -122,6 +127,21 @@ int main()
             if (info.name == "averageData" && info.builtin) {
                 has_average_data = true;
             }
+            if (info.name == "angle" && info.builtin) {
+                has_angle = true;
+            }
+            if (info.name == "fixData" && info.builtin) {
+                has_fix_data = true;
+            }
+            if (info.name == "plotMany" && info.builtin) {
+                has_plot_many = true;
+            }
+            if (info.name == "plk" && info.builtin) {
+                has_plk = true;
+            }
+            if (info.name == "splk" && info.builtin) {
+                has_splk = true;
+            }
         }
         CHECK(has_csv);
         CHECK(has_stats);
@@ -133,6 +153,11 @@ int main()
         CHECK(has_flag_outliers);
         CHECK(has_auto_dm);
         CHECK(has_average_data);
+        CHECK(has_angle);
+        CHECK(has_fix_data);
+        CHECK(has_plot_many);
+        CHECK(has_plk);
+        CHECK(has_splk);
         CHECK(manager.has("residuals_csv"));
         CHECK(manager.has("general2"));
         CHECK(manager.has("exportres"));
@@ -142,6 +167,13 @@ int main()
         CHECK(manager.has("flagOutliers"));
         CHECK(manager.has("autoDM"));
         CHECK(manager.has("averageData"));
+        CHECK(manager.has("angle"));
+        CHECK(manager.has("fixData"));
+        CHECK(manager.has("plotMany"));
+        CHECK(manager.has("plk"));
+        CHECK(manager.has("quickplot"));
+        CHECK(manager.has("splk"));
+        CHECK(manager.has("grTemplate"));
         CHECK(!manager.has("no_such_plugin"));
     }
 

@@ -8,7 +8,9 @@
 #include "phametron/core/log.hpp"
 #include "phametron/ephemeris/ephemeris.hpp"
 #include "phametron/fit/auto_dm.hpp"
+#include "phametron/fit/average_data.hpp"
 #include "phametron/fit/fit_columns.hpp"
+#include "phametron/fit/fit_labels.hpp"
 #include "phametron/fit/output_files.hpp"
 #include "phametron/io/parfile.hpp"
 #include "phametron/io/residual_file.hpp"
@@ -131,10 +133,38 @@ int prepare_run(Options& options)
         return 2;
     }
     if (!options.gr_plugin.empty() || !options.gr2_plugin.empty()) {
-        std::fprintf(stderr,
-                     "pham: -gr/-gr2: TEMPO2 graphical plugins are not "
-                     "supported\n");
-        return 2;
+        const std::string name =
+            !options.gr_plugin.empty() ? options.gr_plugin : options.gr2_plugin;
+        static const char* const kGraphicalPlugins[] = {
+            "autoDM", "averageData", "angle", "fixData",    "plotMany",
+            "plk",    "quickplot",   "splk",  "grTemplate",
+        };
+        bool supported = false;
+        for (const char* candidate : kGraphicalPlugins) {
+            if (name == candidate) {
+                supported = true;
+                break;
+            }
+        }
+        if (!supported) {
+            std::fprintf(stderr,
+                         "pham: -gr/-gr2 %s: legacy TEMPO2 graphical plugin is "
+                         "not supported; supported built-ins: autoDM, "
+                         "averageData, angle, fixData, plotMany, plk, "
+                         "quickplot, splk, grTemplate (or use --plugin NAME|PATH "
+                         "with --plugin-arg)\n",
+                         name.c_str());
+            return 2;
+        }
+        PHAMETRON_LOG_INFO("cli",
+                           "-gr/-gr2 {}: mapped to built-in graphical plugin",
+                           name);
+        options.plugins.push_back(name);
+        if (name == "angle") {
+            // The reference angle plugin only reads par coordinates; it does
+            // not run a timing fit (so it works with sparse TOA sets).
+            options.nofit = true;
+        }
     }
     if (options.model_flag) {
         PHAMETRON_LOG_DEBUG("cli",
@@ -945,279 +975,6 @@ std::string format_json_result(const phametron::TimingModel& model,
 
 namespace {
 
-std::string format_int(const char* fmt, int value)
-{
-    char buffer[128];
-    std::snprintf(buffer, sizeof(buffer), fmt, value);
-    return buffer;
-}
-
-/// Reference getLabel() display name for a matrix column (TEMPO2
-/// matrix_plug.C): YOFF, JUMP_<n>, _DM_/_CM_<mjd>, or the parameter's
-/// shortlabel with the reference's array/fallback conventions.
-std::string reference_display_label(const phametron::TimingModel& model,
-                                    const std::string& enum_label,
-                                    int counter)
-{
-    if (enum_label == "param_ZERO") {
-        return "YOFF";
-    }
-    if (enum_label == "param_JUMP") {
-        return "JUMP_" + std::to_string(counter);
-    }
-    if (enum_label == "param_FDJUMP") {
-        return "FDJUMP_" + std::to_string(counter);
-    }
-    if (enum_label == "param_dmmodel") {
-        const phametron::DmoffsState& table = model.dmoffs_table();
-        if (counter >= 0 && static_cast<std::size_t>(counter) < table.dm_mjd.size()) {
-            char buffer[64];
-            std::snprintf(
-                buffer,
-                sizeof(buffer),
-                "_DM_%.1f",
-                static_cast<double>(table.dm_mjd[static_cast<std::size_t>(counter)]));
-            return buffer;
-        }
-        const int cm_index = counter - static_cast<int>(table.dm_mjd.size());
-        if (cm_index >= 0 && static_cast<std::size_t>(cm_index) < table.cm_mjd.size()) {
-            char buffer[64];
-            std::snprintf(
-                buffer,
-                sizeof(buffer),
-                "_CM_%.1f",
-                static_cast<double>(table.cm_mjd[static_cast<std::size_t>(cm_index)]));
-            return buffer;
-        }
-        return "DMMODEL";
-    }
-    const std::string name =
-        enum_label.rfind("param_", 0) == 0 ? enum_label.substr(6) : enum_label;
-    if (name == "f") {
-        return "F" + std::to_string(counter);
-    }
-    if (name == "fb") {
-        return "FB" + std::to_string(counter);
-    }
-    if (name == "dm") {
-        return counter == 0 ? "DM" : "DM" + std::to_string(counter);
-    }
-    if (name == "cm") {
-        return counter == 0 ? "CM" : "CM" + std::to_string(counter);
-    }
-    if (name == "fd") {
-        return "FD" + std::to_string(counter + 1);
-    }
-    if (name == "dmx") {
-        return format_int("DMX_%04d", counter + 1);
-    }
-    if (name == "chromx") {
-        return format_int("CHROMX_%04d", counter + 1);
-    }
-    if (name == "sx") {
-        return format_int("SX_%04d", counter + 1);
-    }
-    if (name == "dmassplanet") {
-        return "DMASSPLANET" + std::to_string(counter + 1);
-    }
-    if (name == "dphaseplanet") {
-        return "DPHASEPLANET" + std::to_string(counter + 1);
-    }
-    if (name == "bpjep" || name == "bpjph" || name == "bpja1" || name == "bpjec"
-        || name == "bpjom" || name == "bpjpb") {
-        std::string base;
-        if (name == "bpjep")
-            base = "BPJEP_";
-        else if (name == "bpjph")
-            base = "BPJPH_";
-        else if (name == "bpja1")
-            base = "BPJA1_";
-        else if (name == "bpjec")
-            base = "BPJEC_";
-        else if (name == "bpjom")
-            base = "BPJOM_";
-        else
-            base = "BPJPB_";
-        return base + std::to_string(counter + 1);
-    }
-    {
-        const std::map<std::string, std::string> glitch = {
-            { "glep", "GLEP_" },   { "glph", "GLPH_" },
-            { "glf0", "GLF0_" },   { "glf1", "GLF1_" },
-            { "glf2", "GLF2_" },   { "glf0d", "GLF0D_" },
-            { "gltd", "GLTD_" },   { "glf0d2", "GLF0D2_" },
-            { "gltd2", "GLTD2_" }, { "glf0d3", "GLF0D3_" },
-            { "gltd3", "GLTD3_" }, { "stateSwitchT", "SWITCH_" },
-        };
-        const auto it = glitch.find(name);
-        if (it != glitch.end()) {
-            return it->second + std::to_string(counter + 1);
-        }
-        const std::map<std::string, std::string> event = {
-            { "expep", "EXPEP_" },
-            { "expph", "EXPPH_" },
-            { "exptau", "EXPTAU_" },
-            { "expindex", "EXPINDEX_" },
-            { "gausep", "GAUSEP_" },
-            { "gausamp", "GAUSAMP_" },
-            { "gaussig", "GAUSSIG_" },
-            { "gausindex", "GAUSINDEX_" },
-            { "nudot_epoch", "NUDOT_EPOCH_" },
-            { "nudot_amp", "NUDOT_AMP_" },
-            { "nudot_transition_time", "NUDOT_TIME_" },
-        };
-        const auto eit = event.find(name);
-        if (eit != event.end()) {
-            return eit->second + std::to_string(counter + 1);
-        }
-    }
-    if (name == "t0" || name == "pb" || name == "ecc" || name == "om" || name == "a1"
-        || name == "a1dot" || name == "a2dot" || name == "pbdot") {
-        static const std::map<std::string, std::string> base = {
-            { "t0", "T0" },       { "pb", "PB" },       { "ecc", "ECC" },
-            { "om", "OM" },       { "a1", "A1" },       { "a1dot", "XDOT" },
-            { "a2dot", "X2DOT" }, { "pbdot", "PBDOT" },
-        };
-        const std::string& b = base.at(name);
-        return counter == 0 ? b : b + "_" + std::to_string(counter + 1);
-    }
-    if (name == "gwm_amp") {
-        return counter == 0 ? "GWM_AMP" : (counter == 1 ? "GWM_AMP_2" : "");
-    }
-    if (name == "gwcs_amp") {
-        return counter == 0 ? "GWCS_AMP1" : (counter == 1 ? "GWCS_AMP2" : "");
-    }
-    if (name == "gwb_amp") {
-        return counter == 0 ? "GWB_AMP" : (counter == 1 ? "GWB_AMP_2" : "");
-    }
-    if (name == "raj" || name == "decj" || name == "tel_dx" || name == "tel_dy"
-        || name == "tel_dz" || name == "gwecc") {
-        static const std::map<std::string, std::string> base = {
-            { "raj", "RAJ" },       { "decj", "DECJ" },     { "tel_dx", "TEL_DX" },
-            { "tel_dy", "TEL_DY" }, { "tel_dz", "TEL_DZ" }, { "gwecc", "GWECC_AMP" },
-        };
-        return counter == 0 ? base.at(name) : "";
-    }
-    if (name == "telx" || name == "tely" || name == "telz") {
-        const std::string base =
-            name == "telx" ? "TELX" : (name == "tely" ? "TELY" : "TELZ");
-        return counter == 0 ? base : base + std::to_string(counter);
-    }
-    static const std::map<std::string, std::string> kBase = {
-        { "raj", "RAJ" },
-        { "decj", "DECJ" },
-        { "fddi", "FDDI" },
-        { "fddc", "FDDC" },
-        { "dm", "DM" },
-        { "cm", "CM" },
-        { "px", "PX" },
-        { "dm_sin1yr", "DM_S1YR" },
-        { "dm_cos1yr", "DM_C1YR" },
-        { "daop", "IPERHARM" },
-        { "pmrv", "PMRV" },
-        { "tres", "TRES" },
-        { "ephver", "EPHVER" },
-        { "pmra", "PMRA" },
-        { "pmdec", "PMDEC" },
-        { "pmra2", "PMRA2" },
-        { "pmdec2", "PMDEC2" },
-        { "posepoch", "POSEPOCH" },
-        { "waveepoch", "WAVEEPOCH" },
-        { "waveepoch_dm", "WAVEEPOCHD" },
-        { "gwm_amp", "GWM_AMP" },
-        { "gwcs_amp", "GWCS_AMP1" },
-        { "gwb_amp", "GWB_AMP" },
-        { "gwecc", "GWECC_AMP" },
-        { "tel_dx", "TEL_DX" },
-        { "tel_dy", "TEL_DY" },
-        { "tel_dz", "TEL_DZ" },
-        { "tel_vx", "TEL_VX" },
-        { "tel_vy", "TEL_VY" },
-        { "tel_vz", "TEL_VZ" },
-        { "tel_x0", "TEL_X0" },
-        { "tel_y0", "TEL_Y0" },
-        { "tel_z0", "TEL_Z0" },
-        { "ifunc", "IFUNC" },
-        { "orbifunc", "ORBIFUNC" },
-        { "df1", "DF1" },
-        { "clk_offs", "CLK_OFFS" },
-        { "quad_ifunc_p", "QIFUNC_p" },
-        { "quad_ifunc_c", "QIFUNC_c" },
-        { "pepoch", "PEPOCH" },
-        { "dmepoch", "DMEPOCH" },
-        { "start", "START" },
-        { "finish", "FINISH" },
-        { "track", "TRACK" },
-        { "dshk", "DSHK" },
-        { "iperharm", "IPERHARM" },
-        { "telx", "TELX" },
-        { "tely", "TELY" },
-        { "telz", "TELZ" },
-        { "telEpoch", "TELEPOCH" },
-        { "t0", "T0" },
-        { "pb", "PB" },
-        { "a1", "A1" },
-        { "om", "OM" },
-        { "e2dot", "E2DOT" },
-        { "edot", "EDOT" },
-        { "ecc", "ECC" },
-        { "kom", "KOM" },
-        { "kin", "KIN" },
-        { "shapmax", "SHAPMAX" },
-        { "m2", "M2" },
-        { "mtot", "MTOT" },
-        { "dr", "DR" },
-        { "dth", "DTH" },
-        { "a0", "A0" },
-        { "b0", "B0" },
-        { "bp", "BP" },
-        { "bpp", "BPP" },
-        { "dtheta", "DTHETA" },
-        { "sini", "SINI" },
-        { "h3", "H3" },
-        { "stig", "STIG" },
-        { "h4", "H4" },
-        { "nharm", "NHARM" },
-        { "gamma", "GAMMA" },
-        { "pbdot", "PBDOT" },
-        { "pb2dot", "PB2DOT" },
-        { "xpbdot", "XPBDOT" },
-        { "a1dot", "XDOT" },
-        { "a2dot", "X2DOT" },
-        { "xomdot", "XOMDOT" },
-        { "afac", "AFAC" },
-        { "omdot", "OMDOT" },
-        { "om2dot", "OM2DOT" },
-        { "orbpx", "ORBPX" },
-        { "tasc", "TASC" },
-        { "eps1", "EPS1" },
-        { "eps1dot", "EPS1DOT" },
-        { "eps2", "EPS2" },
-        { "eps2dot", "EPS2DOT" },
-        { "tzrmjd", "TZRMJD" },
-        { "tzrfrq", "TZRFRQ" },
-        { "tspan", "TSPAN" },
-        { "brake", "BRAKE" },
-        { "ne_sw", "NE_SW" },
-        { "ne_sw_sin", "NE_SW_SIN" },
-        { "ne_sw_ifunc", "NE_SW_IFUNC" },
-        { "wave_om", "WAVE_OM" },
-        { "wave_dm", "WAVE_DM" },
-        { "quad_om", "QUAD_OM" },
-        { "dmmodel", "DMMODEL" },
-        { "gwsingle", "GW_OMEGA" },
-    };
-    const auto it = kBase.find(name);
-    if (it != kBase.end()) {
-        return counter == 0 ? it->second : it->second + "_" + std::to_string(counter);
-    }
-    // Parameters whose reference shortlabel is never initialised (noise
-    // families, shapevent, etc.): aSize is 1, so counter 0 prints an empty
-    // label and counters >= 1 fall back to shortlabel[0]_<counter> ("_1").
-    return counter == 0 ? "" : "_" + std::to_string(counter);
-}
-
-
 phametron::PluginDataset
 make_plugin_dataset(const phametron::TimingModel& model,
                     const phametron::TimFile& tim,
@@ -1633,7 +1390,9 @@ void run_selected_plugins(phametron::TimingModel& model,
                           const phametron::PluginFitInfo* fit,
                           const phametron::Ephemeris* ephemeris,
                           int batch_index,
-                          int batch_count)
+                          int batch_count,
+                          const std::string& par_path,
+                          const std::string& tim_path)
 {
     if (options.plugins.empty()) {
         return;
@@ -1711,6 +1470,32 @@ void run_selected_plugins(phametron::TimingModel& model,
             return false;
         }
     };
+    dataset.average_data_stride =
+        [par_path, tim_path](const phametron::PluginAverageDataRequest& request,
+                             phametron::PluginAverageDataResult& out) -> bool {
+        try {
+            phametron::AverageDataStrideRequest converted;
+            converted.mjd1 = request.mjd1;
+            converted.mjd2 = request.mjd2;
+            converted.fit_f0 = request.fit_f0;
+            converted.stride_index = request.stride_index;
+            converted.par_path = request.par_path.empty() ? par_path : request.par_path;
+            converted.tim_path = request.tim_path.empty() ? tim_path : request.tim_path;
+            converted.output_dir = request.output_dir.empty() ? "." : request.output_dir;
+            converted.add_flags = request.add_flags;
+            const phametron::AverageDataStrideResult result =
+                phametron::run_average_data_stride(converted);
+            out.sat_mjd = result.sat_mjd;
+            out.freq_mhz = result.freq_mhz;
+            out.error_us = result.error_us;
+            out.nfit = result.nfit;
+            out.site = result.site;
+            out.flag_values = result.flag_values;
+            return true;
+        } catch (...) {
+            return false;
+        }
+    };
     dataset.apply_auto_dm = [&model, &tim, &caches](double dm_dt,
                                                     double cm_dt,
                                                     int32_t mode,
@@ -1768,7 +1553,8 @@ phametron::PluginFitInfo make_fit_snapshot(const TimingModel& model,
     info.labels.reserve(design.columns.size());
     for (std::size_t i = 0; i < design.columns.size(); ++i) {
         const phametron::FitColumnLabel label = phametron::fit_column_label(design, i);
-        info.labels.push_back(reference_display_label(model, label.label, label.counter));
+        info.labels.push_back(
+            phametron::reference_display_label(model, label.label, label.counter));
     }
     return info;
 }
@@ -1789,9 +1575,10 @@ phametron::PluginFitInfo make_global_fit_snapshot(const TimingModel& model,
             continue;
         }
         indices.push_back(idx);
-        info.labels.push_back(reference_display_label(model,
-                                                      global.columns[idx].label,
-                                                      global.columns[idx].counter));
+        info.labels.push_back(
+            phametron::reference_display_label(model,
+                                               global.columns[idx].label,
+                                               global.columns[idx].counter));
     }
     const std::size_t n_globals = indices.size();
     for (std::size_t j = 0; j < design.columns.size(); ++j) {
@@ -1801,7 +1588,8 @@ phametron::PluginFitInfo make_global_fit_snapshot(const TimingModel& model,
         const std::size_t solve_index = j < map.size() ? map[j] : j;
         indices.push_back(solve_index);
         const phametron::FitColumnLabel label = phametron::fit_column_label(design, j);
-        info.labels.push_back(reference_display_label(model, label.label, label.counter));
+        info.labels.push_back(
+            phametron::reference_display_label(model, label.label, label.counter));
     }
     const std::size_t n = indices.size();
     info.n_params = static_cast<uint32_t>(n);
@@ -1834,7 +1622,9 @@ void write_outputs(phametron::TimingModel& model,
                    const phametron::PluginFitInfo* fit,
                    const phametron::Ephemeris* ephemeris,
                    int batch_index,
-                   int batch_count)
+                   int batch_count,
+                   const std::string& par_path,
+                   const std::string& tim_path)
 {
     if (!options.resid_path.empty()) {
         phametron::write_resid_file(tim.toas, caches, options.resid_path);
@@ -1944,7 +1734,9 @@ void write_outputs(phametron::TimingModel& model,
                          fit,
                          ephemeris,
                          batch_index,
-                         batch_count);
+                         batch_count,
+                         par_path,
+                         tim_path);
 }
 
 } // namespace phametron::cli

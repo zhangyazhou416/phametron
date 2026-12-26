@@ -1,8 +1,8 @@
-// TEMPO2 averageData plugin (partial port): average TOAs into pseudo-TOAs in
-// avpts.tim using -t stride files, -autoblock or -blockInterval. The
-// reference plugin re-reads par/tim per stride, re-epochs and refits F0/phase;
-// this built-in version operates on the host's loaded model/snapshot and
-// computes the block offset uncertainty from the residual scatter.
+// TEMPO2 averageData plugin — parses the reference CLI options, builds the
+// stride blocks with the reference loop quirks, and delegates each stride to
+// the host average_data_stride service (fit/average_data.cpp implements the
+// per-stride par/tim re-read, short.tim, re-epoch, offset/F0 fit, pseudo-TOA
+// iteration and stride diagnostics).
 
 #include "builtin_plugins.hpp"
 
@@ -25,6 +25,8 @@ namespace {
 struct Block {
     double mjd1 = 0.0;
     double mjd2 = 0.0;
+    std::string par_path;
+    std::string tim_path;
 };
 
 struct BlockOptions {
@@ -129,7 +131,7 @@ int parse_args(const pham_host_v1* host, BlockOptions& opts)
             if (value == nullptr) {
                 return -1;
             }
-            opts.add_flags.push_back(value);
+            opts.add_flags.emplace_back(value);
         } else if (std::strcmp(arg, "-addText") == 0) {
             const char* value = next();
             if (value == nullptr) {
@@ -140,23 +142,6 @@ int parse_args(const pham_host_v1* host, BlockOptions& opts)
         }
     }
     return 0;
-}
-
-std::string
-flag_value_of(const pham_toa_extras_v1* extras, uint32_t i, const std::string& flag_id)
-{
-    if (extras == nullptr || extras->flag_offsets == nullptr
-        || extras->flag_names == nullptr || extras->flag_values == nullptr) {
-        return "unknown";
-    }
-    for (uint32_t k = extras->flag_offsets[i]; k < extras->flag_offsets[i + 1]; ++k) {
-        const char* name = extras->flag_names[k];
-        const char* value = extras->flag_values[k];
-        if (name != nullptr && flag_id == name && value != nullptr) {
-            return value;
-        }
-    }
-    return "unknown";
 }
 
 std::vector<Block> build_blocks(const pham_dataset_v1* dataset,
@@ -180,11 +165,18 @@ std::vector<Block> build_blocks(const pham_dataset_v1* dataset,
             }
             std::istringstream stream(line.substr(first));
             Block block;
-            std::string rest;
             if (!(stream >> block.mjd1 >> block.mjd2)) {
                 continue;
             }
-            blocks.push_back(block);
+            std::string third;
+            std::string fourth;
+            if (stream >> third) {
+                block.par_path = third;
+            }
+            if (stream >> fourth) {
+                block.tim_path = fourth;
+            }
+            blocks.push_back(std::move(block));
         }
         return blocks;
     }
@@ -212,7 +204,7 @@ std::vector<Block> build_blocks(const pham_dataset_v1* dataset,
         double start = sats.front() - 0.01;
         for (std::size_t i = 1; i < sats.size(); ++i) {
             if (sats[i] - sats[i - 1] > opts.auto_block_gap) {
-                blocks.push_back({ start, sats[i - 1] + 0.1 });
+                blocks.push_back({ start, sats[i - 1] + 0.1, "", "" });
                 start = sats[i] - 0.1;
             }
         }
@@ -248,7 +240,7 @@ std::vector<Block> build_blocks(const pham_dataset_v1* dataset,
         ++n_pts;
     }
     for (std::size_t i = 0; i < n_stride; ++i) {
-        blocks.push_back({ mjd1[i], mjd2[i] });
+        blocks.push_back({ mjd1[i], mjd2[i], "", "" });
     }
     return blocks;
 }
@@ -289,122 +281,75 @@ int run_average_data(const pham_host_v1* host,
         }
         return 2;
     }
-    const pham_toa_extras_v1* extras = extras_of(dataset);
+    if (host == nullptr || host->average_data_stride == nullptr) {
+        if (host != nullptr && host->log != nullptr) {
+            host->log(host->log_user_data,
+                      PHAM_PLUGIN_LOG_ERROR,
+                      "averageData: host has no averageData service");
+        }
+        return 3;
+    }
     const std::string path = output_path(output_dir, "avpts.tim");
     std::FILE* out = std::fopen(path.c_str(), "w");
     if (out == nullptr) {
         return 3;
     }
     std::fprintf(out, "FORMAT 1\n");
-    const uint32_t n = dataset->n_toas;
+    const char* dir = output_dir != nullptr && output_dir[0] != '\0' ? output_dir : ".";
+
+    std::vector<const char*> flag_ptrs;
+    for (const std::string& flag : opts.add_flags) {
+        flag_ptrs.push_back(flag.c_str());
+    }
     for (std::size_t block_index = 0; block_index < blocks.size(); ++block_index) {
         const Block& block = blocks[block_index];
-        std::vector<uint32_t> selected;
-        long double sum_sat = 0.0L;
-        for (uint32_t i = 0; i < n; ++i) {
-            const long double sat = sat_at(dataset, extras, i);
-            if (static_cast<double>(sat) >= block.mjd1
-                && static_cast<double>(sat) < block.mjd2) {
-                selected.push_back(i);
-                sum_sat += sat;
-            }
-        }
-        if (selected.empty()) {
-            continue;
-        }
-        const long double centre = sum_sat / static_cast<long double>(selected.size());
-        // Replicate the reference closest-TOA scan, including its use of
-        // obsn[i] (i = stride index) when resetting the distance.
-        uint32_t closest = selected.front();
-        double best_distance =
-            std::fabs(static_cast<double>(sat_at(dataset, extras, closest))
-                      - static_cast<double>(centre));
-        for (std::size_t k = 1; k < selected.size(); ++k) {
-            const uint32_t i = selected[k];
-            const double dist = std::fabs(static_cast<double>(sat_at(dataset, extras, i))
-                                          - static_cast<double>(centre));
-            if (dist < best_distance) {
-                best_distance = dist;
-                closest = i;
-                if (block_index < selected.size()) {
-                    best_distance =
-                        std::fabs(static_cast<double>(
-                                      sat_at(dataset, extras, selected[block_index]))
-                                  - static_cast<double>(centre));
-                }
-            }
-        }
-        const int nav = static_cast<int>(selected.size());
+        pham_average_data_request_v1 request{};
+        request.struct_size = static_cast<uint32_t>(sizeof(pham_average_data_request_v1));
+        request.stride_index = static_cast<uint32_t>(block_index);
+        request.n_add_flags = static_cast<uint32_t>(opts.add_flags.size());
+        request.fit_f0 = opts.fit_f0 ? 1 : 0;
+        request.mjd1 = block.mjd1;
+        request.mjd2 = block.mjd2;
+        request.par_path = block.par_path.empty() ? nullptr : block.par_path.c_str();
+        request.tim_path = block.tim_path.empty() ? nullptr : block.tim_path.c_str();
+        request.output_dir = dir;
+        request.add_flags = flag_ptrs.empty() ? nullptr : flag_ptrs.data();
+        std::vector<char> flag_buffer(opts.add_flags.size() * 64, '\0');
+        request.flag_values = flag_buffer.empty() ? nullptr : flag_buffer.data();
+        request.flag_value_stride = 64;
 
-        // Block residual scatter -> offset uncertainty (unweighted ZERO fit:
-        // offset_e = sqrt(chi2/(N*(N-1)))).
-        double mean_residual = 0.0;
-        int live = 0;
-        for (uint32_t i : selected) {
-            if (dataset->deleted != nullptr && dataset->deleted[i] != 0) {
-                continue;
+        pham_average_data_result_v1 result{};
+        result.struct_size = static_cast<uint32_t>(sizeof(pham_average_data_result_v1));
+        if (host->average_data_stride(host->average_data_user_data, &request, &result)
+            == 0) {
+            std::fclose(out);
+            if (host->log != nullptr) {
+                char message[256];
+                std::snprintf(message,
+                              sizeof(message),
+                              "averageData: stride %zu failed (mjd %.6f..%.6f)",
+                              block_index,
+                              block.mjd1,
+                              block.mjd2);
+                host->log(host->log_user_data, PHAM_PLUGIN_LOG_ERROR, message);
             }
-            long double r = 0.0L;
-            if (extras != nullptr && extras->prefit_residual_seconds != nullptr) {
-                r = extras->prefit_residual_seconds[i];
-            } else if (extras != nullptr && extras->residual_seconds != nullptr) {
-                r = extras->residual_seconds[i];
-            } else if (dataset->residual_seconds != nullptr) {
-                r = static_cast<long double>(dataset->residual_seconds[i]);
-            }
-            mean_residual += static_cast<double>(r);
-            ++live;
+            return 4;
         }
-        if (live > 0) {
-            mean_residual /= static_cast<double>(live);
-        }
-        double chi2 = 0.0;
-        if (live > 0) {
-            for (uint32_t i : selected) {
-                if (dataset->deleted != nullptr && dataset->deleted[i] != 0) {
-                    continue;
-                }
-                long double r = 0.0L;
-                if (extras != nullptr && extras->prefit_residual_seconds != nullptr) {
-                    r = extras->prefit_residual_seconds[i];
-                } else if (extras != nullptr && extras->residual_seconds != nullptr) {
-                    r = extras->residual_seconds[i];
-                } else if (dataset->residual_seconds != nullptr) {
-                    r = static_cast<long double>(dataset->residual_seconds[i]);
-                }
-                const double delta = static_cast<double>(r) - mean_residual;
-                chi2 += delta * delta;
-            }
-        }
-        double toa_err_us = 0.0;
-        if (nav == 1 || live < 2) {
-            if (extras != nullptr && extras->error_us != nullptr) {
-                toa_err_us = extras->error_us[closest];
-            } else if (dataset->error_seconds != nullptr) {
-                toa_err_us = dataset->error_seconds[closest] * 1.0e6;
-            }
-        } else {
-            const double offset_e = std::sqrt(
-                chi2 / (static_cast<double>(live) * static_cast<double>(live - 1)));
-            toa_err_us = offset_e * 1.0e6;
-        }
-        const double freq =
-            dataset->freq_mhz != nullptr ? dataset->freq_mhz[closest] : 0.0;
-        const char* site =
-            (dataset->sites != nullptr && dataset->sites[closest] != nullptr)
-                ? dataset->sites[closest]
-                : "";
-        const int nfit = nav == 1 ? 1 : nav + 1;
+        result.site[sizeof(result.site) - 1] = '\0';
         std::fprintf(out,
-                     "avpt %.8f %.17Lf %.5f %s -av 1 -nfit %d",
-                     freq,
-                     centre,
-                     toa_err_us,
-                     site,
-                     nfit);
-        for (const std::string& flag_id : opts.add_flags) {
-            const std::string value = flag_value_of(extras, selected.front(), flag_id);
-            std::fprintf(out, " %s %s ", flag_id.c_str(), value.c_str());
+                     "avpt %.8f %.17Lf %.5f %s -av 1 -nfit %u",
+                     result.freq_mhz,
+                     result.sat_mjd,
+                     result.error_us,
+                     result.site,
+                     result.nfit);
+        for (std::size_t j = 0; j < opts.add_flags.size(); ++j) {
+            const char* value =
+                flag_buffer.empty() ? "unknown" : flag_buffer.data() + j * 64;
+            std::fprintf(out,
+                         " %s %s ",
+                         opts.add_flags[j].c_str(),
+                         value != nullptr && value[0] != '\0' ? value : "unknown");
         }
         if (opts.add_text_set) {
             std::fprintf(out, " %s ", opts.add_text.c_str());
@@ -420,7 +365,8 @@ const pham_plugin_v1 kAverageDataPlugin = {
     PHAM_PLUGIN_ABI_VERSION,
     "averageData",
     "1.0.0",
-    "average TOAs into avpts.tim (-t/-autoblock/-blockInterval)",
+    "average TOAs into avpts.tim (-t/-autoblock/-blockInterval; full per-stride "
+    "re-read/re-epoch/offset fit)",
     run_average_data,
     nullptr,
 };

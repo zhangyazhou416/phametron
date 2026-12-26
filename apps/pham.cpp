@@ -199,6 +199,8 @@ int main(int argc, char** argv)
                 phametron::TimFile tim;
                 std::vector<phametron::ToaCache> caches;
                 std::vector<phametron::StageTiming> timings;
+                std::string par_path;
+                std::string tim_path;
             };
             std::vector<SessionModel> session(options.par_tim.size() / 2);
 
@@ -206,6 +208,8 @@ int main(int argc, char** argv)
             std::unique_ptr<phametron::Ephemeris> ephemeris;
             for (std::size_t i = 0; i + 1 < options.par_tim.size(); i += 2) {
                 SessionModel& entry = session[i / 2];
+                entry.par_path = options.par_tim[i];
+                entry.tim_path = options.par_tim[i + 1];
                 entry.model =
                     phametron::read_par_file(options.par_tim[i], options.strict_par);
                 entry.tim = read_tim_for_options(options, options.par_tim[i + 1]);
@@ -413,7 +417,9 @@ int main(int argc, char** argv)
                     session_fit[m].has_value() ? &*session_fit[m] : nullptr,
                     ephemeris.get(),
                     static_cast<int>(m),
-                    static_cast<int>(session.size()));
+                    static_cast<int>(session.size()),
+                    entry.par_path,
+                    entry.tim_path);
                 if (json_output) {
                     json_reports.push_back(
                         phametron::cli::format_json_result(entry.model,
@@ -727,7 +733,9 @@ int main(int argc, char** argv)
                 fit_info.has_value() ? &*fit_info : nullptr,
                 ephemeris.get(),
                 static_cast<int>(i / 2),
-                static_cast<int>(options.par_tim.size() / 2));
+                static_cast<int>(options.par_tim.size() / 2),
+                options.par_tim[i],
+                options.par_tim[i + 1]);
             if (json_output) {
                 json_reports.push_back(
                     phametron::cli::format_json_result(model, tim, caches, do_fit));

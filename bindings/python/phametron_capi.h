@@ -142,6 +142,15 @@ int pham_session_fit(pham_session* session,
                      int32_t apply,
                      char* err,
                      size_t err_len);
+/// Generalised least squares (-dcf/-chol): covariance function file gives
+/// C(t_i - t_j), measurement errors on the diagonal, Cholesky whitening + SVD.
+/// The design matrix is built first when needed.
+int pham_session_fit_gls(pham_session* session,
+                         const char* covariance_file,
+                         int32_t rescale,
+                         int32_t apply,
+                         char* err,
+                         size_t err_len);
 uint32_t pham_session_fit_nparams(const pham_session* session);
 double pham_session_fit_chi_squared(const pham_session* session);
 double pham_session_fit_update(const pham_session* session, uint32_t index);
@@ -177,6 +186,13 @@ int pham_session_select_file(pham_session* session,
                              const char* path,
                              char* err,
                              size_t err_len);
+/// -setdm <file> / -trimonly: per-TOA exact `-dm` flags from an MJD/DM table
+/// (TOAs outside the table are deleted; trim_only suppresses adding flags).
+int pham_session_set_dm_file(pham_session* session,
+                             const char* path,
+                             int32_t trim_only,
+                             char* err,
+                             size_t err_len);
 /// Add amplitude/86400*sin(0.003*SAT) days to every TOA SAT.
 int pham_session_simulate(pham_session* session,
                           double amplitude,
@@ -205,6 +221,99 @@ int pham_session_run_plugin(pham_session* session,
                             uint32_t n_args,
                             char* err,
                             size_t err_len);
+
+/// Extended plugin execution: optional extra plugin search directories,
+/// optional capture of the plugin's stdout into `stdout_buf` (NUL-terminated,
+/// truncated to `stdout_cap`; *stdout_len receives the full byte count).
+/// Returns 0 on success.
+int pham_session_run_plugin_ex(pham_session* session,
+                               const char* plugin_name,
+                               const char* output_dir,
+                               const char* const* args,
+                               uint32_t n_args,
+                               const char* const* plugin_dirs,
+                               uint32_t n_dirs,
+                               int32_t capture_stdout,
+                               char* stdout_buf,
+                               size_t stdout_cap,
+                               size_t* stdout_len,
+                               char* err,
+                               size_t err_len);
+
+/// Multi-pulsar global fit session (-global semantics). Add one or more
+/// pulsars, optionally merge a global par file, compute residuals, fit
+/// jointly, then inspect the global solution and per-pulsar results.
+typedef struct pham_global_session pham_global_session;
+pham_global_session* pham_global_session_new(void);
+void pham_global_session_free(pham_global_session* session);
+int pham_global_session_add_pulsar(pham_global_session* session,
+                                   const char* par_path,
+                                   const char* tim_path,
+                                   char* err,
+                                   size_t err_len);
+int pham_global_session_load_global_par(pham_global_session* session,
+                                        const char* path,
+                                        char* err,
+                                        size_t err_len);
+int pham_global_session_compute_residuals(pham_global_session* session,
+                                          char* err,
+                                          size_t err_len);
+int pham_global_session_fit(pham_global_session* session,
+                            int32_t rescale,
+                            char* err,
+                            size_t err_len);
+uint32_t pham_global_session_num_pulsars(const pham_global_session* session);
+const char* pham_global_session_pulsar_name(const pham_global_session* session,
+                                            uint32_t index);
+uint32_t pham_global_session_fit_nparams(const pham_global_session* session);
+const char* pham_global_session_fit_label(const pham_global_session* session,
+                                          uint32_t index);
+int32_t pham_global_session_fit_is_global(const pham_global_session* session,
+                                          uint32_t index);
+double pham_global_session_fit_update(const pham_global_session* session, uint32_t index);
+double pham_global_session_fit_uncertainty(const pham_global_session* session,
+                                           uint32_t index);
+double pham_global_session_fit_chi_squared(const pham_global_session* session);
+int pham_global_session_get_covariance(const pham_global_session* session,
+                                       double* values,
+                                       uint32_t capacity,
+                                       char* err,
+                                       size_t err_len);
+uint32_t pham_global_session_num_parameters(const pham_global_session* session,
+                                            uint32_t pulsar_index);
+const char* pham_global_session_parameter_name(const pham_global_session* session,
+                                               uint32_t pulsar_index,
+                                               uint32_t parameter_index);
+const char* pham_global_session_toa_site(const pham_global_session* session,
+                                         uint32_t pulsar_index,
+                                         uint32_t toa_index);
+int pham_global_session_get_parameter(const pham_global_session* session,
+                                      uint32_t pulsar_index,
+                                      const char* name,
+                                      double* value,
+                                      double* uncertainty,
+                                      int32_t* fit_flag,
+                                      int32_t* is_set,
+                                      int32_t* is_fitted,
+                                      char* err,
+                                      size_t err_len);
+int pham_global_session_write_par(const pham_global_session* session,
+                                  uint32_t pulsar_index,
+                                  const char* path,
+                                  char* err,
+                                  size_t err_len);
+uint32_t pham_global_session_num_toas(const pham_global_session* session,
+                                      uint32_t pulsar_index);
+int pham_global_session_get_results(pham_global_session* session,
+                                    uint32_t pulsar_index,
+                                    double* sat_mjd,
+                                    double* bat_mjd,
+                                    double* residual_seconds,
+                                    double* error_seconds,
+                                    double* freq_mhz,
+                                    int32_t* deleted,
+                                    char* err,
+                                    size_t err_len);
 
 /// JSON array describing built-in and discoverable plugins (valid until the
 /// next call on the same thread; returns nullptr on error with `err` set).

@@ -1067,7 +1067,7 @@ DEVIATIONS #63：`general2`（覆盖 93 个 token 与 `FORMAT`/`TAB`/`SUB1` 等�
   `ref_matrix_coe_result3.txt` / `ref_matrix_coe_nofit.txt`：g2_coe/minimal 的
   matrix 相关矩阵（result 1/2/3、默认 tol、-param F0）及 `-nofit` DC 拟合；
 - `ref_matrix_global.txt`：g7_global 双脉冲星 `-global` 拟合的 matrix 输出
-  （pham 按脉冲星分别调用插件，比对时忽略块间空行）；
+  （pham 通过 batch_index/count 输出首尾空行，逐字节比较）；
 - `ref_add_pulseNumber_withpn.tim`：g1_spin/minimal 的 `withpn.tim`（格式与
   reference 逐字节一致）；
 - `ref_storeTNDM_tndm_offset.txt` / `ref_storeTNDM_tndm.tim`：
@@ -1081,12 +1081,17 @@ DEVIATIONS #63：`general2`（覆盖 93 个 token 与 `FORMAT`/`TAB`/`SUB1` 等�
   g6_nestlike 上 autoDM 的 `DMMODEL/DMOFF/CONSTRAINT_EFACTOR/CONSTRAIN` 行
   （dt20 默认 mode 1、dt40 mode 2；参考 par 其余字段由参考 writer 排布，按行比对）；
 - `ref_averageData_clocks_stride.tim` / `ref_averageData_clocks_autoblock.tim` /
-  `ref_averageData_clocks_blockinterval.tim`：g3_clocks 上 averageData 的
-  `avpts.tim`（经 `-gr averageData` 参考生成；SAT 允许参考残差迭代漂移
-  abs≤1e-6 天，误差 rel≤1e-5，台站/参数标记精确匹配，见 DEVIATIONS #65）。
-- `ref_matrix_global.txt`：g7_global 多脉冲星 matrix 输出改为逐字节比较
-  （pham 通过 batch_index/count 在首块前/末块后输出空行）。
+  `ref_averageData_clocks_blockinterval.tim` / `ref_averageData_clocks_fitf0.tim`：
+  g3_clocks 上 averageData（完整逐 stride 移植）的 `avpts.tim`；配套
+  `ref_averageData_clocks_short.tim` / `ref_averageData_clocks_stride0.res` 为逐
+  字节诊断 golden，`ref_averageData_clocks_stride0.diag` 按行数/末列容差比对；
+  SAT 容差 abs≤1e-9 天、误差 rel≤1e-5（DEVIATIONS #66）；
+- `ref_fixData_clocks_table.txt` / `ref_fixData_clocks_fixData.tim`：g3_clocks
+  带 `-f L/S` flag 的 fixData plot 1 表/T2EFAC 输出与 `fixData.tim`（逐字节）；
+- `ref_angle_three.txt`：三脉冲星 `-gr angle` 的 `angles` 文件（逐字节）；
+- 图形插件 `plotMany`/`plk`/`quickplot`/`splk` 为非交互 PGPLOT 子集，测试生成
+  PostScript 文件并检查 `%!PS` 头与大小（无逐值图形 golden）。
 
 数值逐字段按相对 1e-8 / 绝对 1e-12 容差比对；文本字段（clkchain 等）精确匹配。
-CTEST 回归点：tests/python/test_cli_plugins.py（cli_plugins，18 用例）与
+CTEST 回归点：tests/python/test_cli_plugins.py（cli_plugins，23 用例）与
 tests/unit/test_plugin.cpp（plugin_runtime）。

@@ -10,6 +10,10 @@ set(PHAMETRON_PLUGIN_SOURCES
     flag_outliers_plugin.cpp
     auto_dm_plugin.cpp
     average_data_plugin.cpp
+    angle_plugin.cpp
+    fix_data_plugin.cpp
+    gr_template_plugin.cpp
+    graphical_plugins.cpp
 )
 add_library(phametron_plugin ${PHAMETRON_PLUGIN_SOURCES})
 add_library(phametron::plugin ALIAS phametron_plugin)
@@ -23,6 +27,7 @@ target_link_libraries(phametron_plugin
     PUBLIC
         phametron::core
     PRIVATE
+        phametron::plot
         phametron_warnings
         phametron_internal_logging
         ${CMAKE_DL_LIBS}

@@ -223,6 +223,13 @@ class PythonBindingTests(unittest.TestCase):
             "flagOutliers",
             "autoDM",
             "averageData",
+            "angle",
+            "fixData",
+            "plotMany",
+            "plk",
+            "quickplot",
+            "splk",
+            "grTemplate",
             "residual_stats",
         ):
             self.assertIn(expected, names)
@@ -255,6 +262,139 @@ class PythonBindingTests(unittest.TestCase):
                 stats = (Path(tmp) / "residual_stats.json").read_text()
                 self.assertIn('"pulsar": "J0000+0000"', stats)
                 self.assertIn('"n_used": 2', stats)
+
+    def test_plugin_capture_and_dirs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with phametron.load_session(
+                str(DATA / "simple.par"), str(DATA / "simple.tim")
+            ) as session:
+                session.set_parameter("F1", fit=False)
+                session.compute_residuals()
+                session.fit()
+                captured = session.run_plugin_capture(
+                    "matrix", plugin_dirs=[tmp]
+                )
+                self.assertIn("Param", captured)
+                self.assertIn("YOFF", captured)
+                self.assertIn("F0", captured)
+                self.assertIn("1.00000000", captured)
+
+                text = session.run_plugin_capture(
+                    "general2",
+                    ["-s", "{sat} {post}\\n"],
+                    plugin_dirs=[],
+                )
+                self.assertEqual(len(text.splitlines()), 2)
+
+                # averageData full port through Python (same stride engine).
+                Path(tmp, "minimal.par").write_text(
+                    (DATA / "simple.par").read_text()
+                )
+                Path(tmp, "minimal.tim").write_text(
+                    (DATA / "simple.tim").read_text()
+                )
+                Path(tmp, "stride.txt").write_text(
+                    f"55264.0 55268.0 {Path(tmp, 'minimal.par')} "
+                    f"{Path(tmp, 'minimal.tim')}\n"
+                )
+                session.run_plugin(
+                    "averageData",
+                    ["-t", str(Path(tmp, "stride.txt"))],
+                    output_dir=tmp,
+                )
+                self.assertTrue(Path(tmp, "avpts.tim").exists())
+                self.assertTrue(Path(tmp, "short.tim").exists())
+
+    def test_global_session_fit(self) -> None:
+        fixture = DATA / "golden" / "g7_global"
+        with phametron.load_global_session(
+            [
+                (str(fixture / "psr_a.par"), str(fixture / "psr_a.tim")),
+                (str(fixture / "psr_b.par"), str(fixture / "psr_b.tim")),
+            ],
+            str(fixture / "global.par"),
+        ) as session:
+            self.assertEqual(session.num_pulsars(), 2)
+            self.assertEqual(session.pulsar_name(0), "J1000+0000")
+            self.assertEqual(session.pulsar_name(1), "J2000+0000")
+            session.compute_residuals()
+            result = session.fit()
+            self.assertEqual(result.nparams, 5)
+            self.assertEqual(result.labels[0], "F0")
+            self.assertTrue(result.is_global[0])
+            self.assertFalse(result.is_global[1])
+            self.assertIsNotNone(result.covariance)
+            self.assertEqual(len(result.covariance), result.nparams)
+            f0_0 = session.parameter(0, "F0")
+            f0_1 = session.parameter(1, "F0")
+            self.assertAlmostEqual(f0_0.value, 205.93089425241992, places=9)
+            self.assertAlmostEqual(f0_1.value, f0_0.value, places=12)
+            self.assertAlmostEqual(f0_0.uncertainty, 4.40588785e-07, places=12)
+            f1_a = session.parameter(0, "F1")
+            f1_b = session.parameter(1, "F1")
+            self.assertAlmostEqual(f1_a.value, -6.961239830389276e-13, places=24)
+            self.assertAlmostEqual(f1_b.value, -6.969012576673458e-13, places=24)
+            self.assertIn("F0", session.parameters(0))
+            residuals = session.residuals(0)
+            self.assertEqual(len(residuals.sat_mjd), 12)
+            self.assertEqual(residuals.sites[0], "@")
+            with tempfile.TemporaryDirectory() as tmp:
+                out_par = Path(tmp) / "out.par"
+                session.write_par(0, str(out_par))
+                self.assertIn("F0", out_par.read_text())
+
+    def test_gls_fit_and_set_dm_file_and_side_output_dir(self) -> None:
+        fixture = DATA / "golden" / "g6_noise"
+        with phametron.load_session(
+            str(fixture / "gls.par"), str(fixture / "gls.tim")
+        ) as session:
+            session.compute_residuals()
+            result = session.fit_gls(str(fixture / "covar.dat"))
+            self.assertEqual(result.nparams, 3)
+            self.assertIsNotNone(result.covariance)
+            self.assertAlmostEqual(
+                session.parameter("F0").value, 205.93089378956414, places=10
+            )
+            self.assertAlmostEqual(
+                session.parameter("F1").value, -1.199989761830844e-14, places=28
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            with phametron.load_session(
+                str(DATA / "simple.par"), str(DATA / "simple.tim")
+            ) as session:
+                dm_file = tmp_path / "dm.txt"
+                dm_file.write_text(
+                    "55263 10\n55264 15\n55265 16\n55266 17\n"
+                )
+                session.set_dm_file(str(dm_file))
+                out_tim = tmp_path / "dm.tim"
+                session.write_tim(str(out_tim))
+                text = out_tim.read_text()
+                self.assertIn("-dm 15", text)
+                self.assertIn("-dm 17", text)
+                self.assertNotIn("-dm 10", text)
+
+            with phametron.load_session(
+                str(DATA / "simple.par"), str(DATA / "simple.tim")
+            ) as session:
+                session.set_dm_file(
+                    str(tmp_path / "dm.txt"), trim_only=True
+                )
+                out_tim = tmp_path / "trim.tim"
+                session.write_tim(str(out_tim))
+                self.assertNotIn("-dm", out_tim.read_text())
+
+            with phametron.load_session(
+                str(DATA / "golden" / "g6_ifunc" / "ifunc.par"),
+                str(DATA / "golden" / "g6_ifunc" / "ifunc.tim"),
+            ) as session:
+                session.compute_residuals()
+                side_dir = tmp_path / "side"
+                side_dir.mkdir()
+                session.write_side_outputs(str(side_dir))
+                self.assertTrue((side_dir / "ifunc.dat").exists())
 
     def test_errors_and_context_manager(self) -> None:
         session = phametron.Session()

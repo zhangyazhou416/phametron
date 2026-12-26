@@ -126,9 +126,20 @@ pham -f pulsar.par pulsar.tim --plugin flagOutliers --plugin-arg=-sigma \
      --plugin-arg=-out --plugin-arg=clean.tim
 # autoDM：生成带 DMMODEL/DMOFF 网格的 <PSR>_dm.par
 pham -f pulsar.par pulsar.tim --plugin autoDM --plugin-arg=-dt --plugin-arg=20
-# averageData（部分移植，见 DEVIATIONS #65）：写 avpts.tim
+# averageData（完整逐 stride 移植）：写 avpts.tim + short.tim/strideN(.res)
 pham -f pulsar.par pulsar.tim --plugin averageData --plugin-arg=-t --plugin-arg=stride.txt
 pham -f pulsar.par pulsar.tim --plugin averageData --plugin-arg=-autoblock
+pham -f pulsar.par pulsar.tim --plugin averageData --plugin-arg=-t --plugin-arg=stride.txt --plugin-arg=-fitf0
+# angle（多脉冲星角距，写 angles）
+pham -gr angle -f p1.par p1.tim -f p2.par p2.tim
+# fixData（plot 1 核心：EFAC 表 + fixData.tim）
+pham -gr fixData -f pulsar.par pulsar.tim --plugin-arg=-flag --plugin-arg=-f --plugin-arg=-plot --plugin-arg=1 --plugin-arg=-script
+# 图形插件（非交互 PGPLOT 子集；设备经 --plugin-arg 传入）
+pham -gr plotMany -f pulsar.par pulsar.tim --plugin-arg=-g --plugin-arg=out.ps/cps --plugin-arg=-plotus
+pham -gr plk -f pulsar.par pulsar.tim --plugin-arg=-grdev --plugin-arg=out.ps/cps --plugin-arg=-us
+pham -gr quickplot -f pulsar.par pulsar.tim --plugin-arg=-grdev --plugin-arg=out.ps/cps
+pham -gr splk -f pulsar.par pulsar.tim --plugin-arg=-g --plugin-arg=out.ps/cps
+# -gr/-gr2 也支持 autoDM/averageData/grTemplate；未知/legacy .t2 名显式报错
 
 # 运行动态插件：按发现名称或直接给共享库路径
 pham -f pulsar.par pulsar.tim --plugin-dir /path/to/plugins --plugin my_plugin
@@ -173,6 +184,11 @@ pham -f pulsar.par pulsar.tim --plugin /path/to/plugins/my_plugin.so
   `remove_existing` 先全局清除该 flag，`remove_flags` 全局删除指定 flag；
   `deleted_override` 仅作用于输出 TIM，不改宿主内存 TOA。旧的
   `write_tim_with_flag` 仍保留。
+- `average_data_stride(user_data, request, result)`（`pham_average_data_request_v1`
+  / `pham_average_data_result_v1`）为 averageData 宿主服务：插件传入窗
+  `mjd1/mjd2`、可选步长 par/tim 路径、输出目录、`fit_f0`、请求的 flag ID；
+  宿主读文件、写 `short.tim`、重定历元、拟合零偏置(+F0)、迭代伪 TOA SAT、写
+  `strideN.res`/`strideN`，返回伪 TOA SAT/频率/误差/台站/nfit 与首 TOA flag 值。
 - 回调返回 0 成功、非 0 失败；宿主会把非 0 转为 `InvalidState` 错误。
 - `--format json` 下拒绝直接写 stdout 的插件（matrix/flagOutliers，或未提供
   `-outfile` 的 general2），避免污染 JSON 文档（退出码 2）。
@@ -187,12 +203,15 @@ pham -f pulsar.par pulsar.tim --plugin /path/to/plugins/my_plugin.so
 `tests/unit/test_plugin.cpp`（CTEST `plugin_runtime`）用 CMake MODULE 目标
 `plugin_test_module.cpp` / `plugin_bad_abi.cpp` 覆盖：内置插件执行、环境变量
 发现、显式路径运行、ABI 不匹配拒绝、缺失插件错误、宿主参数/argv 回调；
-`tests/python/test_cli_plugins.py`（CTEST `cli_plugins`，18 用例）对比
+`tests/python/test_cli_plugins.py`（CTEST `cli_plugins`，23 用例）对比
 `tests/data/golden/g6_plugins/` 中参考 TEMPO2 生成的 general2（minimal / 时钟链 /
 TempoNest 噪声 token）、exportres、matrix（result 1/2/3、nofit、global 多脉冲星
 逐字节）、add_pulseNumber（withpn.tim）、storeTNDM（tndm_offset.txt/tndm.tim）、
 flagOutliers（sigma30/refit 输出 TIM 逐字节）、autoDM（dt20/dt40 mode2 网格行）、
-averageData（stride/autoblock/blockInterval 的 avpts.tim，字段容差见 #65）输出，
-并覆盖模板命令、`--plugin-arg`、导数 token、`-pnadd` 清理、JSON stdout 策略与缺
-模板错误。`tests/python/test_python_bindings.py` 另覆盖 Python 预处理与
-`run_plugin`/`list_plugins`。
+averageData（stride/autoblock/blockInterval/fitf0 的 avpts.tim + short.tim/
+stride*.res/stride 诊断，见 #65/#66）、fixData（表与 fixData.tim 逐字节）、
+angle（angles 逐字节）输出，并覆盖模板命令、`--plugin-arg`、导数 token、
+`-pnadd` 清理、JSON stdout 策略、`-gr` 映射/错误路径与图形插件 PostScript 生成
+（`plotMany`/`plk`/`quickplot`/`splk` 的交互菜单与点位编辑未移植）。
+`tests/python/test_python_bindings.py` 另覆盖 Python 预处理、GLS、GlobalSession、
+插件调用/捕获/搜索目录与 `list_plugins`。

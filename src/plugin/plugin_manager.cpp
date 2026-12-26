@@ -355,6 +355,59 @@ int plugin_write_tim_bridge(void* user_data,
                : 0;
 }
 
+int plugin_average_data_bridge(void* user_data,
+                               const pham_average_data_request_v1* request,
+                               pham_average_data_result_v1* result)
+{
+    if (user_data == nullptr || request == nullptr || result == nullptr
+        || request->struct_size < sizeof(pham_average_data_request_v1)) {
+        return 0;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    if (!dataset->average_data_stride) {
+        return 0;
+    }
+    PluginAverageDataRequest converted;
+    converted.mjd1 = request->mjd1;
+    converted.mjd2 = request->mjd2;
+    converted.fit_f0 = request->fit_f0 != 0;
+    converted.stride_index = static_cast<int>(request->stride_index);
+    converted.par_path = request->par_path != nullptr ? request->par_path : "";
+    converted.tim_path = request->tim_path != nullptr ? request->tim_path : "";
+    converted.output_dir = request->output_dir != nullptr ? request->output_dir : ".";
+    for (uint32_t i = 0; i < request->n_add_flags; ++i) {
+        if (request->add_flags != nullptr && request->add_flags[i] != nullptr) {
+            converted.add_flags.emplace_back(request->add_flags[i]);
+        } else {
+            converted.add_flags.emplace_back();
+        }
+    }
+    PluginAverageDataResult out;
+    if (!dataset->average_data_stride(converted, out)) {
+        return 0;
+    }
+    result->struct_size = static_cast<uint32_t>(sizeof(pham_average_data_result_v1));
+    result->nfit = out.nfit;
+    result->sat_mjd = out.sat_mjd;
+    result->freq_mhz = out.freq_mhz;
+    result->error_us = out.error_us;
+    std::memset(result->site, 0, sizeof(result->site));
+    std::strncpy(result->site, out.site.c_str(), sizeof(result->site) - 1);
+    if (request->flag_values != nullptr && request->flag_value_stride > 0) {
+        for (uint32_t i = 0; i < request->n_add_flags; ++i) {
+            const std::string value =
+                i < out.flag_values.size() ? out.flag_values[i] : std::string("unknown");
+            char* target = request->flag_values
+                           + static_cast<std::size_t>(i) * request->flag_value_stride;
+            const std::size_t copy_len =
+                std::min<std::size_t>(value.size(), request->flag_value_stride - 1);
+            std::memcpy(target, value.data(), copy_len);
+            target[copy_len] = '\0';
+        }
+    }
+    return 1;
+}
+
 int plugin_write_tim_edited_bridge(void* user_data,
                                    const char* path,
                                    const int32_t* deleted_override,
@@ -657,6 +710,20 @@ PluginManager::PluginManager()
     builtin_order_.push_back("autoDM");
     builtins_["averageData"] = &plugin_builtins::average_data_descriptor();
     builtin_order_.push_back("averageData");
+    builtins_["angle"] = &plugin_builtins::angle_descriptor();
+    builtin_order_.push_back("angle");
+    builtins_["fixData"] = &plugin_builtins::fix_data_descriptor();
+    builtin_order_.push_back("fixData");
+    builtins_["grTemplate"] = &plugin_builtins::gr_template_descriptor();
+    builtin_order_.push_back("grTemplate");
+    builtins_["plotMany"] = &plugin_builtins::plot_many_descriptor();
+    builtin_order_.push_back("plotMany");
+    builtins_["plk"] = &plugin_builtins::plk_descriptor();
+    builtin_order_.push_back("plk");
+    builtins_["quickplot"] = &plugin_builtins::quickplot_descriptor();
+    builtin_order_.push_back("quickplot");
+    builtins_["splk"] = &plugin_builtins::splk_descriptor();
+    builtin_order_.push_back("splk");
 
     for (const std::string& path : default_search_paths()) {
         add_search_path(path);
@@ -1007,6 +1074,8 @@ void PluginManager::run(const std::string& name,
     host.batch_count = dataset.batch_count;
     host.write_tim_edited = &plugin_write_tim_edited_bridge;
     host.tim_edited_user_data = const_cast<PluginDataset*>(&dataset);
+    host.average_data_stride = &plugin_average_data_bridge;
+    host.average_data_user_data = const_cast<PluginDataset*>(&dataset);
 
     const std::string dir = output_dir.empty() ? std::string(".") : output_dir;
     int status = 0;

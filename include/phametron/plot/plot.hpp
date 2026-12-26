@@ -31,4 +31,40 @@ bool plot_residuals(PlotKind kind,
                     const std::string& device,
                     const std::string& pulsar_name);
 
+/// One panel for the multi-pulsar / graphical-plugin plots. x and y are
+/// already in display units; yerr is the error-bar half width in the same
+/// units (empty = no error bars). freq_mhz drives the reference's five
+/// frequency colour bands (<=500, <=1000, <=1500, <=3300, >3300 MHz).
+struct ResidualPanel {
+    std::string label;
+    std::vector<double> x;
+    std::vector<double> y;
+    std::vector<double> yerr;
+    std::vector<double> freq_mhz;
+};
+
+struct ResidualPlotOptions {
+    std::string device = "/xs";
+    std::string x_label;
+    std::string y_label = "Residual";
+    bool x_range_set = false;
+    bool y_range_set = false;
+    double x_min = 0.0;
+    double x_max = 0.0;
+    double y_min = 0.0;
+    double y_max = 0.0;
+    float font_size = 1.2f;
+    float point_size = 1.0f;
+    int point_style = 17;
+    bool error_bars = true;
+    bool no_title = false;
+    std::string title;
+};
+
+/// Draw stacked residual panels (TEMPO2 plotMany / graphical-plugin style)
+/// through PGPLOT. Returns false when PGPLOT is unavailable or the device
+/// cannot be opened.
+bool plot_multi_residuals(const std::vector<ResidualPanel>& panels,
+                          const ResidualPlotOptions& options);
+
 } // namespace phametron

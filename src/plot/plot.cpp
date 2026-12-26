@@ -9,6 +9,10 @@
 
 #include <cpgplot.h>
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 namespace phametron {
 
 PlotKind parse_plot_kind(const std::string& text)
@@ -97,6 +101,162 @@ bool plot_residuals(PlotKind kind,
                                                       : "residual vs frequency",
                        x.size(),
                        device);
+    return true;
+}
+
+bool plot_multi_residuals(const std::vector<ResidualPanel>& panels,
+                          const ResidualPlotOptions& options)
+{
+    if (panels.empty()) {
+        PHAMETRON_LOG_WARN("plot", "plot_multi_residuals: no panels");
+        return false;
+    }
+    int n_panels = 0;
+    for (const ResidualPanel& panel : panels) {
+        if (!panel.x.empty() && panel.x.size() == panel.y.size()) {
+            ++n_panels;
+        }
+    }
+    if (n_panels == 0) {
+        PHAMETRON_LOG_WARN("plot", "plot_multi_residuals: no points to plot");
+        return false;
+    }
+    if (cpgbeg(0, options.device.c_str(), 1, 1) != 1) {
+        PHAMETRON_LOG_ERROR("plot", "cannot open PGPLOT device '{}'", options.device);
+        return false;
+    }
+    cpgsch(options.font_size);
+    cpgscf(2);
+    cpgslw(2);
+    cpgask(0);
+
+    const double left = 0.13;
+    const double right = 0.82;
+    const double bottom = 0.12;
+    const double top = 0.93;
+    const double span = (top - bottom) / static_cast<double>(n_panels);
+    int panel_index = 0;
+    for (const ResidualPanel& panel : panels) {
+        if (panel.x.empty() || panel.x.size() != panel.y.size()) {
+            continue;
+        }
+        double x_min = panel.x[0];
+        double x_max = panel.x[0];
+        double y_min = panel.y[0];
+        double y_max = panel.y[0];
+        if (panel.yerr.size() == panel.y.size()) {
+            y_min -= panel.yerr[0];
+            y_max += panel.yerr[0];
+        }
+        for (std::size_t i = 1; i < panel.x.size(); ++i) {
+            x_min = std::min(x_min, panel.x[i]);
+            x_max = std::max(x_max, panel.x[i]);
+            y_min = std::min(y_min, panel.y[i]);
+            y_max = std::max(y_max, panel.y[i]);
+            if (panel.yerr.size() == panel.y.size() && options.error_bars) {
+                y_min = std::min(y_min, panel.y[i] - panel.yerr[i]);
+                y_max = std::max(y_max, panel.y[i] + panel.yerr[i]);
+            }
+        }
+        if (options.x_range_set) {
+            x_min = options.x_min;
+            x_max = options.x_max;
+        }
+        if (options.y_range_set) {
+            y_min = options.y_min;
+            y_max = options.y_max;
+        }
+        const double x_pad = 0.05 * (x_max - x_min + 1e-10);
+        const double y_pad = 0.10 * (y_max - y_min + 1e-10);
+        if (!options.x_range_set) {
+            x_min -= x_pad;
+            x_max += x_pad;
+        }
+        if (!options.y_range_set) {
+            y_min -= y_pad;
+            y_max += y_pad;
+        }
+        const double y0 = bottom + static_cast<double>(n_panels - 1 - panel_index) * span;
+        const double y1 = y0 + span * 0.92;
+        cpgsvp(left, right, y0, y1);
+        cpgswin(x_min, x_max, y_min, y_max);
+        cpgsls(1);
+        cpgsci(1);
+        cpgbox("BCNST", 0.0, 0, "BCNST", 0.0, 0);
+
+        // Points grouped into the reference's five observing-frequency bands
+        // (colours 1..5); points without frequency data use colour 2.
+        const bool use_bands =
+            panel.freq_mhz.size() == panel.x.size() && !panel.freq_mhz.empty();
+        for (int colour = 0; colour < (use_bands ? 5 : 1); ++colour) {
+            std::vector<float> px;
+            std::vector<float> py;
+            std::vector<float> py1;
+            std::vector<float> py2;
+            for (std::size_t i = 0; i < panel.x.size(); ++i) {
+                bool match = true;
+                if (use_bands) {
+                    const double f = panel.freq_mhz[i];
+                    if (colour == 0) {
+                        match = f <= 500.0;
+                    } else if (colour == 1) {
+                        match = f > 500.0 && f <= 1000.0;
+                    } else if (colour == 2) {
+                        match = f > 1000.0 && f <= 1500.0;
+                    } else if (colour == 3) {
+                        match = f > 1500.0 && f <= 3300.0;
+                    } else {
+                        match = f > 3300.0;
+                    }
+                }
+                if (!match) {
+                    continue;
+                }
+                px.push_back(static_cast<float>(panel.x[i]));
+                py.push_back(static_cast<float>(panel.y[i]));
+                if (panel.yerr.size() == panel.x.size()) {
+                    py1.push_back(static_cast<float>(panel.y[i] - panel.yerr[i]));
+                    py2.push_back(static_cast<float>(panel.y[i] + panel.yerr[i]));
+                }
+            }
+            if (px.empty()) {
+                continue;
+            }
+            cpgsci(use_bands ? colour + 1 : 2);
+            cpgsch(options.point_size);
+            cpgpt(static_cast<int>(px.size()), px.data(), py.data(), options.point_style);
+            cpgsch(options.font_size);
+            if (options.error_bars && py1.size() == px.size()) {
+                cpgerry(static_cast<int>(px.size()),
+                        px.data(),
+                        py1.data(),
+                        py2.data(),
+                        1);
+            }
+        }
+        cpgsci(1);
+
+        // Pulsar label in the right-hand margin.
+        cpgsvp(right + 0.01, 0.99, y0, y1);
+        cpgswin(0.0, 1.0, 0.0, 1.0);
+        cpgsch(1.0);
+        cpgtext(0.0, 0.5, panel.label.c_str());
+        cpgsch(options.font_size);
+        ++panel_index;
+    }
+
+    if (!options.x_label.empty() || !options.y_label.empty()) {
+        cpgsvp(left, right, bottom, top);
+        cpgswin(0.0, 1.0, 0.0, 1.0);
+        cpglab(options.x_label.c_str(), options.y_label.c_str(), "");
+    }
+    if (!options.no_title && !options.title.empty()) {
+        cpgsvp(0.0, 1.0, 0.0, 1.0);
+        cpgswin(0.0, 1.0, 0.0, 1.0);
+        cpgsch(options.font_size);
+        cpgtext(left, 0.965, options.title.c_str());
+    }
+    cpgend();
     return true;
 }
 

@@ -165,6 +165,8 @@ void write_outputs(TimingModel& model,
                    const phametron::PluginFitInfo* fit = nullptr,
                    const Ephemeris* ephemeris = nullptr,
                    int batch_index = 0,
-                   int batch_count = 1);
+                   int batch_count = 1,
+                   const std::string& par_path = "",
+                   const std::string& tim_path = "");
 
 } // namespace phametron::cli

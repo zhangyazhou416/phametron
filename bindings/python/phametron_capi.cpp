@@ -7,7 +7,9 @@
 #include "phametron/core/error.hpp"
 #include "phametron/ephemeris/ephemeris.hpp"
 #include "phametron/fit/auto_dm.hpp"
+#include "phametron/fit/average_data.hpp"
 #include "phametron/fit/fit_columns.hpp"
+#include "phametron/fit/fit_labels.hpp"
 #include "phametron/fit/fitter.hpp"
 #include "phametron/fit/output_files.hpp"
 #include "phametron/io/parfile.hpp"
@@ -28,6 +30,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -36,6 +39,10 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 #ifndef PHAMETRON_VERSION_STR
 #define PHAMETRON_VERSION_STR "0.1.0"
@@ -47,6 +54,8 @@ struct pham_session {
     std::vector<phametron::ToaCache> caches;
     std::unique_ptr<phametron::Ephemeris> ephemeris;
     std::string ephemeris_override;
+    std::string par_path;
+    std::string tim_path;
     bool par_loaded = false;
     bool tim_loaded = false;
     bool residuals_ready = false;
@@ -56,6 +65,24 @@ struct pham_session {
     std::vector<std::string> label_strings;
     std::vector<long double> prefit_residual_seconds;
     bool prefit_ready = false;
+};
+
+struct pham_global_session {
+    struct PulsarEntry {
+        std::string par_path;
+        std::string tim_path;
+        phametron::TimingModel model;
+        phametron::TimFile tim;
+        std::vector<phametron::ToaCache> caches;
+        std::optional<phametron::DesignMatrix> design;
+    };
+    std::vector<PulsarEntry> pulsars;
+    std::string global_par_path;
+    bool residuals_ready = false;
+    std::unique_ptr<phametron::Ephemeris> ephemeris;
+    std::optional<phametron::GlobalFitSolution> solution;
+    std::vector<std::string> fit_labels;
+    std::vector<int32_t> fit_global_flags;
 };
 
 namespace {
@@ -217,7 +244,9 @@ phametron::PluginFitInfo make_session_fit_snapshot(const pham_session& session)
     info.labels.reserve(design.columns.size());
     for (std::size_t i = 0; i < design.columns.size(); ++i) {
         const phametron::FitColumnLabel label = phametron::fit_column_label(design, i);
-        info.labels.push_back(label.label);
+        info.labels.push_back(phametron::reference_display_label(session.model,
+                                                                 label.label,
+                                                                 label.counter));
     }
     return info;
 }
@@ -686,6 +715,34 @@ void run_plugin_impl(pham_session& session,
             return false;
         }
     };
+    dataset.average_data_stride =
+        [&session](const phametron::PluginAverageDataRequest& request,
+                   phametron::PluginAverageDataResult& out) -> bool {
+        try {
+            phametron::AverageDataStrideRequest converted;
+            converted.mjd1 = request.mjd1;
+            converted.mjd2 = request.mjd2;
+            converted.fit_f0 = request.fit_f0;
+            converted.stride_index = request.stride_index;
+            converted.par_path =
+                request.par_path.empty() ? session.par_path : request.par_path;
+            converted.tim_path =
+                request.tim_path.empty() ? session.tim_path : request.tim_path;
+            converted.output_dir = request.output_dir.empty() ? "." : request.output_dir;
+            converted.add_flags = request.add_flags;
+            const phametron::AverageDataStrideResult result =
+                phametron::run_average_data_stride(converted);
+            out.sat_mjd = result.sat_mjd;
+            out.freq_mhz = result.freq_mhz;
+            out.error_us = result.error_us;
+            out.nfit = result.nfit;
+            out.site = result.site;
+            out.flag_values = result.flag_values;
+            return true;
+        } catch (...) {
+            return false;
+        }
+    };
     dataset.apply_auto_dm = [&session](double dm_dt,
                                        double cm_dt,
                                        int32_t mode,
@@ -846,6 +903,124 @@ std::vector<std::string> c_string_vector(const char* const* values, uint32_t cou
     return result;
 }
 
+int run_plugin_ex_impl(pham_session& session,
+                       const std::string& name,
+                       const std::string& output_dir,
+                       const std::vector<std::string>& args,
+                       const std::vector<std::string>& plugin_dirs,
+                       bool capture_stdout,
+                       char* stdout_buf,
+                       size_t stdout_cap,
+                       size_t* stdout_len)
+{
+    if (stdout_len != nullptr) {
+        *stdout_len = 0;
+    }
+    if (!capture_stdout) {
+        run_plugin_impl(session, name, output_dir, args, plugin_dirs);
+        return 0;
+    }
+#if defined(_WIN32)
+    // Stdout capture is implemented on POSIX; run normally elsewhere.
+    run_plugin_impl(session, name, output_dir, args, plugin_dirs);
+    return 0;
+#else
+    std::fflush(stdout);
+    const int saved_fd = dup(fileno(stdout));
+    std::FILE* tmp = std::tmpfile();
+    if (saved_fd < 0 || tmp == nullptr) {
+        if (saved_fd >= 0) {
+            close(saved_fd);
+        }
+        if (tmp != nullptr) {
+            std::fclose(tmp);
+        }
+        run_plugin_impl(session, name, output_dir, args, plugin_dirs);
+        return 0;
+    }
+    dup2(fileno(tmp), fileno(stdout));
+    std::string failure;
+    bool ok = true;
+    try {
+        run_plugin_impl(session, name, output_dir, args, plugin_dirs);
+    } catch (const phametron::Error& error) {
+        ok = false;
+        failure = error.what();
+    } catch (const std::exception& error) {
+        ok = false;
+        failure = error.what();
+    } catch (...) {
+        ok = false;
+        failure = "unknown error in phametron plugin run";
+    }
+    std::fflush(stdout);
+    dup2(saved_fd, fileno(stdout));
+    close(saved_fd);
+    std::fseek(tmp, 0, SEEK_END);
+    const long size = std::ftell(tmp);
+    std::fseek(tmp, 0, SEEK_SET);
+    const std::size_t total = size > 0 ? static_cast<std::size_t>(size) : 0U;
+    if (stdout_len != nullptr) {
+        *stdout_len = total;
+    }
+    if (stdout_buf != nullptr && stdout_cap > 0) {
+        const std::size_t take = std::min<std::size_t>(total, stdout_cap - 1);
+        if (take > 0) {
+            const std::size_t read = std::fread(stdout_buf, 1, take, tmp);
+            stdout_buf[read] = '\0';
+        } else {
+            stdout_buf[0] = '\0';
+        }
+    }
+    std::fclose(tmp);
+    if (!ok) {
+        PHAMETRON_THROW(InvalidState, "{}", failure);
+    }
+    return 0;
+#endif
+}
+
+std::unique_ptr<phametron::Ephemeris>
+open_ephemeris_for_model(const phametron::TimingModel& model)
+{
+    try {
+        const std::string ephem_name =
+            model.config().ephem.empty() ? std::string("DE405") : model.config().ephem;
+        const std::string path =
+            (model.config().ephem_direct || ephem_name.find('/') != std::string::npos)
+                ? ephem_name
+                : phametron::resolve_ephemeris_path(ephem_name);
+        return phametron::Ephemeris::open(path, model.config().units != "TDB");
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void global_compute_residuals_impl(pham_global_session& session)
+{
+    if (session.pulsars.empty()) {
+        PHAMETRON_THROW(InvalidState, "no pulsars added to the global session");
+    }
+    if (session.ephemeris == nullptr) {
+        session.ephemeris = open_ephemeris_for_model(session.pulsars[0].model);
+    }
+    for (pham_global_session::PulsarEntry& entry : session.pulsars) {
+        entry.caches = phametron::compute_residuals(entry.model,
+                                                    entry.tim.toas,
+                                                    session.ephemeris.get());
+    }
+    session.residuals_ready = true;
+}
+
+const pham_global_session::PulsarEntry& global_entry(const pham_global_session& session,
+                                                     uint32_t index)
+{
+    if (index >= session.pulsars.size()) {
+        PHAMETRON_THROW(InvalidArgument, "pulsar index out of range");
+    }
+    return session.pulsars[index];
+}
+
 } // namespace
 
 extern "C" {
@@ -880,6 +1055,8 @@ int pham_session_load_par(pham_session* session,
     return guarded(err, err_len, [&] {
         phametron::TimingModel parsed = phametron::read_par_file(path);
         session->model = std::move(parsed);
+        session->par_path = path;
+        session->tim_path.clear();
         session->tim = phametron::TimFile{};
         session->caches.clear();
         session->ephemeris.reset();
@@ -918,6 +1095,7 @@ int pham_session_load_tim(pham_session* session,
         phametron::apply_noise_inflation(session->model, parsed.toas);
         phametron::apply_toa_flag_time_offsets(parsed.toas);
         phametron::generate_fjump(session->model, parsed.toas);
+        session->tim_path = path;
         session->tim = std::move(parsed);
         session->tim_loaded = true;
         session->residuals_ready = false;
@@ -1333,6 +1511,96 @@ int pham_session_fit(pham_session* session,
     });
 }
 
+int pham_session_fit_gls(pham_session* session,
+                         const char* covariance_file,
+                         int32_t rescale,
+                         int32_t apply,
+                         char* err,
+                         size_t err_len)
+{
+    if (session == nullptr || covariance_file == nullptr) {
+        write_error(err, err_len, "invalid argument");
+        return 1;
+    }
+    return guarded(err, err_len, [&] {
+        // t2fit.C:168: the Cholesky/GLS path forces fitMode=1 (weighted) and
+        // sorts the TOA sequence by SAT once before forming residuals.
+        if (!session->par_loaded) {
+            PHAMETRON_THROW(InvalidState,
+                            "no parameter file loaded (call load_par first)");
+        }
+        if (!session->tim_loaded) {
+            PHAMETRON_THROW(InvalidState, "no TOA file loaded (call load_tim first)");
+        }
+        session->model.config().weighted_fit = true;
+        std::vector<std::size_t> order(session->tim.toas.size());
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            order[i] = i;
+        }
+        std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+            return session->tim.toas[a].site_arrival_time.days
+                   < session->tim.toas[b].site_arrival_time.days;
+        });
+        std::vector<phametron::ToaInput> sorted_toas;
+        sorted_toas.reserve(order.size());
+        for (std::size_t index : order) {
+            sorted_toas.push_back(std::move(session->tim.toas[index]));
+        }
+        session->tim.toas = std::move(sorted_toas);
+        if (session->residuals_ready && session->caches.size() == order.size()) {
+            std::vector<phametron::ToaCache> sorted_caches;
+            sorted_caches.reserve(order.size());
+            for (std::size_t index : order) {
+                sorted_caches.push_back(std::move(session->caches[index]));
+            }
+            session->caches = std::move(sorted_caches);
+        } else {
+            session->residuals_ready = false;
+            session->caches.clear();
+        }
+        session->design.reset();
+        session->solution.reset();
+        session->labels.clear();
+        session->label_strings.clear();
+        if (!session->residuals_ready) {
+            run_residuals(*session);
+        }
+        build_design_impl(*session);
+        const phametron::DesignMatrix& design = *session->design;
+        std::vector<double> row_sats;
+        std::vector<double> row_freqs;
+        row_sats.reserve(design.observation_indices.size());
+        row_freqs.reserve(design.observation_indices.size());
+        for (std::size_t idx : design.observation_indices) {
+            if (idx < session->tim.toas.size()) {
+                const phametron::ToaInput& toa = session->tim.toas[idx];
+                row_sats.push_back(static_cast<double>(toa.site_arrival_time.days));
+                row_freqs.push_back(toa.observing_frequency_mhz);
+            }
+        }
+        phametron::FitSolution solution =
+            phametron::solve_least_squares_gls(design,
+                                               covariance_file,
+                                               rescale != 0,
+                                               row_sats,
+                                               row_freqs,
+                                               session->model.config().pulsar_name);
+        if (apply != 0) {
+            if (!session->prefit_ready) {
+                capture_prefit(*session);
+            }
+            phametron::apply_parameter_updates(session->model, design, solution);
+            phametron::subtract_tn_poly(session->model,
+                                        session->tim.toas,
+                                        session->caches);
+            session->solution = std::move(solution);
+            run_residuals(*session);
+        } else {
+            session->solution = std::move(solution);
+        }
+    });
+}
+
 uint32_t pham_session_fit_nparams(const pham_session* session)
 {
     return session != nullptr && session->solution.has_value()
@@ -1566,6 +1834,65 @@ int pham_session_select_file(pham_session* session,
     });
 }
 
+int pham_session_set_dm_file(pham_session* session,
+                             const char* path,
+                             int32_t trim_only,
+                             char* err,
+                             size_t err_len)
+{
+    if (session == nullptr || path == nullptr) {
+        write_error(err, err_len, "invalid argument");
+        return 1;
+    }
+    return guarded(err, err_len, [&] {
+        if (!session->tim_loaded) {
+            PHAMETRON_THROW(InvalidState, "no TOA file loaded (call load_tim first)");
+        }
+        std::ifstream in(path);
+        if (!in) {
+            PHAMETRON_THROW(FileNotFound, "cannot open DM file '{}'", path);
+        }
+        float start_dm_mjd = 0.0f;
+        std::vector<float> dmvals;
+        std::string line;
+        while (std::getline(in, line)) {
+            const std::size_t first = line.find_first_not_of(" \t\r");
+            if (first == std::string::npos || line[first] == '#') {
+                continue;
+            }
+            float tt = 0.0f;
+            float dm = 0.0f;
+            if (std::sscanf(line.c_str(), "%f %f", &tt, &dm) == 2) {
+                if (dmvals.empty()) {
+                    start_dm_mjd = tt;
+                }
+                dmvals.push_back(dm);
+            }
+        }
+        for (phametron::ToaInput& toa : session->tim.toas) {
+            const int idx = static_cast<int>(
+                toa.site_arrival_time.days
+                - static_cast<phametron::long_double>(start_dm_mjd) + 0.5L);
+            if (idx > 0) {
+                if (idx >= static_cast<int>(dmvals.size())) {
+                    toa.is_deleted = true;
+                } else if (trim_only == 0) {
+                    char buffer[64];
+                    std::snprintf(
+                        buffer,
+                        sizeof(buffer),
+                        "%g",
+                        static_cast<double>(dmvals[static_cast<std::size_t>(idx)]));
+                    toa.flags.push_back({ "dm", buffer });
+                }
+            } else {
+                toa.is_deleted = true;
+            }
+        }
+        invalidate_toa_state(*session);
+    });
+}
+
 int pham_session_simulate(pham_session* session,
                           double amplitude,
                           char* err,
@@ -1673,6 +2000,37 @@ int pham_session_run_plugin(pham_session* session,
     });
 }
 
+int pham_session_run_plugin_ex(pham_session* session,
+                               const char* plugin_name,
+                               const char* output_dir,
+                               const char* const* args,
+                               uint32_t n_args,
+                               const char* const* plugin_dirs,
+                               uint32_t n_dirs,
+                               int32_t capture_stdout,
+                               char* stdout_buf,
+                               size_t stdout_cap,
+                               size_t* stdout_len,
+                               char* err,
+                               size_t err_len)
+{
+    if (session == nullptr || plugin_name == nullptr) {
+        write_error(err, err_len, "invalid argument");
+        return 1;
+    }
+    return guarded(err, err_len, [&] {
+        run_plugin_ex_impl(*session,
+                           plugin_name,
+                           output_dir != nullptr ? output_dir : ".",
+                           c_string_vector(args, n_args),
+                           c_string_vector(plugin_dirs, n_dirs),
+                           capture_stdout != 0,
+                           stdout_buf,
+                           stdout_cap,
+                           stdout_len);
+    });
+}
+
 const char* pham_list_plugins_json(const char* const* plugin_dirs,
                                    uint32_t n_dirs,
                                    char* err,
@@ -1692,6 +2050,420 @@ const char* pham_list_plugins_json(const char* const* plugin_dirs,
         write_error(err, err_len, "unknown error in plugin listing");
         return nullptr;
     }
+}
+
+
+pham_global_session* pham_global_session_new(void)
+{
+    return new (std::nothrow) pham_global_session();
+}
+
+void pham_global_session_free(pham_global_session* session) { delete session; }
+
+int pham_global_session_add_pulsar(pham_global_session* session,
+                                   const char* par_path,
+                                   const char* tim_path,
+                                   char* err,
+                                   size_t err_len)
+{
+    if (session == nullptr || par_path == nullptr || tim_path == nullptr) {
+        write_error(err, err_len, "invalid argument");
+        return 1;
+    }
+    return guarded(err, err_len, [&] {
+        pham_global_session::PulsarEntry entry;
+        entry.par_path = par_path;
+        entry.tim_path = tim_path;
+        entry.model = phametron::read_par_file(par_path);
+        entry.tim = phametron::read_tim_file(tim_path);
+        phametron::merge_tim_phase_jumps(entry.model, entry.tim.header);
+        phametron::merge_tim_noise(entry.model, entry.tim.header.noise);
+        if (entry.tim.header.mode_set) {
+            entry.model.config().weighted_fit = entry.tim.header.mode != 0;
+        }
+        phametron::apply_par_toa_offsets(entry.model, entry.tim.toas);
+        phametron::apply_noise_inflation(entry.model, entry.tim.toas);
+        phametron::apply_toa_flag_time_offsets(entry.tim.toas);
+        phametron::generate_fjump(entry.model, entry.tim.toas);
+        entry.model.config().global_fit = true;
+        session->pulsars.push_back(std::move(entry));
+        session->residuals_ready = false;
+        session->solution.reset();
+        session->ephemeris.reset();
+        session->fit_labels.clear();
+        session->fit_global_flags.clear();
+    });
+}
+
+int pham_global_session_load_global_par(pham_global_session* session,
+                                        const char* path,
+                                        char* err,
+                                        size_t err_len)
+{
+    if (session == nullptr || path == nullptr) {
+        write_error(err, err_len, "invalid argument");
+        return 1;
+    }
+    return guarded(err, err_len, [&] {
+        if (session->pulsars.empty()) {
+            PHAMETRON_THROW(InvalidState,
+                            "add at least one pulsar before the global par");
+        }
+        const auto lines = phametron::tokenize_par_file(path);
+        for (pham_global_session::PulsarEntry& entry : session->pulsars) {
+            for (const auto& [raw_line, parsed] : lines) {
+                phametron::apply_par_line_to_model(entry.model,
+                                                   raw_line,
+                                                   parsed,
+                                                   path,
+                                                   parsed.line_number,
+                                                   false);
+            }
+            phametron::resolve_parameter_links(entry.model);
+        }
+        for (std::size_t i = 0; i < session->pulsars.size(); ++i) {
+            session->pulsars[i].model.config().global_first_model = (i == 0);
+        }
+        session->global_par_path = path;
+        session->residuals_ready = false;
+        session->solution.reset();
+        session->ephemeris.reset();
+        session->fit_labels.clear();
+        session->fit_global_flags.clear();
+    });
+}
+
+int pham_global_session_compute_residuals(pham_global_session* session,
+                                          char* err,
+                                          size_t err_len)
+{
+    if (session == nullptr) {
+        write_error(err, err_len, "invalid argument");
+        return 1;
+    }
+    return guarded(err, err_len, [&] {
+        session->solution.reset();
+        session->fit_labels.clear();
+        session->fit_global_flags.clear();
+        global_compute_residuals_impl(*session);
+    });
+}
+
+int pham_global_session_fit(pham_global_session* session,
+                            int32_t rescale,
+                            char* err,
+                            size_t err_len)
+{
+    if (session == nullptr) {
+        write_error(err, err_len, "invalid argument");
+        return 1;
+    }
+    return guarded(err, err_len, [&] {
+        if (session->pulsars.empty()) {
+            PHAMETRON_THROW(InvalidState, "no pulsars added to the global session");
+        }
+        if (!session->residuals_ready) {
+            global_compute_residuals_impl(*session);
+        }
+        std::vector<phametron::DesignMatrix> designs;
+        designs.reserve(session->pulsars.size());
+        for (pham_global_session::PulsarEntry& entry : session->pulsars) {
+            entry.design =
+                phametron::build_design_matrix(entry.model, entry.tim.toas, entry.caches);
+            designs.push_back(*entry.design);
+        }
+        std::vector<std::string> names;
+        names.reserve(session->pulsars.size());
+        for (const pham_global_session::PulsarEntry& entry : session->pulsars) {
+            names.push_back(entry.model.config().pulsar_name);
+        }
+        const phametron::GlobalFitSolution global =
+            phametron::solve_global_fit(designs,
+                                        rescale != 0,
+                                        session->pulsars[0].model.config().robust,
+                                        names);
+        for (std::size_t m = 0; m < session->pulsars.size(); ++m) {
+            pham_global_session::PulsarEntry& entry = session->pulsars[m];
+            phametron::FitSolution mapped;
+            const auto& map = global.model_column_map[m];
+            mapped.updates.resize(map.size());
+            mapped.uncertainties.resize(map.size());
+            for (std::size_t k = 0; k < map.size(); ++k) {
+                mapped.updates[k] = global.solution.updates[map[k]];
+                mapped.uncertainties[k] = global.solution.uncertainties[map[k]];
+            }
+            mapped.chi_squared = global.solution.chi_squared;
+            mapped.ndata = global.solution.ndata;
+            mapped.nparams = global.solution.nparams;
+            phametron::apply_parameter_updates(entry.model, designs[m], mapped, false);
+            phametron::subtract_tn_poly(entry.model, entry.tim.toas, entry.caches, false);
+        }
+        session->solution = global;
+        session->fit_labels.clear();
+        session->fit_global_flags.clear();
+        for (const phametron::GlobalFitColumn& column : global.columns) {
+            const phametron::TimingModel* label_model = &session->pulsars[0].model;
+            if (!column.is_global) {
+                for (const pham_global_session::PulsarEntry& entry : session->pulsars) {
+                    if (entry.model.config().pulsar_name == column.pulsar_name) {
+                        label_model = &entry.model;
+                        break;
+                    }
+                }
+            }
+            session->fit_labels.push_back(
+                phametron::reference_display_label(*label_model,
+                                                   column.label,
+                                                   column.counter));
+            session->fit_global_flags.push_back(column.is_global ? 1 : 0);
+        }
+        global_compute_residuals_impl(*session);
+    });
+}
+
+uint32_t pham_global_session_num_pulsars(const pham_global_session* session)
+{
+    return session != nullptr ? static_cast<uint32_t>(session->pulsars.size()) : 0U;
+}
+
+const char* pham_global_session_pulsar_name(const pham_global_session* session,
+                                            uint32_t index)
+{
+    if (session == nullptr || index >= session->pulsars.size()) {
+        return nullptr;
+    }
+    return session->pulsars[index].model.config().pulsar_name.c_str();
+}
+
+uint32_t pham_global_session_fit_nparams(const pham_global_session* session)
+{
+    return session != nullptr && session->solution.has_value()
+               ? static_cast<uint32_t>(session->fit_labels.size())
+               : 0U;
+}
+
+const char* pham_global_session_fit_label(const pham_global_session* session,
+                                          uint32_t index)
+{
+    if (session == nullptr || index >= session->fit_labels.size()) {
+        return nullptr;
+    }
+    return session->fit_labels[index].c_str();
+}
+
+int32_t pham_global_session_fit_is_global(const pham_global_session* session,
+                                          uint32_t index)
+{
+    if (session == nullptr || index >= session->fit_global_flags.size()) {
+        return 0;
+    }
+    return session->fit_global_flags[index];
+}
+
+double pham_global_session_fit_update(const pham_global_session* session, uint32_t index)
+{
+    if (session == nullptr || !session->solution.has_value()
+        || index >= session->solution->solution.updates.size()) {
+        return 0.0;
+    }
+    return session->solution->solution.updates[index];
+}
+
+double pham_global_session_fit_uncertainty(const pham_global_session* session,
+                                           uint32_t index)
+{
+    if (session == nullptr || !session->solution.has_value()
+        || index >= session->solution->solution.uncertainties.size()) {
+        return 0.0;
+    }
+    return session->solution->solution.uncertainties[index];
+}
+
+double pham_global_session_fit_chi_squared(const pham_global_session* session)
+{
+    return session != nullptr && session->solution.has_value()
+               ? session->solution->solution.chi_squared
+               : 0.0;
+}
+
+int pham_global_session_get_covariance(const pham_global_session* session,
+                                       double* values,
+                                       uint32_t capacity,
+                                       char* err,
+                                       size_t err_len)
+{
+    if (session == nullptr || !session->solution.has_value()
+        || session->solution->solution.covariance.empty()) {
+        write_error(err, err_len, "global fit solution has no covariance matrix");
+        return 1;
+    }
+    const std::vector<double>& source = session->solution->solution.covariance;
+    if (capacity < source.size() || values == nullptr) {
+        write_error(err, err_len, "output buffer too small");
+        return 1;
+    }
+    std::copy(source.begin(), source.end(), values);
+    return 0;
+}
+
+uint32_t pham_global_session_num_parameters(const pham_global_session* session,
+                                            uint32_t pulsar_index)
+{
+    if (session == nullptr || pulsar_index >= session->pulsars.size()) {
+        return 0U;
+    }
+    return static_cast<uint32_t>(
+        session->pulsars[pulsar_index].model.parameters().size());
+}
+
+const char* pham_global_session_parameter_name(const pham_global_session* session,
+                                               uint32_t pulsar_index,
+                                               uint32_t parameter_index)
+{
+    if (session == nullptr || pulsar_index >= session->pulsars.size()
+        || parameter_index >= session->pulsars[pulsar_index].model.parameters().size()) {
+        return nullptr;
+    }
+    auto it = session->pulsars[pulsar_index].model.parameters().begin();
+    std::advance(it, parameter_index);
+    return it->first.c_str();
+}
+
+const char* pham_global_session_toa_site(const pham_global_session* session,
+                                         uint32_t pulsar_index,
+                                         uint32_t toa_index)
+{
+    if (session == nullptr || pulsar_index >= session->pulsars.size()
+        || toa_index >= session->pulsars[pulsar_index].tim.toas.size()) {
+        return nullptr;
+    }
+    return session->pulsars[pulsar_index].tim.toas[toa_index].observatory_id.c_str();
+}
+
+int pham_global_session_get_parameter(const pham_global_session* session,
+                                      uint32_t pulsar_index,
+                                      const char* name,
+                                      double* value,
+                                      double* uncertainty,
+                                      int32_t* fit_flag,
+                                      int32_t* is_set,
+                                      int32_t* is_fitted,
+                                      char* err,
+                                      size_t err_len)
+{
+    if (session == nullptr || name == nullptr) {
+        write_error(err, err_len, "invalid argument");
+        return 1;
+    }
+    try {
+        const pham_global_session::PulsarEntry& entry =
+            global_entry(*session, pulsar_index);
+        const phametron::ParameterValue* parameter = entry.model.find_parameter(name);
+        if (parameter == nullptr) {
+            write_error(err, err_len, std::string("unknown parameter '") + name + "'");
+            return 1;
+        }
+        if (value != nullptr) {
+            *value = static_cast<double>(parameter->value);
+        }
+        if (uncertainty != nullptr) {
+            *uncertainty = static_cast<double>(parameter->uncertainty);
+        }
+        if (fit_flag != nullptr) {
+            *fit_flag = parameter->is_global_fit
+                            ? 2
+                            : (parameter->is_fitted ? 1 : parameter->fit_flag);
+        }
+        if (is_set != nullptr) {
+            *is_set = parameter->is_set ? 1 : 0;
+        }
+        if (is_fitted != nullptr) {
+            *is_fitted = parameter->is_fitted ? 1 : 0;
+        }
+        return 0;
+    } catch (const phametron::Error& error) {
+        write_error(err, err_len, error.what());
+        return 1;
+    }
+}
+
+int pham_global_session_write_par(const pham_global_session* session,
+                                  uint32_t pulsar_index,
+                                  const char* path,
+                                  char* err,
+                                  size_t err_len)
+{
+    if (session == nullptr || path == nullptr) {
+        write_error(err, err_len, "invalid argument");
+        return 1;
+    }
+    try {
+        const pham_global_session::PulsarEntry& entry =
+            global_entry(*session, pulsar_index);
+        phametron::write_par_file(entry.model,
+                                  path,
+                                  fitted_uncertainties(entry.model),
+                                  &entry.tim.toas);
+        return 0;
+    } catch (const phametron::Error& error) {
+        write_error(err, err_len, error.what());
+        return 1;
+    }
+}
+
+uint32_t pham_global_session_num_toas(const pham_global_session* session,
+                                      uint32_t pulsar_index)
+{
+    if (session == nullptr || pulsar_index >= session->pulsars.size()) {
+        return 0U;
+    }
+    return static_cast<uint32_t>(session->pulsars[pulsar_index].tim.toas.size());
+}
+
+int pham_global_session_get_results(pham_global_session* session,
+                                    uint32_t pulsar_index,
+                                    double* sat_mjd,
+                                    double* bat_mjd,
+                                    double* residual_seconds,
+                                    double* error_seconds,
+                                    double* freq_mhz,
+                                    int32_t* deleted,
+                                    char* err,
+                                    size_t err_len)
+{
+    if (session == nullptr || pulsar_index >= session->pulsars.size()
+        || !session->residuals_ready) {
+        write_error(err, err_len, "residuals are not computed");
+        return 1;
+    }
+    const pham_global_session::PulsarEntry& entry = session->pulsars[pulsar_index];
+    if (entry.caches.size() != entry.tim.toas.size()) {
+        write_error(err, err_len, "residuals are not computed");
+        return 1;
+    }
+    for (std::size_t i = 0; i < entry.tim.toas.size(); ++i) {
+        const phametron::ToaInput& toa = entry.tim.toas[i];
+        const phametron::ToaCache& cache = entry.caches[i];
+        if (sat_mjd != nullptr) {
+            sat_mjd[i] = static_cast<double>(toa.site_arrival_time.days);
+        }
+        if (bat_mjd != nullptr) {
+            bat_mjd[i] = static_cast<double>(cache.barycentric_arrival_time.days);
+        }
+        if (residual_seconds != nullptr) {
+            residual_seconds[i] = static_cast<double>(cache.residual.value);
+        }
+        if (error_seconds != nullptr) {
+            error_seconds[i] = static_cast<double>(toa.toa_uncertainty_us) * 1.0e-6;
+        }
+        if (freq_mhz != nullptr) {
+            freq_mhz[i] = toa.observing_frequency_mhz;
+        }
+        if (deleted != nullptr) {
+            deleted[i] = toa.is_deleted ? 1 : 0;
+        }
+    }
+    return 0;
 }
 
 } // extern "C"

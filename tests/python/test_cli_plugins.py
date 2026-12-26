@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -102,7 +103,7 @@ def assert_average_data_close(
             )
         case.assertLessEqual(
             abs(float(a[2]) - float(e[2])),
-            1e-6,
+            1e-9,
             f"line {line_index} SAT: {a[2]} vs {e[2]}",
         )
         case.assertEqual(a[4:], e[4:], f"line {line_index}")
@@ -549,6 +550,8 @@ class CliPluginTests(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            shutil.copyfile(fixture / "minimal.par", tmp_path / "minimal.par")
+            shutil.copyfile(fixture / "minimal.tim", tmp_path / "minimal.tim")
             (tmp_path / "stride.txt").write_text(
                 "57753.9 57754.2 minimal.par minimal.tim\n"
                 "57754.4 57757.9 minimal.par minimal.tim\n"
@@ -576,6 +579,237 @@ class CliPluginTests(unittest.TestCase):
                         read_lines(avpts),
                         read_lines(GOLDEN / "g6_plugins" / golden_name),
                     )
+                    if _needs_stride:
+                        # Full per-stride port also writes the reference
+                        # diagnostic files short.tim / strideN.res / strideN.
+                        self.assertEqual(
+                            (tmp_path / "short.tim").read_text(),
+                            (GOLDEN / "g6_plugins" / "ref_averageData_clocks_short.tim").read_text(),
+                        )
+                        self.assertEqual(
+                            (tmp_path / "stride0.res").read_text(),
+                            (GOLDEN / "g6_plugins" / "ref_averageData_clocks_stride0.res").read_text(),
+                        )
+                        diag_lines = read_lines(tmp_path / "stride0")
+                        expected_diag = read_lines(
+                            GOLDEN / "g6_plugins" / "ref_averageData_clocks_stride0.diag"
+                        )
+                        self.assertEqual(len(diag_lines), len(expected_diag))
+                        for actual_line, expected_line in zip(diag_lines, expected_diag):
+                            self.assertEqual(actual_line.split()[0], expected_line.split()[0])
+                            self.assertEqual(len(actual_line.split()), len(expected_line.split()))
+                            self.assertEqual(actual_line.split()[-1], expected_line.split()[-1])
+
+    def test_average_data_fitf0_and_options(self) -> None:
+        fixture = GOLDEN / "g3_clocks"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            shutil.copyfile(fixture / "minimal.par", tmp_path / "minimal.par")
+            shutil.copyfile(fixture / "minimal.tim", tmp_path / "minimal.tim")
+            (tmp_path / "stride.txt").write_text(
+                "57753.9 57754.2 minimal.par minimal.tim\n"
+                "57754.4 57757.9 minimal.par minimal.tim\n"
+            )
+            result = run_pham(
+                "-f",
+                str(fixture / "minimal.par"),
+                str(fixture / "minimal.tim"),
+                "--plugin",
+                "averageData",
+                "--plugin-arg=-t",
+                "--plugin-arg=stride.txt",
+                "--plugin-arg=-fitf0",
+                "--plugin-arg=-addFlag",
+                "--plugin-arg=-f",
+                "--plugin-arg=-addFlag",
+                "--plugin-arg=-fe",
+                "--plugin-arg=-addText",
+                "--plugin-arg=hello",
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            assert_average_data_close(
+                self,
+                read_lines(tmp_path / "avpts.tim"),
+                read_lines(GOLDEN / "g6_plugins" / "ref_averageData_clocks_fitf0.tim"),
+            )
+            for line in read_lines(tmp_path / "avpts.tim")[1:]:
+                self.assertIn("-f unknown  -fe unknown  hello ", line)
+
+    def test_fix_data_plot1_matches_reference(self) -> None:
+        fixture = GOLDEN / "g3_clocks"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            shutil.copyfile(fixture / "minimal.par", tmp_path / "minimal.par")
+            lines = read_lines(fixture / "minimal.tim")
+            flagged = [lines[0]]
+            for index, line in enumerate(lines[1:]):
+                value = "L" if index % 2 == 0 else "S"
+                flagged.append(f"{line} -f {value}")
+            (tmp_path / "minimal.tim").write_text("\n".join(flagged) + "\n")
+            result = run_pham(
+                "-gr",
+                "fixData",
+                "-f",
+                str(tmp_path / "minimal.par"),
+                str(tmp_path / "minimal.tim"),
+                "--plugin-arg=-flag",
+                "--plugin-arg=-f",
+                "--plugin-arg=-plot",
+                "--plugin-arg=1",
+                "--plugin-arg=-script",
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                result.stdout,
+                (GOLDEN / "g6_plugins" / "ref_fixData_clocks_table.txt").read_text(),
+            )
+            self.assertEqual(
+                (tmp_path / "fixData.tim").read_text(),
+                (GOLDEN / "g6_plugins" / "ref_fixData_clocks_fixData.tim").read_text(),
+            )
+
+    def test_angle_plugin_matches_reference(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            base_lines = read_lines(ROOT / "tests" / "data" / "simple.par")
+            tim_text = (ROOT / "tests" / "data" / "simple.tim").read_text()
+
+            def make(name: str, psrj: str, raj: str, decj: str) -> tuple[Path, Path]:
+                out = []
+                for line in base_lines:
+                    if line.startswith("PSRJ"):
+                        line = f"PSRJ {psrj}"
+                    elif line.startswith("RAJ"):
+                        line = f"RAJ {raj} 0"
+                    elif line.startswith("DECJ"):
+                        line = f"DECJ {decj} 0"
+                    out.append(line)
+                par = tmp_path / f"{name}.par"
+                tim = tmp_path / f"{name}.tim"
+                par.write_text("\n".join(out) + "\n")
+                tim.write_text(tim_text)
+                return par, tim
+
+            p1 = make("p1", "J0001+0000", "00:00:00.0000", "+00:00:00.0000")
+            p2 = make("p2", "J0002+0000", "01:00:00.0000", "+30:00:00.0000")
+            p3 = make("p3", "J0003+0000", "12:30:00.0000", "-45:00:00.0000")
+            result = run_pham(
+                "-gr",
+                "angle",
+                "-f",
+                str(p1[0]),
+                str(p1[1]),
+                "-f",
+                str(p2[0]),
+                str(p2[1]),
+                "-f",
+                str(p3[0]),
+                str(p3[1]),
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                (tmp_path / "angles").read_text(),
+                (GOLDEN / "g6_plugins" / "ref_angle_three.txt").read_text(),
+            )
+
+    def test_graphical_plugins_write_postscript(self) -> None:
+        clocks = GOLDEN / "g3_clocks"
+        spin = GOLDEN / "g1_spin"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cases = [
+                (
+                    "many.ps",
+                    [
+                        "-gr",
+                        "plotMany",
+                        "-f",
+                        str(clocks / "minimal.par"),
+                        str(clocks / "minimal.tim"),
+                        "-f",
+                        str(spin / "minimal.par"),
+                        str(spin / "minimal.tim"),
+                        "--plugin-arg=-g",
+                        f"--plugin-arg={tmp_path / 'many.ps'}/cps",
+                        "--plugin-arg=-plotus",
+                    ],
+                ),
+                (
+                    "plk.ps",
+                    [
+                        "-gr",
+                        "plk",
+                        "-f",
+                        str(clocks / "minimal.par"),
+                        str(clocks / "minimal.tim"),
+                        "--plugin-arg=-grdev",
+                        f"--plugin-arg={tmp_path / 'plk.ps'}/cps",
+                        "--plugin-arg=-us",
+                    ],
+                ),
+                (
+                    "quick.ps",
+                    [
+                        "-gr",
+                        "quickplot",
+                        "-f",
+                        str(clocks / "minimal.par"),
+                        str(clocks / "minimal.tim"),
+                        "--plugin-arg=-grdev",
+                        f"--plugin-arg={tmp_path / 'quick.ps'}/cps",
+                        "--plugin-arg=-ms",
+                    ],
+                ),
+                (
+                    "splk.ps",
+                    [
+                        "-gr",
+                        "splk",
+                        "-f",
+                        str(clocks / "minimal.par"),
+                        str(clocks / "minimal.tim"),
+                        "--plugin-arg=-g",
+                        f"--plugin-arg={tmp_path / 'splk.ps'}/cps",
+                    ],
+                ),
+            ]
+            for output_name, args in cases:
+                with self.subTest(plot=output_name):
+                    result = run_pham(*args, cwd=tmp_path)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    output = tmp_path / output_name
+                    self.assertTrue(output.exists(), output_name)
+                    text = output.read_text(errors="replace")
+                    self.assertTrue(text.startswith("%!PS"), output_name)
+                    self.assertGreater(len(text), 1000, output_name)
+
+    def test_graphical_plugin_mapping_errors_and_template(self) -> None:
+        fixture = GOLDEN / "g3_clocks"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            result = run_pham(
+                "-gr",
+                "definitely_not_a_plugin",
+                "-f",
+                str(fixture / "minimal.par"),
+                str(fixture / "minimal.tim"),
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("not supported", result.stderr)
+            self.assertIn("plotMany", result.stderr)
+            result = run_pham(
+                "-gr",
+                "grTemplate",
+                "-f",
+                str(fixture / "minimal.par"),
+                str(fixture / "minimal.tim"),
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_json_format_plugin_stdout_policy(self) -> None:
         fixture = GOLDEN / "g2_coe"

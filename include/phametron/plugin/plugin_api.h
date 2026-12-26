@@ -161,6 +161,33 @@ typedef struct pham_tim_flag_edit_v1 {
     const char* const* values;
 } pham_tim_flag_edit_v1;
 
+/// AverageData per-stride host-service request/result (see averageData plugin).
+/// `par_path`/`tim_path` empty use the host's current source files; `output_dir`
+/// receives short.tim / strideN.res / strideN diagnostics.
+typedef struct pham_average_data_request_v1 {
+    uint32_t struct_size;
+    uint32_t stride_index;
+    uint32_t n_add_flags;
+    int32_t fit_f0;
+    double mjd1;
+    double mjd2;
+    const char* par_path;
+    const char* tim_path;
+    const char* output_dir;
+    const char* const* add_flags;
+    char* flag_values; ///< output buffer: n_add_flags * flag_value_stride bytes
+    uint32_t flag_value_stride;
+} pham_average_data_request_v1;
+
+typedef struct pham_average_data_result_v1 {
+    uint32_t struct_size;
+    uint32_t nfit;
+    long double sat_mjd;
+    double freq_mhz;
+    double error_us;
+    char site[64];
+} pham_average_data_result_v1;
+
 /// Host-side services available to a plugin. Opaque beyond the fields listed
 /// here; plugins must check `struct_size` before reading optional newer fields.
 /// Fields after `log_user_data` are ABI v1 tail extensions (same ABI version;
@@ -252,6 +279,14 @@ typedef struct pham_host_v1 {
                             const char* const* remove_flags,
                             uint32_t n_remove_flags);
     void* tim_edited_user_data;
+
+    /// Host service implementing one averageData stride (fresh par/tim read,
+    /// short.tim, re-epoch, offset/F0 fit, pseudo TOA iteration and stride
+    /// diagnostics). Returns 1 on success, 0 on failure (ABI v1 tail).
+    int (*average_data_stride)(void* user_data,
+                               const pham_average_data_request_v1* request,
+                               pham_average_data_result_v1* result);
+    void* average_data_user_data;
 } pham_host_v1;
 
 /// Read-only snapshot of one pulsar's residuals, built by the host. All arrays

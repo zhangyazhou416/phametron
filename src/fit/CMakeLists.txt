@@ -10,6 +10,8 @@ set(PHAMETRON_FIT_SOURCES
     updates.cpp
     output_files.cpp
     auto_dm.cpp
+    average_data.cpp
+    fit_labels.cpp
 )
 add_library(phametron_fit ${PHAMETRON_FIT_SOURCES})
 add_library(phametron::fit ALIAS phametron_fit)
@@ -22,6 +24,7 @@ target_link_libraries(phametron_fit
     PUBLIC
         phametron::model
     PRIVATE
+        phametron::pipeline
         phametron_warnings
         phametron_internal_logging
 )

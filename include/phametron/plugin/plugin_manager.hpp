@@ -56,6 +56,27 @@ struct PluginTimFlagEdit {
     bool remove_existing = false;
 };
 
+/// Per-stride averageData request/result (see pham_average_data_* structs).
+struct PluginAverageDataRequest {
+    double mjd1 = 0.0;
+    double mjd2 = 0.0;
+    bool fit_f0 = false;
+    int stride_index = 0;
+    std::string par_path;
+    std::string tim_path;
+    std::string output_dir;
+    std::vector<std::string> add_flags;
+};
+
+struct PluginAverageDataResult {
+    long double sat_mjd = 0.0L;
+    double freq_mhz = 0.0;
+    double error_us = 0.0;
+    uint32_t nfit = 0;
+    std::string site;
+    std::vector<std::string> flag_values;
+};
+
 /// Owned value snapshot handed to plugins as pham_dataset_v1 / extras. Keep
 /// vectors alive for the duration of PluginManager::run (the manager builds
 /// the C views internally and owns temporary string pointer arrays).
@@ -166,6 +187,9 @@ struct PluginDataset {
                        int32_t mode,
                        const std::string& output_par_path)>
         apply_auto_dm;
+    /// Host service for averageData stride processing.
+    std::function<bool(const PluginAverageDataRequest&, PluginAverageDataResult&)>
+        average_data_stride;
     /// Multi-model batch position/count exposed through host->batch_index/count.
     int32_t batch_index = 0;
     int32_t batch_count = 1;
