@@ -43,6 +43,11 @@ void init(const Config& cfg = {});
 /// Set the default log level across all Phametron module loggers.
 void set_level(Level level);
 
+/// Suppress or restore Level::Warn messages globally (CLI -noWarnings
+/// compatibility: errors and info/debug logs are unaffected).
+void set_warnings_suppressed(bool suppressed);
+bool warnings_suppressed();
+
 /// Override the log level for a single module (e.g. "io.parfile", "fit", "core").
 void set_module_level(std::string_view module, Level level);
 

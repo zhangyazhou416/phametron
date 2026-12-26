@@ -62,6 +62,7 @@ std::string trim_copy(std::string_view sv)
 struct Registry {
     std::mutex mtx;
     bool initialized = false;
+    bool suppress_warnings = false;
     Config config;
     std::vector<spdlog::sink_ptr> sinks;
     std::unordered_map<std::string, Level> module_levels;
@@ -173,6 +174,9 @@ bool should_log(std::string_view module, Level level)
     auto& reg = registry();
     std::lock_guard<std::mutex> lock(reg.mtx);
     reg.ensure_initialized_locked();
+    if (reg.suppress_warnings && level == Level::Warn) {
+        return false;
+    }
     if (reg.config.default_level == Level::Off) {
         // A module-specific override can still re-enable output.
         auto it = reg.module_levels.find(std::string(module));
@@ -200,6 +204,22 @@ void set_level(Level level)
     reg.ensure_initialized_locked();
     reg.config.default_level = level;
     reg.apply_to_existing_loggers_locked();
+}
+
+void set_warnings_suppressed(bool suppressed)
+{
+    auto& reg = registry();
+    std::lock_guard<std::mutex> lock(reg.mtx);
+    reg.ensure_initialized_locked();
+    reg.suppress_warnings = suppressed;
+}
+
+bool warnings_suppressed()
+{
+    auto& reg = registry();
+    std::lock_guard<std::mutex> lock(reg.mtx);
+    reg.ensure_initialized_locked();
+    return reg.suppress_warnings;
 }
 
 void set_module_level(std::string_view module, Level level)
@@ -311,6 +331,13 @@ void write(std::string_view module, Level level, std::string_view message)
 {
     if (level == Level::Off) {
         return;
+    }
+    {
+        auto& reg = registry();
+        std::lock_guard<std::mutex> lock(reg.mtx);
+        if (reg.suppress_warnings && level == Level::Warn) {
+            return;
+        }
     }
     auto logger = detail::get_logger(module);
     logger->log(to_spdlog(level), "{}", message);

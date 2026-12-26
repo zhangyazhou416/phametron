@@ -23,17 +23,21 @@ namespace {
 bool is_known_long_option(const std::string& name)
 {
     static const char* const kNames[] = {
-        "parfile",    "trace",        "log-level", "resid",    "outpar",    "dump-design",
-        "plot",       "plot-kind",    "nofit",     "weighted", "clock",     "clkdir",
-        "ephemeris",  "fit",          "set",       "nojump",   "norescale", "epoch",
-        "residuals",  "writetim",     "newpar",    "qrfit",    "svdfit",    "dcf",
-        "chol",       "allglitch",    "tempo1",    "debug",    "tcheck",    "npsr",
-        "nobs",       "filter",       "pass",      "del",      "select",    "modify",
-        "polyco",     "polyco_file",  "pred",      "global",   "reminder",  "allParTim",
-        "writeres",   "allInfo",      "list",      "name",     "pre",       "last",
-        "setdm",      "trimonly",     "simulate",  "dcm",      "oldfit",    "newfit",
-        "veryfast",   "noaccel",      "version",   "help",     "jbo",       "plugin",
-        "plugin-dir", "list-plugins",
+        "parfile",     "trace",        "log-level",   "resid",     "outpar",
+        "dump-design", "plot",         "plot-kind",   "nofit",     "weighted",
+        "clock",       "clkdir",       "ephemeris",   "fit",       "set",
+        "nojump",      "norescale",    "epoch",       "residuals", "writetim",
+        "newpar",      "qrfit",        "svdfit",      "dcf",       "chol",
+        "allglitch",   "tempo1",       "debug",       "tcheck",    "npsr",
+        "nobs",        "filter",       "pass",        "del",       "select",
+        "modify",      "polyco",       "polyco_file", "pred",      "global",
+        "reminder",    "allParTim",    "writeres",    "allInfo",   "list",
+        "name",        "pre",          "last",        "setdm",     "trimonly",
+        "simulate",    "dcm",          "oldfit",      "newfit",    "veryfast",
+        "noaccel",     "version",      "help",        "jbo",       "plugin",
+        "plugin-dir",  "list-plugins", "noWarnings",  "fitfunc",   "splug",
+        "gr",          "gr2",          "model",       "machine",   "output",
+        "test",
     };
     for (const char* candidate : kNames) {
         if (name == candidate) {
@@ -214,6 +218,39 @@ void configure_cli(CLI::App& app, Options& options)
     app.add_flag("--list-plugins",
                  options.list_plugins,
                  "list built-in and discoverable runtime plugins and exit");
+    app.add_flag("--noWarnings",
+                 options.no_warnings,
+                 "suppress warning log messages (-noWarnings compatibility)");
+    app.add_option("--fitfunc",
+                   options.fitfunc,
+                   "legacy TEMPO2 fitFunc plugin name (only 'default' is "
+                   "supported; other names report an explicit error)");
+    app.add_option("--splug",
+                   options.splug,
+                   "legacy TEMPO2 selection plugin name (unsupported; use "
+                   "-select/-filter)");
+    app.add_option("--gr",
+                   options.gr_plugin,
+                   "legacy TEMPO2 graphical plugin name (unsupported)");
+    app.add_option("--gr2",
+                   options.gr2_plugin,
+                   "legacy TEMPO2 ./ local graphical plugin (unsupported)");
+    app.add_flag("--model",
+                 options.model_flag,
+                 "accepted, ignored (reference -model is a deprecated no-op)");
+    app.add_option("--machine",
+                   options.machine_type,
+                   "accepted, ignored (TEMPO2 GUI plugin architecture tag)");
+    app.add_option("--output",
+                   options.output_plugin,
+                   "legacy -output NAME: mapped to a pham analysis plugin "
+                   "(same as --plugin NAME)");
+    app.add_flag("--test",
+                 options.test_env,
+                 "use $TEMPO2_TEST as the runtime data root (TEMPO2 -test)");
+    app.add_flag("-H,--help-extra",
+                 options.help_extra,
+                 "show extended help, environment variables and plugins");
     // Reference flags accepted and ignored: dead variables (-dcm/-oldfit/
     // -newfit) or T2accel controls with no phametron analogue
     // (-veryfast/-noaccel).

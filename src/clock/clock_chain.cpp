@@ -242,6 +242,14 @@ void ensure_index_initialized()
         return paths;
     };
 
+    // tempo2.C:292-293: TEMPO2_CLOCK_DIR supplies the extra clock path when
+    // none was given on the command line (-clkdir overwrites it in TEMPO2).
+    if (index.pending_extra_paths.empty()) {
+        const char* env_dir = std::getenv("TEMPO2_CLOCK_DIR");
+        if (env_dir != nullptr && env_dir[0] != '\0') {
+            index.pending_extra_paths.emplace_back(env_dir);
+        }
+    }
     // TEMPO2 ensureClockCorrectionsInitialized: extra search paths load
     // FIRST (badness offset 0); when extras exist, default-dir files get
     // badness +1 so the extras win ties.
@@ -655,8 +663,16 @@ void define_clock_correction_sequence(const std::string& file_list)
 
 void add_clock_search_path(const std::string& directory)
 {
+    if (directory.empty()) {
+        return;
+    }
     ChainIndex& index = chain_index();
-    index.pending_extra_paths.push_back(directory);
+    if (std::find(index.pending_extra_paths.begin(),
+                  index.pending_extra_paths.end(),
+                  directory)
+        == index.pending_extra_paths.end()) {
+        index.pending_extra_paths.push_back(directory);
+    }
 }
 
 } // namespace phametron

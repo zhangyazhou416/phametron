@@ -141,7 +141,9 @@ PHAMETRON_THROW(ParFileError, "unknown parameter '{}' at line {}", name, line_nu
 | `cli` | 命令行入口 |
 
 CLI：`--log-level "debug"` 或细粒度 `"model.binary.dd:debug,fit:info"`；
-环境变量 `PHAMETRON_LOG_LEVEL` 同语义。
+环境变量 `PHAMETRON_LOG_LEVEL` 同语义。`-noWarnings` 通过
+`log::set_warnings_suppressed(true)` 过滤 Warn 级输出（错误/信息日志保留），
+对应 TEMPO2 `noWarnings=2`。
 
 ### 4.4 计时横幅
 

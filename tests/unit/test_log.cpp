@@ -50,6 +50,19 @@ int main()
     CHECK(!phametron::log::should_log("core", Level::Error));
     CHECK(phametron::log::should_log("io.parfile", Level::Info));
 
+    testkit::section("-noWarnings warning suppression");
+    {
+        phametron::log::init(config);
+        CHECK(!phametron::log::warnings_suppressed());
+        CHECK(phametron::log::should_log("core", Level::Warn));
+        phametron::log::set_warnings_suppressed(true);
+        CHECK(phametron::log::warnings_suppressed());
+        CHECK(!phametron::log::should_log("core", Level::Warn));
+        CHECK(phametron::log::should_log("core", Level::Error));
+        phametron::log::set_warnings_suppressed(false);
+        CHECK(phametron::log::should_log("core", Level::Warn));
+    }
+
     testkit::section("error primitive");
 
     // Malformed spec throws the unified Error type.

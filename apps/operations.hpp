@@ -113,6 +113,9 @@ void print_stage_timings(const std::vector<StageTiming>& timings);
 /// Print built-in and discovered runtime plugins (--list-plugins).
 void print_plugins(const Options& options);
 
+/// Print extended help (-H): environment variables and plugin list.
+void print_help_extra(const Options& options);
+
 /// Global-fit output context: present for every pulsar of a -global
 /// session. Only the first model carries the solved covariance (the
 /// reference writes global_covar.cvm / aplus_across.cvm only when p==0).

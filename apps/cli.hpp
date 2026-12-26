@@ -66,6 +66,16 @@ struct Options {
     std::vector<std::string> plugin_dirs;  // --plugin-dir (repeatable)
     std::vector<std::string> plugins;      // --plugin NAME|path (repeatable)
     bool list_plugins = false;             // --list-plugins
+    bool no_warnings = false;              // -noWarnings (suppress warn logs)
+    std::string fitfunc;                   // -fitfunc NAME (legacy fit plugin)
+    std::string splug;                     // -splug NAME (legacy select plugin)
+    std::string gr_plugin;                 // -gr NAME (legacy GUI plugin)
+    std::string gr2_plugin;                // -gr2 NAME (legacy GUI plugin)
+    bool model_flag = false;               // -model (reference deprecated no-op)
+    std::string machine_type;              // -machine (legacy GUI plugin arch)
+    std::string output_plugin;             // -output NAME (maps to --plugin)
+    bool test_env = false;                 // -test: use $TEMPO2_TEST runtime root
+    bool help_extra = false;               // -H extended help + env + plugins
     // Reference no-ops accepted for CLI compatibility (dead / acceleration
     // flags with no phametron analogue).
     bool dcm = false;

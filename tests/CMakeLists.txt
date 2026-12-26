@@ -361,3 +361,11 @@ target_link_libraries(test_plugin PRIVATE
     phametron_warnings
 )
 add_test(NAME plugin_runtime COMMAND test_plugin)
+
+add_executable(test_cli_env unit/test_cli_env.cpp)
+target_compile_definitions(test_cli_env PRIVATE PHAMETRON_SOURCE_CONFIG="${PROJECT_SOURCE_DIR}/config")
+target_link_libraries(test_cli_env PRIVATE
+    phametron::clock
+    phametron_warnings
+)
+add_test(NAME cli_env COMMAND test_cli_env)

@@ -95,6 +95,11 @@ int main(int argc, char** argv)
         std::printf("pham %s (Phametron: pulsar timing engine)\n", kVersion);
         return 0;
     }
+    if (options.help_extra) {
+        std::printf("%s\n", app.help().c_str());
+        phametron::cli::print_help_extra(options);
+        return 0;
+    }
     // tempo2.C:200-221: -reminder appends "[date]>> <argv...>" to
     // T2command.input (a log of invocations).
     if (options.reminder) {

@@ -190,6 +190,16 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | `-reminder` | 同义：追加 `[时间]>> argv...` 到 T2command.input | ✅ |
 | `-name n` | 同义：覆盖所有脉冲星 PSRJ/JNAME | ✅ |
 | `-allParTim` | 同义：当前目录每个 *.par 配同名 *.tim 成对处理（排序后） | ✅ |
+| `-H` | 打印 CLI11 帮助 + 当前环境变量（PHAMETRON/PHAMETRON_LOG_LEVEL/TEMPO2_CLOCK_DIR/TEMPO2_ALIAS/PHAM_PLUGIN_PATH/TEMPO2_PLUG_PATH）+ 插件表并退出 0（参考退出 1；见 DEVIATIONS #60） | ✅（扩展） |
+| `-noWarnings` | 抑制全局 Warn 级日志（log::set_warnings_suppressed；参考 noWarnings=2；pham 不做 reference 的按 key 去重，见 #60） | ✅（近似） |
+| `-fitfunc NAME` / `-splug NAME` / `-gr NAME` / `-gr2 NAME` | TEMPO2 `.t2` fitFunc/选择/GUI 插件 ABI 不支持：`-fitfunc default` 接受；其余显式报错退出 2（选择仍用 `-select/-filter`，分析插件用 `--plugin`） | 明确报错 |
+| `-output NAME` | 映射到 pham 分析插件（等价 `--plugin NAME`；标准输出仍写出，参考则替换 textOutput；见 #60） | 部分（扩展） |
+| `-model` / `-machine NAME` | 接受并忽略（参考 -model 是 deprecated no-op；-machine 仅用于 TEMPO2 GUI `.t2` 插件架构标签） | ✅（兼容接受） |
+| `-test` | 要求 `$TEMPO2_TEST` 设置，并把 PHAMETRON 运行时根指向它（参考 `-test` 把 TEMPO2_ENVIRON 切到 TEMPO2_TEST；缺失时显式报错退出 2） | ✅（扩展） |
+| env `TEMPO2_CLOCK_DIR` | 无 `--clkdir` 时作为额外钟表目录（`clock_chain::ensure_index_initialized`；`--clkdir` 优先，同参考覆盖语义；额外目录 badness 0） | ✅ |
+| env `TEMPO2_ALIAS` | 选择 `$PHAMETRON/observatory/<stem>.aliases`（缺省 `aliases`；缓存按文件路径，见 `resolve_observatory_alias`） | ✅ |
+| env `TEMPO2_PLUG_PATH` | 不消费（仅旧 `.t2` 插件路径；pham 运行期插件用 `PHAM_PLUGIN_PATH`；`-H` 打印该环境变量） | 不适用 |
+| env `PHAMETRON_LOG_LEVEL` | 日志后端初始化时解析全局级别（`log.cpp`；`--log-level` 优先） | ✅ |
 | TEMPO T2C / TIMEEPH FB90 | FB90 已落地（FbTimeEphemeris/TDB.1950.2050，M5u）；T2C TEMPO 已落地（lmst/岁差章动矩阵/ut1red/EOP nutations，M5v；coe golden 逐位一致） | ✅ |
 | `-writeres` / `-allInfo` / `-list` | `-writeres` 写 param.labels/design.matrix/constraints.matrix/prefit.res/postfit.res/param.vals/cov.matrix（M5v，格式同 TKfit），M5z 增 adesign.matrix/awhite.res（增广设计/RHS）与 TempoNest tnred.meta/tnreddm.meta/swgp.meta/*_subtract.meta；`-debug` 同参考置 writeResiduals 并写 cvm.matrix（归一化协方差下三角 %+.8f）；`-allInfo` 接受并记录；`-list` 打印 pham 格式参数+观测/延迟表（参考 displayParameters 不含参数值，扩展见 DEVIATIONS #41(d)） | ✅ |
 | `-displayVersion` / `-v` / `-h` | `-v`/`-h` 同义；CVS 版本机制废除（git 记录替代） | ✅ |

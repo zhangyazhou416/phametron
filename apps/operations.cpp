@@ -95,6 +95,67 @@ int prepare_run(Options& options)
         // a verbosity hint only.
         PHAMETRON_LOG_INFO("cli", "-allInfo: warnings enabled");
     }
+    if (options.no_warnings) {
+        // tempo2.C:149-150: -noWarnings sets noWarnings=2 (suppress warning
+        // messages); errors/info logs remain.
+        phametron::log::set_warnings_suppressed(true);
+    }
+    if (!options.output_plugin.empty()) {
+        // TEMPO2's -output plugin replaces textOutput; pham maps it onto the
+        // runtime analysis plugin hook (standard outputs are still written).
+        PHAMETRON_LOG_INFO("cli",
+                           "-output {}: mapped to analysis plugin (same as "
+                           "--plugin {})",
+                           options.output_plugin,
+                           options.output_plugin);
+        options.plugins.push_back(options.output_plugin);
+    }
+    if (!options.fitfunc.empty() && options.fitfunc != "default") {
+        std::fprintf(stderr,
+                     "pham: -fitfunc %s: TEMPO2 .t2 fitFunc plugins are not "
+                     "supported; use the phametron C++/C ABI libraries\n",
+                     options.fitfunc.c_str());
+        return 2;
+    }
+    if (!options.splug.empty()) {
+        std::fprintf(stderr,
+                     "pham: -splug %s: TEMPO2 .t2 selection plugins are not "
+                     "supported; use -select/-filter or --plugin\n",
+                     options.splug.c_str());
+        return 2;
+    }
+    if (!options.gr_plugin.empty() || !options.gr2_plugin.empty()) {
+        std::fprintf(stderr,
+                     "pham: -gr/-gr2: TEMPO2 graphical plugins are not "
+                     "supported\n");
+        return 2;
+    }
+    if (options.model_flag) {
+        PHAMETRON_LOG_DEBUG("cli",
+                            "-model accepted, ignored (reference deprecated "
+                            "no-op)");
+    }
+    if (!options.machine_type.empty()) {
+        PHAMETRON_LOG_DEBUG("cli",
+                            "-machine {} accepted, ignored (no .t2 plugin "
+                            "architecture tag)",
+                            options.machine_type);
+    }
+    if (options.test_env) {
+        const char* test_root = std::getenv("TEMPO2_TEST");
+        if (test_root == nullptr || test_root[0] == '\0') {
+            std::fprintf(stderr,
+                         "pham: -test requires the TEMPO2_TEST environment "
+                         "variable\n");
+            return 2;
+        }
+#if defined(_WIN32)
+        _putenv_s("PHAMETRON", test_root);
+#else
+        setenv("PHAMETRON", test_root, 1);
+#endif
+        PHAMETRON_LOG_INFO("cli", "-test: runtime data root = {}", test_root);
+    }
 
     if (options.par_tim.size() % 2 != 0) {
         std::fprintf(stderr,
@@ -653,6 +714,27 @@ void print_plugins(const Options& options)
                         plugin.path.c_str());
         }
     }
+}
+
+void print_help_extra(const Options& options)
+{
+    std::printf("\nCurrent Environment:\n");
+    auto show_env = [](const char* name) {
+        const char* value = std::getenv(name);
+        if (value != nullptr && value[0] != '\0') {
+            std::printf("   $%s='%s'\n", name, value);
+        } else {
+            std::printf("   $%s is unset\n", name);
+        }
+    };
+    show_env("PHAMETRON");
+    show_env("PHAMETRON_LOG_LEVEL");
+    show_env("TEMPO2_CLOCK_DIR");
+    show_env("TEMPO2_ALIAS");
+    show_env("PHAM_PLUGIN_PATH");
+    show_env("TEMPO2_PLUG_PATH");
+    std::printf("\n");
+    print_plugins(options);
 }
 
 namespace {
