@@ -1,6 +1,6 @@
 # TEMPO2 功能对齐清单（PARITY）
 
-状态：v1（2026-12-22）；v2（2026-12-25，补 M5w–M5y 落地状态与 §13 剩余差距规划）；v3（2026-12-26，M5z 侧输出/插件/CLI 环境变量收尾）；v4（2026-12-26，Python 绑定）
+状态：v1（2026-12-22）；v2（2026-12-25，补 M5w–M5y 落地状态与 §13 剩余差距规划）；v3（2026-12-26，M5z 侧输出/插件/CLI 环境变量收尾）；v5（2026-12-26，CLI 扩展补齐）
 配套文档：[DESIGN.md](DESIGN.md)（结构设计）。本文回答一个问题：
 **"与 TEMPO2 功能一致"具体指什么**——逐功能域盘点 TEMPO2 的现状，
 给出 Phametron 的结构落点与验收方式。对拍标准贯穿全文：
@@ -204,12 +204,15 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | `-writeres` / `-allInfo` / `-list` | `-writeres` 写 param.labels/design.matrix/constraints.matrix/prefit.res/postfit.res/param.vals/cov.matrix（M5v，格式同 TKfit），M5z 增 adesign.matrix/awhite.res（增广设计/RHS）与 TempoNest tnred.meta/tnreddm.meta/swgp.meta/*_subtract.meta；`-debug` 同参考置 writeResiduals 并写 cvm.matrix（归一化协方差下三角 %+.8f）；`-allInfo` 接受并记录；`-list` 打印 pham 格式参数+观测/延迟表（参考 displayParameters 不含参数值，扩展见 DEVIATIONS #41(d)） | ✅ |
 | `-displayVersion` / `-v` / `-h` | `-v`/`-h` 同义；CVS 版本机制废除（git 记录替代） | ✅ |
 
-**Phametron 扩展**（长选项）：`--log-level`、`--print-pipeline`、`--strict-par`、
-`--trace <toa>`（单 TOA 全链路追踪，学习与调试主工具，见 DESIGN.md §15）、
-`--format json|text`（输出）、`--plugin NAME|PATH`、`--plugin-dir DIR`、
-`--list-plugins`（自有 C ABI 分析插件，见 DESIGN.md §16 / DEVIATIONS #59）、
-Python 绑定 `import phametron`（`bindings/python`，C ABI + ctypes，见
-docs/PYTHON.md / DEVIATIONS #61）等，不与兼容集冲突。
+**Phametron 扩展**（长选项）：`--log-level`、`--trace <toa>`（单 TOA 全链路
+追踪，学习与调试主工具，见 DESIGN.md §15）、`--print-pipeline`（打印残差阶段
+顺序并退出）、`--strict-par`（未知 `.par` 关键字升级为解析错误，默认仍 warning +
+原文保留；全局 par 同样生效）、`--format text|json`（默认 text；json 向 stdout
+输出单模型对象 / 多模型数组摘要，日志仍在 stderr；见 DEVIATIONS #62）、
+`--plugin NAME|PATH`、`--plugin-dir DIR`、`--list-plugins`（自有 C ABI 分析插件，
+见 DESIGN.md §16 / DEVIATIONS #59）、Python 绑定 `import phametron`
+（`bindings/python`，C ABI + ctypes，见 docs/PYTHON.md / DEVIATIONS #61）等，
+不与兼容集冲突。
 
 ## 10. golden 对拍基准组（tests/golden/）
 

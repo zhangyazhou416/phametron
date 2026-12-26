@@ -369,3 +369,13 @@ target_link_libraries(test_cli_env PRIVATE
     phametron_warnings
 )
 add_test(NAME cli_env COMMAND test_cli_env)
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(
+        NAME cli_extensions
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/python/test_cli_extensions.py"
+            $<TARGET_FILE:pham>
+    )
+endif()

@@ -48,7 +48,9 @@ void apply_toa_modifications(std::vector<ToaInput>& toas, const Options& options
 /// Merge a -global parameter file into an already-built model: every line
 /// applies through the read_par_file path; lines with fit flag 2 mark
 /// globally-fitted parameters (readParfileGlobal semantics).
-void merge_global_par(phametron::TimingModel& model, const std::string& path);
+void merge_global_par(phametron::TimingModel& model,
+                      const std::string& path,
+                      bool strict_unknown = false);
 
 /// Parse the -polyco argument string
 /// "MJD1 MJD2 NSPAN NCOEFF MAXHA SITE FREQ" (getInputs.C:206-208).
@@ -115,6 +117,15 @@ void print_plugins(const Options& options);
 
 /// Print extended help (-H): environment variables and plugin list.
 void print_help_extra(const Options& options);
+
+/// Print the residual pipeline stage order (--print-pipeline).
+void print_pipeline();
+
+/// Render one pulsar's result as a JSON object (--format json).
+std::string format_json_result(const TimingModel& model,
+                               const TimFile& tim,
+                               const std::vector<ToaCache>& caches,
+                               bool fitted);
 
 /// Global-fit output context: present for every pulsar of a -global
 /// session. Only the first model carries the solved covariance (the

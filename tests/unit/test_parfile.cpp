@@ -62,6 +62,19 @@ int main()
     CHECK(unknown_model.unknown_lines().size() == 1);
     CHECK(unknown_model.unknown_lines()[0].find("TOTALLY_UNKNOWN") != std::string::npos);
 
+    // --strict-par: the same unknown keyword is a hard parse error with
+    // file:line context instead of warning + verbatim retention.
+    bool strict_threw = false;
+    try {
+        read_par_file(path, true);
+    } catch (const Error& error) {
+        const std::string message = error.what();
+        strict_threw = error.code() == ErrorCode::ParFileError
+                       && message.find("TOTALLY_UNKNOWN") != std::string::npos
+                       && message.find("tmp_unknown.par:2") != std::string::npos;
+    }
+    CHECK(strict_threw);
+
     testkit::section("error paths carry file:line");
 
     const std::string bad_path = write_temp_par("F0 not_a_number 1\n", "bad");

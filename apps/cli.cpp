@@ -23,21 +23,21 @@ namespace {
 bool is_known_long_option(const std::string& name)
 {
     static const char* const kNames[] = {
-        "parfile",     "trace",        "log-level",   "resid",     "outpar",
-        "dump-design", "plot",         "plot-kind",   "nofit",     "weighted",
-        "clock",       "clkdir",       "ephemeris",   "fit",       "set",
-        "nojump",      "norescale",    "epoch",       "residuals", "writetim",
-        "newpar",      "qrfit",        "svdfit",      "dcf",       "chol",
-        "allglitch",   "tempo1",       "debug",       "tcheck",    "npsr",
-        "nobs",        "filter",       "pass",        "del",       "select",
-        "modify",      "polyco",       "polyco_file", "pred",      "global",
-        "reminder",    "allParTim",    "writeres",    "allInfo",   "list",
-        "name",        "pre",          "last",        "setdm",     "trimonly",
-        "simulate",    "dcm",          "oldfit",      "newfit",    "veryfast",
-        "noaccel",     "version",      "help",        "jbo",       "plugin",
-        "plugin-dir",  "list-plugins", "noWarnings",  "fitfunc",   "splug",
-        "gr",          "gr2",          "model",       "machine",   "output",
-        "test",
+        "parfile",     "trace",        "log-level",      "resid",     "outpar",
+        "dump-design", "plot",         "plot-kind",      "nofit",     "weighted",
+        "clock",       "clkdir",       "ephemeris",      "fit",       "set",
+        "nojump",      "norescale",    "epoch",          "residuals", "writetim",
+        "newpar",      "qrfit",        "svdfit",         "dcf",       "chol",
+        "allglitch",   "tempo1",       "debug",          "tcheck",    "npsr",
+        "nobs",        "filter",       "pass",           "del",       "select",
+        "modify",      "polyco",       "polyco_file",    "pred",      "global",
+        "reminder",    "allParTim",    "writeres",       "allInfo",   "list",
+        "name",        "pre",          "last",           "setdm",     "trimonly",
+        "simulate",    "dcm",          "oldfit",         "newfit",    "veryfast",
+        "noaccel",     "version",      "help",           "jbo",       "plugin",
+        "plugin-dir",  "list-plugins", "noWarnings",     "fitfunc",   "splug",
+        "gr",          "gr2",          "model",          "machine",   "output",
+        "test",        "strict-par",   "print-pipeline", "format",
     };
     for (const char* candidate : kNames) {
         if (name == candidate) {
@@ -251,6 +251,16 @@ void configure_cli(CLI::App& app, Options& options)
     app.add_flag("-H,--help-extra",
                  options.help_extra,
                  "show extended help, environment variables and plugins");
+    app.add_flag("--strict-par",
+                 options.strict_par,
+                 "treat unknown .par keywords as a parse error instead of "
+                 "warning + verbatim retention");
+    app.add_flag("--print-pipeline",
+                 options.print_pipeline,
+                 "print the residual pipeline stage order and exit");
+    app.add_option("--format",
+                   options.output_format,
+                   "result output format: 'text' (default) or 'json'");
     // Reference flags accepted and ignored: dead variables (-dcm/-oldfit/
     // -newfit) or T2accel controls with no phametron analogue
     // (-veryfast/-noaccel).

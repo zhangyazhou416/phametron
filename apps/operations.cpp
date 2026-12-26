@@ -157,6 +157,13 @@ int prepare_run(Options& options)
         PHAMETRON_LOG_INFO("cli", "-test: runtime data root = {}", test_root);
     }
 
+    if (options.output_format != "text" && options.output_format != "json") {
+        std::fprintf(stderr,
+                     "pham: --format must be 'text' or 'json' (got '%s')\n",
+                     options.output_format.c_str());
+        return 2;
+    }
+
     if (options.par_tim.size() % 2 != 0) {
         std::fprintf(stderr,
                      "pham: -f expects par+tim pairs; got an odd count (%zu)\n",
@@ -303,7 +310,9 @@ void apply_noise_inflation(const TimingModel& model, std::vector<ToaInput>& toas
     phametron::apply_noise_inflation(model, toas);
 }
 
-void merge_global_par(phametron::TimingModel& model, const std::string& path)
+void merge_global_par(phametron::TimingModel& model,
+                      const std::string& path,
+                      bool strict_unknown)
 {
     const auto lines = phametron::tokenize_par_file(path);
     for (const auto& [raw_line, parsed] : lines) {
@@ -311,7 +320,8 @@ void merge_global_par(phametron::TimingModel& model, const std::string& path)
                                            raw_line,
                                            parsed,
                                            path,
-                                           parsed.line_number);
+                                           parsed.line_number,
+                                           strict_unknown);
     }
     phametron::resolve_parameter_links(model);
     PHAMETRON_LOG_INFO("cli", "merged global par {}: {} lines", path, lines.size());
@@ -735,6 +745,169 @@ void print_help_extra(const Options& options)
     show_env("TEMPO2_PLUG_PATH");
     std::printf("\n");
     print_plugins(options);
+}
+
+void print_pipeline()
+{
+    std::printf("Residual pipeline stage order (phametron/pipeline):\n");
+    std::printf("  1. clock_corrections   site clock -> target clock (skipped for "
+                "@/satellite)\n");
+    std::printf("  2. solar_system        ephemeris lookup/TT-TDB/Roemer/Shapiro/BAT\n");
+    std::printf("  3. shklovskii          Shklovskii secular delay\n");
+    std::printf(
+        "  4. binary_delay        binary orbit delay (configured BINARY model)\n");
+    std::printf("  5. match_jumps         JUMP condition matching\n");
+    std::printf("  6. match_fdjumps       frequency-dependent JUMP matching\n");
+    std::printf("  7. spin_phase          spin + phase components\n");
+    std::printf("  8. gwecc_phase         GWECC eccentric binary (conditional)\n");
+    std::printf("  9. residual_formation  TZR/MEAN reference, fold, /F0, phase jumps\n");
+}
+
+namespace {
+
+std::string json_escape(const std::string& text)
+{
+    std::string out;
+    out.reserve(text.size() + 2);
+    for (char c : text) {
+        switch (c) {
+        case '\"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        default:
+            if (static_cast<unsigned char>(c) < 0x20) {
+                char buf[8];
+                std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                out += buf;
+            } else {
+                out.push_back(c);
+            }
+        }
+    }
+    return out;
+}
+
+void append_json_number(std::string& out, double value)
+{
+    if (!std::isfinite(value)) {
+        out += "null";
+        return;
+    }
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%.17g", value);
+    out += buf;
+}
+
+} // namespace
+
+std::string format_json_result(const phametron::TimingModel& model,
+                               const phametron::TimFile& tim,
+                               const std::vector<phametron::ToaCache>& caches,
+                               bool fitted)
+{
+    const phametron::ResidualSummary summary =
+        phametron::summarize_residuals(tim.toas, caches);
+    const double rms_about_zero =
+        std::sqrt(summary.rms_us * summary.rms_us + summary.mean_us * summary.mean_us);
+    std::string out;
+    out.reserve(4096);
+    out += "{\n";
+    out += "  \"pulsar\": \"" + json_escape(model.config().pulsar_name) + "\",\n";
+    out += "  \"n_toas\": " + std::to_string(tim.toas.size()) + ",\n";
+    out += "  \"n_used\": " + std::to_string(summary.count) + ",\n";
+    out += "  \"residuals\": {\"mean_us\": ";
+    append_json_number(out, summary.mean_us);
+    out += ", \"rms_us\": ";
+    append_json_number(out, summary.rms_us);
+    out += ", \"rms_about_zero_us\": ";
+    append_json_number(out, rms_about_zero);
+    out += "},\n";
+
+    out += "  \"parameters\": {";
+    bool first_param = true;
+    for (const auto& [name, parameter] : model.parameters()) {
+        if (!parameter.is_set) {
+            continue;
+        }
+        out += first_param ? "\n" : ",\n";
+        first_param = false;
+        out += "    \"" + json_escape(name) + "\": {\"value\": ";
+        append_json_number(out, static_cast<double>(parameter.value));
+        out += ", \"uncertainty\": ";
+        append_json_number(out, static_cast<double>(parameter.uncertainty));
+        const int effective_fit =
+            parameter.is_global_fit ? 2 : (parameter.is_fitted ? 1 : parameter.fit_flag);
+        out += ", \"fit_flag\": " + std::to_string(effective_fit);
+        out += ", \"is_fitted\": ";
+        out += parameter.is_fitted ? "true" : "false";
+        out += "}";
+    }
+    if (!first_param) {
+        out += "\n  ";
+    }
+    out += "},\n";
+
+    out += "  \"fit\": {\"performed\": ";
+    out += fitted ? "true" : "false";
+    out += ", \"fitted_parameters\": [";
+    bool first_fit = true;
+    for (const auto& [name, parameter] : model.parameters()) {
+        if (!parameter.is_fitted && !parameter.is_global_fit) {
+            continue;
+        }
+        if (!first_fit) {
+            out += ", ";
+        }
+        first_fit = false;
+        out += "\"" + json_escape(name) + "\"";
+    }
+    out += "]},\n";
+
+    out += "  \"toas\": [";
+    for (std::size_t i = 0; i < tim.toas.size(); ++i) {
+        out += i == 0 ? "\n" : ",\n";
+        out += "    {\"sat_mjd\": ";
+        append_json_number(out, static_cast<double>(tim.toas[i].site_arrival_time.days));
+        out += ", \"bat_mjd\": ";
+        if (i < caches.size()) {
+            append_json_number(
+                out,
+                static_cast<double>(caches[i].barycentric_arrival_time.days));
+        } else {
+            out += "null";
+        }
+        out += ", \"residual_s\": ";
+        if (i < caches.size()) {
+            append_json_number(out, static_cast<double>(caches[i].residual.value));
+        } else {
+            out += "null";
+        }
+        out += ", \"error_s\": ";
+        append_json_number(out,
+                           static_cast<double>(tim.toas[i].toa_uncertainty_us) * 1.0e-6);
+        out += ", \"freq_mhz\": ";
+        append_json_number(out, tim.toas[i].observing_frequency_mhz);
+        out += ", \"deleted\": ";
+        out += tim.toas[i].is_deleted ? "true" : "false";
+        out += ", \"site\": \"" + json_escape(tim.toas[i].observatory_id) + "\"}";
+    }
+    if (!tim.toas.empty()) {
+        out += "\n  ";
+    }
+    out += "]\n}";
+    return out;
 }
 
 namespace {

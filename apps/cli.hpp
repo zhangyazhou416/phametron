@@ -75,6 +75,9 @@ struct Options {
     std::string output_plugin;             // -output NAME (maps to --plugin)
     bool test_env = false;                 // -test: use $TEMPO2_TEST runtime root
     bool help_extra = false;               // -H extended help + env + plugins
+    bool strict_par = false;               // --strict-par: unknown par keyword errors
+    bool print_pipeline = false;           // --print-pipeline: stages + exit
+    std::string output_format = "text";    // --format: text | json
     // Reference no-ops accepted for CLI compatibility (dead / acceleration
     // flags with no phametron analogue).
     bool dcm = false;

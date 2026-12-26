@@ -100,6 +100,10 @@ int main(int argc, char** argv)
         phametron::cli::print_help_extra(options);
         return 0;
     }
+    if (options.print_pipeline) {
+        phametron::cli::print_pipeline();
+        return 0;
+    }
     // tempo2.C:200-221: -reminder appends "[date]>> <argv...>" to
     // T2command.input (a log of invocations).
     if (options.reminder) {
@@ -152,6 +156,26 @@ int main(int argc, char** argv)
         return status;
     }
 
+    const bool json_output = options.output_format == "json";
+    std::vector<std::string> json_reports;
+    const auto emit_json_reports = [&json_output, &json_reports]() {
+        if (!json_output || json_reports.empty()) {
+            return;
+        }
+        if (json_reports.size() == 1) {
+            std::printf("%s\n", json_reports.front().c_str());
+            return;
+        }
+        std::printf("[\n");
+        for (std::size_t j = 0; j < json_reports.size(); ++j) {
+            if (j != 0) {
+                std::printf(",\n");
+            }
+            std::printf("%s", json_reports[j].c_str());
+        }
+        std::printf("\n]\n");
+    };
+
     // --- -global session: all -f pairs fit jointly --------------------------
     // (readParfileGlobal merges the global par into every pulsar; t2fit.C's
     // doGlobalFit branch assembles [globals, per-pulsar locals] into ONE
@@ -181,7 +205,8 @@ int main(int argc, char** argv)
             std::unique_ptr<phametron::Ephemeris> ephemeris;
             for (std::size_t i = 0; i + 1 < options.par_tim.size(); i += 2) {
                 SessionModel& entry = session[i / 2];
-                entry.model = phametron::read_par_file(options.par_tim[i]);
+                entry.model =
+                    phametron::read_par_file(options.par_tim[i], options.strict_par);
                 entry.tim = read_tim_for_options(options, options.par_tim[i + 1]);
                 phametron::merge_tim_phase_jumps(entry.model, entry.tim.header);
 
@@ -208,7 +233,9 @@ int main(int argc, char** argv)
             }
             // readParfileGlobal: the global file merges into EVERY pulsar.
             for (SessionModel& entry : session) {
-                phametron::cli::merge_global_par(entry.model, options.global_par);
+                phametron::cli::merge_global_par(entry.model,
+                                                 options.global_par,
+                                                 options.strict_par);
             }
             // autoConstraints' ifunc/qifunc/tel gates test `ipsr==0` for
             // fit-flag-2 parameters: only the first pulsar gets those rows.
@@ -221,7 +248,7 @@ int main(int argc, char** argv)
             for (std::size_t m = 0; m < session.size(); ++m) {
                 session_names[m] = session[m].model.config().pulsar_name;
             }
-            if (options.list_params) {
+            if (options.list_params && !json_output) {
                 for (SessionModel& entry : session) {
                     phametron::cli::print_parameter_listing(entry.model,
                                                             entry.tim.toas,
@@ -330,9 +357,11 @@ int main(int argc, char** argv)
                 if (options.tcheck) {
                     phametron::cli::print_stage_timings(entry.timings);
                 }
-                phametron::cli::print_trace(options.trace_index,
-                                            entry.tim.toas,
-                                            entry.caches);
+                if (!json_output) {
+                    phametron::cli::print_trace(options.trace_index,
+                                                entry.tim.toas,
+                                                entry.caches);
+                }
                 phametron::cli::log_residual_summary(entry.tim.toas,
                                                      entry.caches,
                                                      do_fit);
@@ -350,10 +379,18 @@ int main(int argc, char** argv)
                                               entry.caches,
                                               model_options,
                                               &global_output);
+                if (json_output) {
+                    json_reports.push_back(
+                        phametron::cli::format_json_result(entry.model,
+                                                           entry.tim,
+                                                           entry.caches,
+                                                           do_fit));
+                }
             }
         } catch (const phametron::Error&) {
             ++session_failures;
         }
+        emit_json_reports();
         phametron::log::flush();
         return session_failures > 0 ? 1 : 0;
     }
@@ -362,7 +399,8 @@ int main(int argc, char** argv)
     int failures = 0;
     for (std::size_t i = 0; i + 1 < options.par_tim.size(); i += 2) {
         try {
-            phametron::TimingModel model = phametron::read_par_file(options.par_tim[i]);
+            phametron::TimingModel model =
+                phametron::read_par_file(options.par_tim[i], options.strict_par);
             phametron::TimFile tim =
                 read_tim_for_options(options, options.par_tim[i + 1]);
             phametron::merge_tim_phase_jumps(model, tim.header);
@@ -441,7 +479,7 @@ int main(int argc, char** argv)
                     for (std::size_t k = 0; k < caches.size(); ++k) {
                         previous_residuals[k] = caches[k].residual;
                     }
-                    if (options.list_params && iteration == 0) {
+                    if (options.list_params && !json_output && iteration == 0) {
                         // tempo2.C:559: displayParameters(13, ...) runs once,
                         // after the initial residuals and before the fit.
                         phametron::cli::print_parameter_listing(model, tim.toas, caches);
@@ -592,7 +630,7 @@ int main(int argc, char** argv)
                                                      options.tcheck ? &timings : nullptr,
                                                      &first_pass);
                 }
-                if (options.list_params) {
+                if (options.list_params && !json_output) {
                     phametron::cli::print_parameter_listing(model, tim.toas, caches);
                 }
             }
@@ -601,15 +639,22 @@ int main(int argc, char** argv)
             if (options.tcheck) {
                 phametron::cli::print_stage_timings(timings);
             }
-            phametron::cli::print_trace(options.trace_index, tim.toas, caches);
+            if (!json_output) {
+                phametron::cli::print_trace(options.trace_index, tim.toas, caches);
+            }
             phametron::cli::log_residual_summary(tim.toas, caches, do_fit);
             phametron::cli::write_outputs(model, tim, caches, options);
+            if (json_output) {
+                json_reports.push_back(
+                    phametron::cli::format_json_result(model, tim, caches, do_fit));
+            }
 
         } catch (const phametron::Error&) {
             ++failures; // PHAMETRON_THROW already logged the message at error level
         }
     }
 
+    emit_json_reports();
     phametron::log::flush();
     return failures > 0 ? 1 : 0;
 }

@@ -84,7 +84,8 @@ void apply_par_line_to_model(TimingModel& model,
                              const std::string& raw_line,
                              const ParsedParLine& parsed,
                              const std::string& path,
-                             int line_number)
+                             int line_number,
+                             bool strict_unknown)
 {
     const ParameterRegistry& registry = parameter_registry();
 
@@ -593,6 +594,15 @@ void apply_par_line_to_model(TimingModel& model,
 
     const ParameterDescriptor* descriptor = registry.lookup(parsed.name);
     if (descriptor == nullptr) {
+        if (strict_unknown) {
+            // --strict-par (docs/DESIGN.md §11): unknown parameters become a
+            // hard parse error instead of a warning + verbatim retention.
+            PHAMETRON_THROW(ParFileError,
+                            "{}:{}: unknown parameter '{}'",
+                            path,
+                            line_number,
+                            parsed.name);
+        }
         // Unknown parameters are preserved verbatim and echoed on output —
         // never silently dropped (docs/DESIGN.md §11).
         PHAMETRON_LOG_WARN("io.parfile",
@@ -634,7 +644,7 @@ tokenize_par_file(const std::string& path)
     return lines;
 }
 
-TimingModel read_par_file(const std::string& path)
+TimingModel read_par_file(const std::string& path, bool strict_unknown)
 {
     std::ifstream file(path);
     if (!file) {
@@ -653,7 +663,12 @@ TimingModel read_par_file(const std::string& path)
         if (!tokenize_par_line(raw_line, parsed, line_number)) {
             continue; // blank or comment
         }
-        apply_par_line_to_model(model, raw_line, parsed, path, line_number);
+        apply_par_line_to_model(model,
+                                raw_line,
+                                parsed,
+                                path,
+                                line_number,
+                                strict_unknown);
     }
     PHAMETRON_LOG_INFO("io.parfile",
                        "loaded {}: {} parameters, {} unknown lines, name='{}'",
