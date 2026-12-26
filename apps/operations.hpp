@@ -13,6 +13,7 @@
 #include "phametron/model/timing_model.hpp"
 #include "phametron/model/toa.hpp"
 #include "phametron/pipeline/pipeline.hpp"
+#include "phametron/plugin/plugin_manager.hpp"
 #include "phametron/predict/chebyshev.hpp"
 #include "phametron/predict/polyco.hpp"
 
@@ -135,17 +136,32 @@ struct GlobalOutputContext {
     bool first_model = false;
 };
 
+/// Build the plugin fit snapshot (covariance + TEMPO2 matrix display labels)
+/// for one solved design/solution pair.
+phametron::PluginFitInfo make_fit_snapshot(const TimingModel& model,
+                                           const DesignMatrix& design,
+                                           const FitSolution& solution);
+
+/// Build the per-model fit snapshot of a -global solve: global columns first
+/// (as in the reference matrix plugin), then this model's local columns.
+phametron::PluginFitInfo make_global_fit_snapshot(const TimingModel& model,
+                                                  const DesignMatrix& design,
+                                                  const GlobalFitSolution& global,
+                                                  std::size_t model_index);
+
 /// Write the requested output files: --resid, -residuals, --plot, -o,
 /// -newpar, -writetim, the textOutput side files (ifunc.dat,
 /// clockOffset.dat, telescopeXYZ.dat, <PSR>.dm/.cm, aplus_t2/across_t2),
 /// and — with a global context — global_covar.cvm / aplus_across.cvm.
 /// `prefit_residual_seconds` (when non-null and sized to the TOA sequence)
 /// supplies TEMPO2's obsn.prefitResidual to plugins (general2 `{pre}`).
+/// `fit` (when non-null) supplies the pham_fit_info_v1 snapshot (matrix).
 void write_outputs(const TimingModel& model,
                    const TimFile& tim,
                    const std::vector<ToaCache>& caches,
                    const Options& options,
                    const GlobalOutputContext* global = nullptr,
-                   const std::vector<long double>* prefit_residual_seconds = nullptr);
+                   const std::vector<long double>* prefit_residual_seconds = nullptr,
+                   const phametron::PluginFitInfo* fit = nullptr);
 
 } // namespace phametron::cli

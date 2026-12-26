@@ -1063,6 +1063,15 @@ DEVIATIONS #63：`general2`（覆盖 93 个 token 与 `FORMAT`/`TAB`/`SUB1` 等�
 - `ref_general2_noise.txt`：g6_tnfam/chrom.par + coe.tim 拟合后的
   `{posttn}|{tnrn}|{tnrnerr}|{tnchrom}|{tnchromerr}|{tndm}|{tndmerr}|{tnswgp}|{tnswgperr}|{tnwhite}|{tnwhiteerr}`；
 - `ref_exportres_minimal.res`：g1_spin/minimal 的 `out.res`。
+- `ref_matrix_coe_result1.txt` / `ref_matrix_coe_result2.txt` /
+  `ref_matrix_coe_result3.txt` / `ref_matrix_coe_nofit.txt`：g2_coe/minimal 的
+  matrix 相关矩阵（result 1/2/3、默认 tol、-param F0）及 `-nofit` DC 拟合；
+- `ref_matrix_global.txt`：g7_global 双脉冲星 `-global` 拟合的 matrix 输出
+  （pham 按脉冲星分别调用插件，比对时忽略块间空行）；
+- `ref_add_pulseNumber_withpn.tim`：g1_spin/minimal 的 `withpn.tim`（格式与
+  reference 逐字节一致）；
+- `ref_storeTNDM_tndm_offset.txt` / `ref_storeTNDM_tndm.tim`：
+  g6_nestlike/nestlike_dm.par + nestlike.tim 的 storeTNDM 输出。
 
 数值逐字段按相对 1e-8 / 绝对 1e-12 容差比对；文本字段（clkchain 等）精确匹配。
 CTEST 回归点：tests/python/test_cli_plugins.py（cli_plugins）与

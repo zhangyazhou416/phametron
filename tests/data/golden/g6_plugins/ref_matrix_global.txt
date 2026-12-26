@@ -1,0 +1,27 @@
+
+
+Pulsar: J1000+0000
+
+Number of parameters in the fit: 3
+Number of data points in the fit: 12
+chisq of fit: 3.87448e-05
+reduced chisq of fit: 2.0392e-06
+global params: 1 (listed first)
+
+Param      	F0         	YOFF       	F1         	
+F0         	+1.00000000	
+YOFF       	-0.76560848	+1.00000000	
+F1         	-0.93875182	+0.55408769	+1.00000000	
+Pulsar: J2000+0000
+
+Number of parameters in the fit: 3
+Number of data points in the fit: 12
+chisq of fit: 3.87448e-05
+reduced chisq of fit: 2.0392e-06
+global params: 1 (listed first)
+
+Param      	F0         	YOFF       	F1         	
+F0         	+1.00000000	
+YOFF       	-0.76560848	+1.00000000	
+F1         	-0.93875182	+0.55408769	+1.00000000	
+

@@ -270,7 +270,9 @@ struct DatasetViewStorage {
     std::vector<const char*> flag_name_ptrs;
     std::vector<const char*> flag_value_ptrs;
     std::vector<const char*> clock_corrects_ptrs;
+    std::vector<const char*> fit_label_ptrs;
     pham_toa_extras_v1 extras{};
+    pham_fit_info_v1 fit{};
 };
 
 int plugin_parameter_bridge(void* user_data, const char* name, pham_parameter_v1* out)
@@ -321,6 +323,36 @@ int plugin_derivative_bridge(void* user_data,
         return 0;
     }
     return dataset->get_derivative(toa_index, name, *value) ? 1 : 0;
+}
+
+int plugin_write_tim_bridge(void* user_data,
+                            const char* path,
+                            const char* flag_name,
+                            const char* const* flag_values,
+                            const char* remove_flag)
+{
+    if (user_data == nullptr || path == nullptr || flag_name == nullptr) {
+        return 0;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    if (!dataset->write_tim_with_flag) {
+        return 0;
+    }
+    std::vector<std::optional<std::string>> values(dataset->sat_mjd.size());
+    if (flag_values != nullptr) {
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            if (flag_values[i] != nullptr) {
+                values[i] = std::string(flag_values[i]);
+            }
+        }
+    }
+    return dataset->write_tim_with_flag(path,
+                                        flag_name,
+                                        values,
+                                        remove_flag != nullptr ? std::string(remove_flag)
+                                                               : std::string())
+               ? 1
+               : 0;
 }
 
 pham_dataset_v1 make_dataset_view(const PluginDataset& dataset,
@@ -433,6 +465,26 @@ pham_dataset_v1 make_dataset_view(const PluginDataset& dataset,
     extras.swgp_err = ptr_d(dataset.swgp_err);
     extras.tn_white_err = ptr_d(dataset.tn_white_err);
 
+    pham_fit_info_v1& fit = storage.fit;
+    fit = pham_fit_info_v1{};
+    const bool has_fit = dataset.fit.has_value();
+    if (has_fit) {
+        const PluginFitInfo& source = *dataset.fit;
+        fit.struct_size = static_cast<uint32_t>(sizeof(pham_fit_info_v1));
+        fit.n_params = source.n_params;
+        fit.n_fit = source.n_fit;
+        fit.n_free = source.n_free;
+        fit.n_global = source.n_global;
+        fit.chisq = source.chisq;
+        const std::size_t np = source.n_params;
+        if (np > 0 && source.covariance.size() == np * np) {
+            fit.covariance = source.covariance.data();
+        }
+        if (np > 0 && source.labels.size() == np) {
+            fit.labels = string_ptrs(source.labels, storage.fit_label_ptrs);
+        }
+    }
+
     pham_dataset_v1 view{};
     view.struct_size = static_cast<uint32_t>(sizeof(pham_dataset_v1));
     view.n_toas = static_cast<uint32_t>(n);
@@ -448,6 +500,7 @@ pham_dataset_v1 make_dataset_view(const PluginDataset& dataset,
     view.sites =
         storage.site_ptrs.size() == n && n > 0 ? storage.site_ptrs.data() : nullptr;
     view.extras = &extras;
+    view.fit = has_fit ? &fit : nullptr;
     return view;
 }
 
@@ -468,6 +521,12 @@ PluginManager::PluginManager()
     builtin_order_.push_back("general2");
     builtins_["exportres"] = &plugin_builtins::exportres_descriptor();
     builtin_order_.push_back("exportres");
+    builtins_["matrix"] = &plugin_builtins::matrix_descriptor();
+    builtin_order_.push_back("matrix");
+    builtins_["add_pulseNumber"] = &plugin_builtins::add_pulse_number_descriptor();
+    builtin_order_.push_back("add_pulseNumber");
+    builtins_["storeTNDM"] = &plugin_builtins::store_tndm_descriptor();
+    builtin_order_.push_back("storeTNDM");
 
     for (const std::string& path : default_search_paths()) {
         add_search_path(path);
@@ -802,6 +861,8 @@ void PluginManager::run(const std::string& name,
     host.pulsar_state_user_data = const_cast<PluginDataset*>(&dataset);
     host.get_derivative = &plugin_derivative_bridge;
     host.derivative_user_data = const_cast<PluginDataset*>(&dataset);
+    host.write_tim_with_flag = &plugin_write_tim_bridge;
+    host.tim_editor_user_data = const_cast<PluginDataset*>(&dataset);
 
     const std::string dir = output_dir.empty() ? std::string(".") : output_dir;
     int status = 0;

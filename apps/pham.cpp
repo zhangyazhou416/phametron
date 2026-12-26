@@ -39,6 +39,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -258,6 +259,8 @@ int main(int argc, char** argv)
 
             std::unique_ptr<phametron::GlobalFitSolution> last_global_solution;
             std::vector<std::vector<long double>> session_prefit(session.size());
+            std::vector<std::optional<phametron::PluginFitInfo>> session_fit(
+                session.size());
             bool do_fit =
                 !options.nofit && phametron::has_fitted_parameters(session[0].model);
             if (!do_fit && options.nofit && !session[0].model.config().f_jump_flag.empty()
@@ -317,6 +320,13 @@ int main(int argc, char** argv)
                     if (iteration + 1 == nits) {
                         last_global_solution =
                             std::make_unique<phametron::GlobalFitSolution>(global);
+                        for (std::size_t m = 0; m < session.size(); ++m) {
+                            session_fit[m] =
+                                phametron::cli::make_global_fit_snapshot(session[m].model,
+                                                                         designs[m],
+                                                                         global,
+                                                                         m);
+                        }
                     }
                     for (std::size_t m = 0; m < session.size(); ++m) {
                         SessionModel& entry = session[m];
@@ -399,7 +409,8 @@ int main(int argc, char** argv)
                     entry.caches,
                     model_options,
                     &global_output,
-                    session_prefit[m].empty() ? nullptr : &session_prefit[m]);
+                    session_prefit[m].empty() ? nullptr : &session_prefit[m],
+                    session_fit[m].has_value() ? &*session_fit[m] : nullptr);
                 if (json_output) {
                     json_reports.push_back(
                         phametron::cli::format_json_result(entry.model,
@@ -487,6 +498,7 @@ int main(int argc, char** argv)
             std::vector<phametron::StageTiming> timings; // filled when -tcheck
             std::vector<phametron::Seconds> previous_residuals;
             std::vector<long double> prefit_residual_seconds;
+            std::optional<phametron::PluginFitInfo> fit_info;
             if (do_fit) {
                 for (long long iteration = 0; iteration < nits; ++iteration) {
                     // residuals at the current model
@@ -588,6 +600,10 @@ int main(int argc, char** argv)
                                    : phametron::solve_least_squares(design,
                                                                     rescale_by_chisq,
                                                                     solver));
+                    if (iteration + 1 == nits) {
+                        fit_info =
+                            phametron::cli::make_fit_snapshot(model, design, solution);
+                    }
                     if (options.writeres_flag) {
                         // TKfit.C's writeResiduals block: param.labels,
                         // prefit.res, design.matrix, constraints.matrix,
@@ -672,6 +688,23 @@ int main(int argc, char** argv)
                 phametron::cli::print_trace(options.trace_index, tim.toas, caches);
             }
             phametron::cli::log_residual_summary(tim.toas, caches, do_fit);
+            if (!fit_info.has_value()
+                && std::find(options.plugins.begin(), options.plugins.end(), "matrix")
+                       != options.plugins.end()) {
+                // nofit path: TEMPO2's t2Fit still builds the DC-offset-only
+                // design and solves it, so matrix can report YOFF/covariance.
+                std::vector<phametron::ToaCache> caches_for_design = caches;
+                const phametron::DesignMatrix design =
+                    phametron::build_design_matrix(model, tim.toas, caches_for_design);
+                const phametron::SolverKind solver = options.svdfit
+                                                         ? phametron::SolverKind::Svd
+                                                         : phametron::SolverKind::Qr;
+                const phametron::FitSolution solution = phametron::solve_least_squares(
+                    design,
+                    !model.config().weighted_fit || !options.norescale,
+                    solver);
+                fit_info = phametron::cli::make_fit_snapshot(model, design, solution);
+            }
             if (prefit_residual_seconds.empty()) {
                 // -nofit: TEMPO2's t2Fit still snapshots the residuals into
                 // obsn.prefitResidual before finding no fitted parameters.
@@ -687,7 +720,8 @@ int main(int argc, char** argv)
                 caches,
                 options,
                 nullptr,
-                prefit_residual_seconds.empty() ? nullptr : &prefit_residual_seconds);
+                prefit_residual_seconds.empty() ? nullptr : &prefit_residual_seconds,
+                fit_info.has_value() ? &*fit_info : nullptr);
             if (json_output) {
                 json_reports.push_back(
                     phametron::cli::format_json_result(model, tim, caches, do_fit));

@@ -4,6 +4,9 @@ set(PHAMETRON_PLUGIN_SOURCES
     plugin_manager.cpp
     general2_plugin.cpp
     exportres_plugin.cpp
+    matrix_plugin.cpp
+    add_pulse_number_plugin.cpp
+    store_tndm_plugin.cpp
 )
 add_library(phametron_plugin ${PHAMETRON_PLUGIN_SOURCES})
 add_library(phametron::plugin ALIAS phametron_plugin)

@@ -1,0 +1,12 @@
+
+
+Pulsar: J0000+0000
+
+Number of parameters in the fit: 1
+Number of data points in the fit: 8
+chisq of fit: 1.33679e-05
+reduced chisq of fit: 1.9097e-06
+
+Param      	YOFF       	
+YOFF       	+1.00000000	
+

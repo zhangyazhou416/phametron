@@ -15,6 +15,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,17 @@ struct PluginParameter {
     double uncertainty = 0;
     bool is_set = false;
     int fit_flag = 0;
+};
+
+/// Fit-result snapshot handed to plugins as pham_fit_info_v1.
+struct PluginFitInfo {
+    uint32_t n_params = 0;
+    uint32_t n_fit = 0;
+    uint32_t n_free = 0;
+    uint32_t n_global = 0;
+    double chisq = 0.0;
+    std::vector<double> covariance;  ///< row-major n_params x n_params
+    std::vector<std::string> labels; ///< TEMPO2 matrix display labels
 };
 
 /// Owned value snapshot handed to plugins as pham_dataset_v1 / extras. Keep
@@ -112,6 +124,9 @@ struct PluginDataset {
     std::vector<double> swgp_err;
     std::vector<double> tn_white_err;
 
+    /// Optional fit-result snapshot (matrix plugin).
+    std::optional<PluginFitInfo> fit;
+
     // --- host callbacks -----------------------------------------------------
     /// Query a model parameter by name (canonical or case-insensitive).
     std::function<bool(const std::string&, PluginParameter&)> get_parameter;
@@ -119,6 +134,14 @@ struct PluginDataset {
     std::function<void(double position[3], double velocity[3])> get_pulsar_state;
     /// Design-matrix derivative for one TOA and parameter name.
     std::function<bool(uint32_t toa_index, const std::string&, double&)> get_derivative;
+    /// Rewrite the host TOA sequence to `path` with one flag edited per TOA.
+    /// `values[i]` empty means leave TOA i unchanged; `remove_flag` empty
+    /// means remove nothing.
+    std::function<bool(const std::string& path,
+                       const std::string& flag_name,
+                       const std::vector<std::optional<std::string>>& values,
+                       const std::string& remove_flag)>
+        write_tim_with_flag;
 };
 
 /// Loads and runs built-in + runtime analysis plugins.

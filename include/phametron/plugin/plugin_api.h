@@ -135,6 +135,20 @@ typedef struct pham_toa_extras_v1 {
     const double* tn_white_err;
 } pham_toa_extras_v1;
 
+/// Optional fit-result snapshot for covariance/diagnostic plugins (matrix).
+/// `covariance` is row-major n_params x n_params; `labels` are the display
+/// labels in TEMPO2 matrix order (YOFF, F0, JUMP_1, ...).
+typedef struct pham_fit_info_v1 {
+    uint32_t struct_size;
+    uint32_t n_params;
+    uint32_t n_fit;
+    uint32_t n_free;
+    uint32_t n_global;
+    double chisq;
+    const double* covariance;
+    const char* const* labels;
+} pham_fit_info_v1;
+
 /// Host-side services available to a plugin. Opaque beyond the fields listed
 /// here; plugins must check `struct_size` before reading optional newer fields.
 /// Fields after `log_user_data` are ABI v1 tail extensions (same ABI version;
@@ -169,6 +183,18 @@ typedef struct pham_host_v1 {
                           const char* name,
                           double* value);
     void* derivative_user_data;
+
+    /// Write the host's current .tim file to `path` after editing one flag:
+    /// remove every `remove_flag` (nullable, e.g. "-pnadd"), then either
+    /// replace the first existing `flag_name` or append it at the end.
+    /// `flag_values` has n_toas entries; nullptr entries leave that TOA's
+    /// flag unchanged. Returns 1 on success, 0 on failure.
+    int (*write_tim_with_flag)(void* user_data,
+                               const char* path,
+                               const char* flag_name,
+                               const char* const* flag_values,
+                               const char* remove_flag);
+    void* tim_editor_user_data;
 } pham_host_v1;
 
 /// Read-only snapshot of one pulsar's residuals, built by the host. All arrays
@@ -187,6 +213,9 @@ typedef struct pham_dataset_v1 {
     /// ABI v1 tail extension: optional extended per-TOA snapshot. Nullptr
     /// when unavailable; check `struct_size` before reading this field.
     const pham_toa_extras_v1* extras;
+    /// ABI v1 tail extension: optional fit-result snapshot (covariance and
+    /// display labels). Nullptr when no fit snapshot is available.
+    const pham_fit_info_v1* fit;
 } pham_dataset_v1;
 
 /// Plugin descriptor returned by pham_plugin_entry_v1.

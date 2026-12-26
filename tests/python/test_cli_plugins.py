@@ -260,6 +260,142 @@ class CliPluginTests(unittest.TestCase):
                 pre, post = line.split("|")
                 self.assertAlmostEqual(float(pre), float(post), places=18)
 
+    def test_matrix_matches_reference(self) -> None:
+        fixture = GOLDEN / "g2_coe"
+        cases = [
+            ("ref_matrix_coe_result1.txt", ["--plugin", "matrix"]),
+            (
+                "ref_matrix_coe_result2.txt",
+                [
+                    "--plugin",
+                    "matrix",
+                    "--plugin-arg=-result",
+                    "--plugin-arg=2",
+                    "--plugin-arg=-tol",
+                    "--plugin-arg=0.5",
+                ],
+            ),
+            (
+                "ref_matrix_coe_result3.txt",
+                [
+                    "--plugin",
+                    "matrix",
+                    "--plugin-arg=-result",
+                    "--plugin-arg=3",
+                    "--plugin-arg=-param",
+                    "--plugin-arg=F0",
+                ],
+            ),
+            (
+                "ref_matrix_coe_nofit.txt",
+                ["-nofit", "--plugin", "matrix"],
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            for golden_name, extra in cases:
+                result = run_pham(
+                    "-f",
+                    str(fixture / "minimal.par"),
+                    str(fixture / "minimal.tim"),
+                    *extra,
+                    cwd=tmp_path,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                expected = (GOLDEN / "g6_plugins" / golden_name).read_text()
+                self.assertEqual(result.stdout, expected, golden_name)
+
+    def test_matrix_global_matches_reference(self) -> None:
+        fixture = GOLDEN / "g7_global"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            result = run_pham(
+                "-f",
+                str(fixture / "psr_a.par"),
+                str(fixture / "psr_a.tim"),
+                "-f",
+                str(fixture / "psr_b.par"),
+                str(fixture / "psr_b.tim"),
+                "-global",
+                str(fixture / "global.par"),
+                "--plugin",
+                "matrix",
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            expected = (GOLDEN / "g6_plugins" / "ref_matrix_global.txt").read_text()
+            # The reference plugin loops over both pulsars in one invocation;
+            # pham runs one plugin call per pulsar, adding blank separator
+            # lines between blocks. Compare all non-empty lines.
+            actual_lines = [line for line in result.stdout.splitlines() if line.strip()]
+            expected_lines = [line for line in expected.splitlines() if line.strip()]
+            self.assertEqual(actual_lines, expected_lines)
+
+    def test_add_pulse_number_matches_reference(self) -> None:
+        fixture = GOLDEN / "g1_spin"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            result = run_pham(
+                "-f",
+                str(fixture / "minimal.par"),
+                str(fixture / "minimal.tim"),
+                "--plugin",
+                "add_pulseNumber",
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                (tmp_path / "withpn.tim").read_text(),
+                (GOLDEN / "g6_plugins" / "ref_add_pulseNumber_withpn.tim").read_text(),
+            )
+
+    def test_add_pulse_number_removes_pnadd_and_replaces_pn(self) -> None:
+        fixture = GOLDEN / "g1_spin"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            tim = tmp_path / "minimal.tim"
+            lines = (fixture / "minimal.tim").read_text().splitlines()
+            lines[1] = lines[1] + " -pnadd 5 -pn 3"
+            tim.write_text("\n".join(lines) + "\n")
+            result = run_pham(
+                "-f",
+                str(fixture / "minimal.par"),
+                str(tim),
+                "--plugin",
+                "add_pulseNumber",
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            text = (tmp_path / "withpn.tim").read_text()
+            self.assertNotIn("-pnadd", text)
+            self.assertEqual(text.count(" -pn "), 8)
+            second_line = text.splitlines()[1]
+            self.assertIn(" -pn 0 ", second_line)
+
+    def test_store_tndm_matches_reference(self) -> None:
+        fixture = GOLDEN / "g6_nestlike"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            result = run_pham(
+                "-f",
+                str(fixture / "nestlike_dm.par"),
+                str(fixture / "nestlike.tim"),
+                "--plugin",
+                "storeTNDM",
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            assert_fields_close(
+                self,
+                read_lines(tmp_path / "tndm_offset.txt"),
+                read_lines(GOLDEN / "g6_plugins" / "ref_storeTNDM_tndm_offset.txt"),
+            )
+            assert_fields_close(
+                self,
+                read_lines(tmp_path / "tndm.tim"),
+                read_lines(GOLDEN / "g6_plugins" / "ref_storeTNDM_tndm.tim"),
+            )
+
     def test_general2_missing_template_fails(self) -> None:
         fixture = GOLDEN / "g1_spin"
         with tempfile.TemporaryDirectory() as tmp:

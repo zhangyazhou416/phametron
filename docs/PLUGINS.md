@@ -15,8 +15,12 @@ Phametron 的运行期插件是**自己的 C ABI 分析插件**，不是 TEMPO2 
   写文件。
 - 宿主通过 `pham_host_v1` 提供日志、插件参数（`argc`/`argv`）、模型参数查询
   `get_parameter`、模型级天空状态 `get_pulsar_state`（TEMPO2
-  `posPulsar`/`velPulsar`）和设计矩阵导数查询 `get_derivative`（general2 的
-  `{d_<param>}`）；这些字段都是 ABI v1 尾部追加，旧插件按 `struct_size` 忽略。
+  `posPulsar`/`velPulsar`）、设计矩阵导数查询 `get_derivative`（general2 的
+  `{d_<param>}`）和 `write_tim_with_flag`（对宿主持有的 TOA 序列按 TOA 编辑
+  一个 flag 后写出 `.tim`，供 `add_pulseNumber`/`storeTNDM` 使用）；数据集尾部的
+  `fit` 指向 `pham_fit_info_v1`（拟合参数数/数据点数/自由度/全局参数数/chi²/
+  协方差矩阵/参考 matrix 显示标签）。这些字段都是 ABI v1 尾部追加，旧插件按
+  `struct_size` 忽略。
 - 内置插件与动态插件使用同一描述符/回调接口。当前内置：
   - `residuals_csv` → `residuals.csv`
   - `residual_stats` → `residual_stats.json`
@@ -24,10 +28,15 @@ Phametron 的运行期插件是**自己的 C ABI 分析插件**，不是 TEMPO2 
     93 个 token 与 `FORMAT`/`TAB`/`SUB1`/`ERRMULT`/`NULL`/转义命令，保留参考
     quirks：`solar-theta` 的 shadowing sign、`SUB1` 的 first-index 行为等）
   - `exportres` → `out.res`（TEMPO2 `exportres` 格式，START/FINISH 过滤）
+  - `matrix` → stdout 协方差相关矩阵（`-result 1|2|3`、`-tol`、`-param`；
+    使用 `pham_fit_info_v1` 协方差/显示标签；单模型与 `-global` 拟合均支持）
+  - `add_pulseNumber` → `withpn.tim`（按 `pulseN - pulseN0` 写入/更新 `-pn`，
+    删除 `-pnadd`）
+  - `storeTNDM` → `tndm_offset.txt` + `tndm.tim`（`-dmo` flag）
 - 不提供物理模型（新延迟项/拟合列）插件 ABI；这类扩展走 C++ 编译期注册表
   （L1）或未来值级回调 ABI。会修改模型/TOA/拟合状态的 TEMPO2 插件
   （`flagOutliers`、`autoDM`、`averageData`、`efacEquad`、`glitch` 等）需要
-  额外的宿主能力，尚未移植；`matrix`（协方差）待后续批次。
+  额外的宿主能力，尚未移植。
 
 ## 写一个插件
 
@@ -105,6 +114,12 @@ pham -f pulsar.par pulsar.tim --plugin general2 --plugin-arg=-s \
 # exportres：写 out.res
 pham -f pulsar.par pulsar.tim --plugin exportres
 
+# matrix（stdout 相关矩阵）与 TempoNest TOA 输出插件
+pham -f pulsar.par pulsar.tim -output matrix -result 1
+pham -f pulsar.par pulsar.tim --plugin matrix --plugin-arg=-result --plugin-arg=2 --plugin-arg=-tol --plugin-arg=0.5
+pham -f pulsar.par pulsar.tim --plugin add_pulseNumber   # 写 withpn.tim
+pham -f pulsar.par pulsar.tim --plugin storeTNDM         # 写 tndm_offset.txt + tndm.tim
+
 # 运行动态插件：按发现名称或直接给共享库路径
 pham -f pulsar.par pulsar.tim --plugin-dir /path/to/plugins --plugin my_plugin
 PHAM_PLUGIN_PATH=/path/to/plugins pham -f pulsar.par pulsar.tim --plugin my_plugin
@@ -133,6 +148,11 @@ pham -f pulsar.par pulsar.tim --plugin /path/to/plugins/my_plugin.so
 - 参数与导数回调：`get_parameter` 返回 `pham_parameter_v1`
   （`long double value` + `uncertainty` + `is_set` + `fit_flag`）；
   `get_derivative` 返回设计矩阵同一缩放口径的列值，参数不存在时返回 0。
+- `pham_fit_info_v1.covariance` 为 `n_params × n_params` 行主序协方差，
+  `labels` 为参考 matrix 插件的显示标签（`YOFF`/`F0`/`JUMP_1`/`_DM_<mjd>` 等）。
+  `write_tim_with_flag(path, flag_name, flag_values, remove_flag)` 先删除
+  `remove_flag`（可空），再按 TOA 替换首个 `flag_name` 或追加；`flag_values[i]`
+  为空表示该 TOA 不变。
 - 回调返回 0 成功、非 0 失败；宿主会把非 0 转为 `InvalidState` 错误。
 - 不要在 C 边界抛出 C++ 异常（宿主会捕获 `...` 并报错，但行为不可依赖）；
   不要跨 DSO 传递 `std::string`/`std::vector`/内部 C++ 类，也不要假设
@@ -145,7 +165,8 @@ pham -f pulsar.par pulsar.tim --plugin /path/to/plugins/my_plugin.so
 `tests/unit/test_plugin.cpp`（CTEST `plugin_runtime`）用 CMake MODULE 目标
 `plugin_test_module.cpp` / `plugin_bad_abi.cpp` 覆盖：内置插件执行、环境变量
 发现、显式路径运行、ABI 不匹配拒绝、缺失插件错误、宿主参数/argv 回调；
-`tests/python/test_cli_plugins.py`（CTEST `cli_plugins`，8 用例）对比
+`tests/python/test_cli_plugins.py`（CTEST `cli_plugins`，13 用例）对比
 `tests/data/golden/g6_plugins/` 中参考 TEMPO2 生成的 general2（minimal / 时钟链 /
-TempoNest 噪声 token）与 exportres 输出，并覆盖模板命令、`--plugin-arg`、
-导数 token 与缺模板错误。
+TempoNest 噪声 token）、exportres、matrix（result 1/2/3、nofit、global）、
+add_pulseNumber（withpn.tim）与 storeTNDM（tndm_offset.txt/tndm.tim）输出，
+并覆盖模板命令、`--plugin-arg`、导数 token、`-pnadd` 清理与缺模板错误。

@@ -85,6 +85,9 @@ int main()
         bool has_stats = false;
         bool has_general2 = false;
         bool has_exportres = false;
+        bool has_matrix = false;
+        bool has_add_pn = false;
+        bool has_store_tndm = false;
         for (const PluginInfo& info : plugins) {
             if (info.name == "residuals_csv" && info.builtin) {
                 has_csv = true;
@@ -98,14 +101,29 @@ int main()
             if (info.name == "exportres" && info.builtin) {
                 has_exportres = true;
             }
+            if (info.name == "matrix" && info.builtin) {
+                has_matrix = true;
+            }
+            if (info.name == "add_pulseNumber" && info.builtin) {
+                has_add_pn = true;
+            }
+            if (info.name == "storeTNDM" && info.builtin) {
+                has_store_tndm = true;
+            }
         }
         CHECK(has_csv);
         CHECK(has_stats);
         CHECK(has_general2);
         CHECK(has_exportres);
+        CHECK(has_matrix);
+        CHECK(has_add_pn);
+        CHECK(has_store_tndm);
         CHECK(manager.has("residuals_csv"));
         CHECK(manager.has("general2"));
         CHECK(manager.has("exportres"));
+        CHECK(manager.has("matrix"));
+        CHECK(manager.has("add_pulseNumber"));
+        CHECK(manager.has("storeTNDM"));
         CHECK(!manager.has("no_such_plugin"));
     }
 
