@@ -41,7 +41,6 @@ struct Options {
     std::string polyco_spec; ///< -polyco "MJD1 MJD2 NSPAN NCOEFF MAXHA SITE FREQ"
     std::string polyco_file; ///< -polyco_file output name prefix
     std::string pred_spec;   ///< -pred "site mjd1 mjd2 freq1 freq2 nt nf seglen(s)"
-                             ///< --dcf/--chol (error: not implemented)
     bool allglitch = false;  // --allglitch (fit glitches anywhere)
     bool tempo1 = false;     // --tempo1 (legacy emulation mode)
     std::vector<std::string> filter_flags; // --filter (repeatable)

@@ -33,8 +33,8 @@
 //             dmf = 1/(DM_CONST (freqSSB/1e6)^2) + dmoffsCMnum CM columns
 //             plain basis; updates: DM[k] += val, CM[k] = val
 //   TEL_DX  : nTelDX columns posPulsar[xyz] * basis (satellite-specific;
-//             the position residual path is ported, the fit columns are
-//             deferred — DEVIATIONS #32)
+//             the position residual path and fit columns are implemented —
+//             DEVIATIONS #37)
 //
 // Constraints (CONSTRAIN AUTO / CONSTRAIN DMMODEL_MEAN / CONSTRAIN IFUNC_0):
 //   one row per family over its columns (dmmodel_mean = the dmoffsDM
