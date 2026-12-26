@@ -355,6 +355,36 @@ int plugin_write_tim_bridge(void* user_data,
                : 0;
 }
 
+int plugin_stridefit_bridge(void* user_data, const pham_stridefit_request_v1* request)
+{
+    if (user_data == nullptr || request == nullptr
+        || request->struct_size < sizeof(pham_stridefit_request_v1)) {
+        return 0;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    if (!dataset->apply_stridefit) {
+        return 0;
+    }
+    PluginStrideFitRequest converted;
+    converted.start = request->start;
+    converted.end = request->end;
+    converted.dt = request->dt;
+    converted.width = request->width;
+    converted.delta = request->delta != 0;
+    converted.delta_correct_epoch = request->delta_correct_epoch != 0;
+    converted.write_pars = request->write_pars != 0;
+    converted.par_path = request->par_path != nullptr ? request->par_path : "";
+    converted.tim_path = request->tim_path != nullptr ? request->tim_path : "";
+    converted.output_dir = request->output_dir != nullptr ? request->output_dir : ".";
+    for (uint32_t i = 0; i < request->n_params; ++i) {
+        converted.params.emplace_back(request->params != nullptr
+                                              && request->params[i] != nullptr
+                                          ? request->params[i]
+                                          : "");
+    }
+    return dataset->apply_stridefit(converted) ? 1 : 0;
+}
+
 int plugin_average_data_bridge(void* user_data,
                                const pham_average_data_request_v1* request,
                                pham_average_data_result_v1* result)
@@ -714,6 +744,8 @@ PluginManager::PluginManager()
     builtin_order_.push_back("angle");
     builtins_["fixData"] = &plugin_builtins::fix_data_descriptor();
     builtin_order_.push_back("fixData");
+    builtins_["stridefit2"] = &plugin_builtins::stridefit2_descriptor();
+    builtin_order_.push_back("stridefit2");
     builtins_["grTemplate"] = &plugin_builtins::gr_template_descriptor();
     builtin_order_.push_back("grTemplate");
     builtins_["plotMany"] = &plugin_builtins::plot_many_descriptor();
@@ -1076,6 +1108,8 @@ void PluginManager::run(const std::string& name,
     host.tim_edited_user_data = const_cast<PluginDataset*>(&dataset);
     host.average_data_stride = &plugin_average_data_bridge;
     host.average_data_user_data = const_cast<PluginDataset*>(&dataset);
+    host.apply_stridefit = &plugin_stridefit_bridge;
+    host.stridefit_user_data = const_cast<PluginDataset*>(&dataset);
 
     const std::string dir = output_dir.empty() ? std::string(".") : output_dir;
     int status = 0;

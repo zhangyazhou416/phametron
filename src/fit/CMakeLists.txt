@@ -12,6 +12,7 @@ set(PHAMETRON_FIT_SOURCES
     auto_dm.cpp
     average_data.cpp
     fit_labels.cpp
+    stridefit.cpp
 )
 add_library(phametron_fit ${PHAMETRON_FIT_SOURCES})
 add_library(phametron::fit ALIAS phametron_fit)

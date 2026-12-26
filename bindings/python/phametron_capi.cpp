@@ -12,6 +12,7 @@
 #include "phametron/fit/fit_labels.hpp"
 #include "phametron/fit/fitter.hpp"
 #include "phametron/fit/output_files.hpp"
+#include "phametron/fit/stridefit.hpp"
 #include "phametron/io/parfile.hpp"
 #include "phametron/io/residual_file.hpp"
 #include "phametron/io/timfile.hpp"
@@ -740,6 +741,29 @@ void run_plugin_impl(pham_session& session,
             out.nfit = result.nfit;
             out.site = result.site;
             out.flag_values = result.flag_values;
+            return true;
+        } catch (...) {
+            return false;
+        }
+    };
+    dataset.apply_stridefit =
+        [&session](const phametron::PluginStrideFitRequest& request) -> bool {
+        try {
+            phametron::StrideFitRequest converted;
+            converted.start = request.start;
+            converted.end = request.end;
+            converted.dt = request.dt;
+            converted.width = request.width;
+            converted.delta = request.delta;
+            converted.delta_correct_epoch = request.delta_correct_epoch;
+            converted.write_pars = request.write_pars;
+            converted.par_path =
+                request.par_path.empty() ? session.par_path : request.par_path;
+            converted.tim_path =
+                request.tim_path.empty() ? session.tim_path : request.tim_path;
+            converted.output_dir = request.output_dir.empty() ? "." : request.output_dir;
+            converted.params = request.params;
+            phametron::run_stridefit(converted);
             return true;
         } catch (...) {
             return false;

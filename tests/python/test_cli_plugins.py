@@ -822,6 +822,37 @@ class CliPluginTests(unittest.TestCase):
             self.assertEqual(len(res_text.splitlines()), 4 + 8)
             self.assertTrue((tmp_path / "J0000+0000.res").exists())
 
+    def test_stridefit2_matches_reference(self) -> None:
+        fixture = GOLDEN / "g1_spin"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            result = run_pham(
+                "-gr",
+                "stridefit2",
+                "-f",
+                str(fixture / "minimal.par"),
+                str(fixture / "minimal.tim"),
+                "-start",
+                "55264",
+                "-end",
+                "55291",
+                "-dt",
+                "10",
+                "-width",
+                "10",
+                "-param",
+                "F0",
+                "-param",
+                "F1",
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            assert_fields_close(
+                self,
+                read_lines(tmp_path / "stridefit.out"),
+                read_lines(GOLDEN / "g6_plugins" / "ref_stridefit2_spin.out"),
+            )
+
     def test_graphical_plugin_mapping_errors_and_template(self) -> None:
         fixture = GOLDEN / "g3_clocks"
         with tempfile.TemporaryDirectory() as tmp:

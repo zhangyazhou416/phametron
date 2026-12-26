@@ -77,6 +77,21 @@ struct PluginAverageDataResult {
     std::vector<std::string> flag_values;
 };
 
+/// TEMPO2 stridefit2 request (see pham_stridefit_request_v1).
+struct PluginStrideFitRequest {
+    double start = 0.0;
+    double end = 999999.0;
+    double dt = 100.0;
+    double width = 100.0;
+    bool delta = false;
+    bool delta_correct_epoch = false;
+    bool write_pars = false;
+    std::string par_path;
+    std::string tim_path;
+    std::string output_dir;
+    std::vector<std::string> params;
+};
+
 /// Owned value snapshot handed to plugins as pham_dataset_v1 / extras. Keep
 /// vectors alive for the duration of PluginManager::run (the manager builds
 /// the C views internally and owns temporary string pointer arrays).
@@ -190,6 +205,8 @@ struct PluginDataset {
     /// Host service for averageData stride processing.
     std::function<bool(const PluginAverageDataRequest&, PluginAverageDataResult&)>
         average_data_stride;
+    /// Host service for stridefit2.
+    std::function<bool(const PluginStrideFitRequest&)> apply_stridefit;
     /// Multi-model batch position/count exposed through host->batch_index/count.
     int32_t batch_index = 0;
     int32_t batch_count = 1;

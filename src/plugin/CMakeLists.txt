@@ -12,6 +12,7 @@ set(PHAMETRON_PLUGIN_SOURCES
     average_data_plugin.cpp
     angle_plugin.cpp
     fix_data_plugin.cpp
+    stridefit2_plugin.cpp
     gr_template_plugin.cpp
     graphical_plugins.cpp
 )

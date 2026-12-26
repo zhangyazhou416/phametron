@@ -1089,11 +1089,13 @@ DEVIATIONS #63：`general2`（覆盖 93 个 token 与 `FORMAT`/`TAB`/`SUB1` 等�
 - `ref_fixData_clocks_table.txt` / `ref_fixData_clocks_fixData.tim`：g3_clocks
   带 `-f L/S` flag 的 fixData plot 1 表/T2EFAC 输出与 `fixData.tim`（逐字节）；
 - `ref_angle_three.txt`：三脉冲星 `-gr angle` 的 `angles` 文件（逐字节）；
+- `ref_stridefit2_spin.out`：g1_spin `-gr stridefit2 -start 55264 -end 55291
+  -dt 10 -width 10 -param F0 -param F1` 的 `stridefit.out`（字段容差，F0 逐位）；
 - 图形插件 `plotMany`/`plk`/`quickplot`/`splk` 为非交互 PGPLOT 子集，测试生成
   PostScript 文件并检查 `%!PS` 头与大小，同时覆盖 `-gr` 参考式参数透传、
   `plotMany -overlay`、plk/quickplot 轴码与 `.res` 输出（`-outres`/`-reswrite`），
   无逐值图形 golden（DEVIATIONS #67）。
 
 数值逐字段按相对 1e-8 / 绝对 1e-12 容差比对；文本字段（clkchain 等）精确匹配。
-CTEST 回归点：tests/python/test_cli_plugins.py（cli_plugins，23 用例）与
+CTEST 回归点：tests/python/test_cli_plugins.py（cli_plugins，24 用例）与
 tests/unit/test_plugin.cpp（plugin_runtime）。

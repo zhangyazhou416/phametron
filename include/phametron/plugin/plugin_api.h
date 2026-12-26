@@ -188,6 +188,23 @@ typedef struct pham_average_data_result_v1 {
     char site[64];
 } pham_average_data_result_v1;
 
+/// TEMPO2 stridefit2 sliding-window fit request (ABI v1 tail extension).
+typedef struct pham_stridefit_request_v1 {
+    uint32_t struct_size;
+    uint32_t n_params;
+    int32_t delta;
+    int32_t delta_correct_epoch;
+    int32_t write_pars;
+    double start;
+    double end;
+    double dt;
+    double width;
+    const char* par_path;
+    const char* tim_path;
+    const char* output_dir;
+    const char* const* params;
+} pham_stridefit_request_v1;
+
 /// Host-side services available to a plugin. Opaque beyond the fields listed
 /// here; plugins must check `struct_size` before reading optional newer fields.
 /// Fields after `log_user_data` are ABI v1 tail extensions (same ABI version;
@@ -287,6 +304,11 @@ typedef struct pham_host_v1 {
                                const pham_average_data_request_v1* request,
                                pham_average_data_result_v1* result);
     void* average_data_user_data;
+
+    /// Host service implementing TEMPO2 stridefit2 (sliding-window fits over
+    /// fresh par/tim, writing stridefit.out). Returns 1 on success.
+    int (*apply_stridefit)(void* user_data, const pham_stridefit_request_v1* request);
+    void* stridefit_user_data;
 } pham_host_v1;
 
 /// Read-only snapshot of one pulsar's residuals, built by the host. All arrays

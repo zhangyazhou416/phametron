@@ -12,6 +12,7 @@
 #include "phametron/fit/fit_columns.hpp"
 #include "phametron/fit/fit_labels.hpp"
 #include "phametron/fit/output_files.hpp"
+#include "phametron/fit/stridefit.hpp"
 #include "phametron/io/parfile.hpp"
 #include "phametron/io/residual_file.hpp"
 #include "phametron/io/timfile_writer.hpp"
@@ -137,7 +138,7 @@ int prepare_run(Options& options)
             !options.gr_plugin.empty() ? options.gr_plugin : options.gr2_plugin;
         static const char* const kGraphicalPlugins[] = {
             "autoDM", "averageData", "angle", "fixData",    "plotMany",
-            "plk",    "quickplot",   "splk",  "grTemplate",
+            "plk",    "quickplot",   "splk",  "grTemplate", "stridefit2",
         };
         bool supported = false;
         for (const char* candidate : kGraphicalPlugins) {
@@ -147,13 +148,14 @@ int prepare_run(Options& options)
             }
         }
         if (!supported) {
-            std::fprintf(stderr,
-                         "pham: -gr/-gr2 %s: legacy TEMPO2 graphical plugin is "
-                         "not supported; supported built-ins: autoDM, "
-                         "averageData, angle, fixData, plotMany, plk, "
-                         "quickplot, splk, grTemplate (or use --plugin NAME|PATH "
-                         "with --plugin-arg)\n",
-                         name.c_str());
+            std::fprintf(
+                stderr,
+                "pham: -gr/-gr2 %s: legacy TEMPO2 graphical plugin is "
+                "not supported; supported built-ins: autoDM, "
+                "averageData, angle, fixData, plotMany, plk, "
+                "quickplot, splk, grTemplate, stridefit2 (or use --plugin NAME|PATH "
+                "with --plugin-arg)\n",
+                name.c_str());
             return 2;
         }
         PHAMETRON_LOG_INFO("cli",
@@ -1491,6 +1493,27 @@ void run_selected_plugins(phametron::TimingModel& model,
             out.nfit = result.nfit;
             out.site = result.site;
             out.flag_values = result.flag_values;
+            return true;
+        } catch (...) {
+            return false;
+        }
+    };
+    dataset.apply_stridefit =
+        [par_path, tim_path](const phametron::PluginStrideFitRequest& request) -> bool {
+        try {
+            phametron::StrideFitRequest converted;
+            converted.start = request.start;
+            converted.end = request.end;
+            converted.dt = request.dt;
+            converted.width = request.width;
+            converted.delta = request.delta;
+            converted.delta_correct_epoch = request.delta_correct_epoch;
+            converted.write_pars = request.write_pars;
+            converted.par_path = request.par_path.empty() ? par_path : request.par_path;
+            converted.tim_path = request.tim_path.empty() ? tim_path : request.tim_path;
+            converted.output_dir = request.output_dir.empty() ? "." : request.output_dir;
+            converted.params = request.params;
+            phametron::run_stridefit(converted);
             return true;
         } catch (...) {
             return false;
