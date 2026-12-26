@@ -57,6 +57,7 @@ struct ResidualPlotOptions {
     float point_size = 1.0f;
     int point_style = 17;
     bool error_bars = true;
+    bool overlay = false; ///< draw all panels on one pair of axes
     bool no_title = false;
     std::string title;
 };

@@ -134,12 +134,17 @@ pham -f pulsar.par pulsar.tim --plugin averageData --plugin-arg=-t --plugin-arg=
 pham -gr angle -f p1.par p1.tim -f p2.par p2.tim
 # fixData（plot 1 核心：EFAC 表 + fixData.tim）
 pham -gr fixData -f pulsar.par pulsar.tim --plugin-arg=-flag --plugin-arg=-f --plugin-arg=-plot --plugin-arg=1 --plugin-arg=-script
-# 图形插件（非交互 PGPLOT 子集；设备经 --plugin-arg 传入）
-pham -gr plotMany -f pulsar.par pulsar.tim --plugin-arg=-g --plugin-arg=out.ps/cps --plugin-arg=-plotus
-pham -gr plk -f pulsar.par pulsar.tim --plugin-arg=-grdev --plugin-arg=out.ps/cps --plugin-arg=-us
-pham -gr quickplot -f pulsar.par pulsar.tim --plugin-arg=-grdev --plugin-arg=out.ps/cps
-pham -gr splk -f pulsar.par pulsar.tim --plugin-arg=-g --plugin-arg=out.ps/cps
-# -gr/-gr2 也支持 autoDM/averageData/grTemplate；未知/legacy .t2 名显式报错
+# 图形插件（非交互 PGPLOT 子集；-gr 模式直接接受参考式插件参数）
+pham -gr plotMany -f pulsar.par pulsar.tim -g out.ps/cps -plotus
+pham -gr plotMany -f a.par a.tim -f b.par b.tim -g out.ps/cps -overlay 1
+pham -gr plk -f pulsar.par pulsar.tim -grdev out.ps/cps -us -xplot 7 -yplot 2 -outres out.res
+pham -gr quickplot -f pulsar.par pulsar.tim -grdev out.ps/cps -ms -xplot 6 -yplot 1
+pham -gr splk -f pulsar.par pulsar.tim -g out.ps/cps -reswrite
+# 说明：-gr 会在 CLI11 解析前把非 pham 选项转发给插件；--plugin-arg 仍可用
+# 轴码：1/2 前/后拟合残差、3 MJD-PEPOCH、4 轨道相位、5 TOA 序号、6 年积日、
+# 7 频率、8 TOA 误差、10 年份、11 仰角、12 圆整 MJD
+# .res：-outres PATH / -resfile PATH / -reswrite（写 <PSR>.res）
+# -gr/-gr2 也支持 autoDM/averageData/angle/fixData/grTemplate；未知/legacy .t2 名显式报错
 
 # 运行动态插件：按发现名称或直接给共享库路径
 pham -f pulsar.par pulsar.tim --plugin-dir /path/to/plugins --plugin my_plugin
@@ -212,6 +217,6 @@ averageData（stride/autoblock/blockInterval/fitf0 的 avpts.tim + short.tim/
 stride*.res/stride 诊断，见 #65/#66）、fixData（表与 fixData.tim 逐字节）、
 angle（angles 逐字节）输出，并覆盖模板命令、`--plugin-arg`、导数 token、
 `-pnadd` 清理、JSON stdout 策略、`-gr` 映射/错误路径与图形插件 PostScript 生成
-（`plotMany`/`plk`/`quickplot`/`splk` 的交互菜单与点位编辑未移植）。
+（`plotMany`/`plk`/`quickplot`/`splk` 支持参考式参数透传、常用轴码、overlay 与 `.res` 输出；交互菜单与点位编辑仍未移植，见 DEVIATIONS #67）。
 `tests/python/test_python_bindings.py`（12 用例）另覆盖 Python 预处理、GLS、
 GlobalSession、polyco/predictor、插件调用/捕获/搜索目录与 `list_plugins`。

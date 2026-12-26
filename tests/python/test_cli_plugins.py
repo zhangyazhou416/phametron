@@ -614,17 +614,17 @@ class CliPluginTests(unittest.TestCase):
                 "-f",
                 str(fixture / "minimal.par"),
                 str(fixture / "minimal.tim"),
-                "--plugin",
+                "-gr",
                 "averageData",
-                "--plugin-arg=-t",
-                "--plugin-arg=stride.txt",
-                "--plugin-arg=-fitf0",
-                "--plugin-arg=-addFlag",
-                "--plugin-arg=-f",
-                "--plugin-arg=-addFlag",
-                "--plugin-arg=-fe",
-                "--plugin-arg=-addText",
-                "--plugin-arg=hello",
+                "-t",
+                "stride.txt",
+                "-fitf0",
+                "-addFlag",
+                "-f",
+                "-addFlag",
+                "-fe",
+                "-addText",
+                "hello",
                 cwd=tmp_path,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -653,11 +653,11 @@ class CliPluginTests(unittest.TestCase):
                 "-f",
                 str(tmp_path / "minimal.par"),
                 str(tmp_path / "minimal.tim"),
-                "--plugin-arg=-flag",
-                "--plugin-arg=-f",
-                "--plugin-arg=-plot",
-                "--plugin-arg=1",
-                "--plugin-arg=-script",
+                "-flag",
+                "-f",
+                "-plot",
+                "1",
+                "-script",
                 cwd=tmp_path,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -720,6 +720,7 @@ class CliPluginTests(unittest.TestCase):
         spin = GOLDEN / "g1_spin"
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            plk_res = tmp_path / "plk.res"
             cases = [
                 (
                     "many.ps",
@@ -732,9 +733,27 @@ class CliPluginTests(unittest.TestCase):
                         "-f",
                         str(spin / "minimal.par"),
                         str(spin / "minimal.tim"),
-                        "--plugin-arg=-g",
-                        f"--plugin-arg={tmp_path / 'many.ps'}/cps",
-                        "--plugin-arg=-plotus",
+                        "-g",
+                        f"{tmp_path / 'many.ps'}/cps",
+                        "-plotus",
+                    ],
+                ),
+                (
+                    "many_overlay.ps",
+                    [
+                        "-gr",
+                        "plotMany",
+                        "-f",
+                        str(clocks / "minimal.par"),
+                        str(clocks / "minimal.tim"),
+                        "-f",
+                        str(spin / "minimal.par"),
+                        str(spin / "minimal.tim"),
+                        "-g",
+                        f"{tmp_path / 'many_overlay.ps'}/cps",
+                        "-overlay",
+                        "1",
+                        "-plotus",
                     ],
                 ),
                 (
@@ -745,9 +764,15 @@ class CliPluginTests(unittest.TestCase):
                         "-f",
                         str(clocks / "minimal.par"),
                         str(clocks / "minimal.tim"),
-                        "--plugin-arg=-grdev",
-                        f"--plugin-arg={tmp_path / 'plk.ps'}/cps",
-                        "--plugin-arg=-us",
+                        "-grdev",
+                        f"{tmp_path / 'plk.ps'}/cps",
+                        "-us",
+                        "-xplot",
+                        "7",
+                        "-yplot",
+                        "2",
+                        "-outres",
+                        str(plk_res),
                     ],
                 ),
                 (
@@ -758,9 +783,13 @@ class CliPluginTests(unittest.TestCase):
                         "-f",
                         str(clocks / "minimal.par"),
                         str(clocks / "minimal.tim"),
-                        "--plugin-arg=-grdev",
-                        f"--plugin-arg={tmp_path / 'quick.ps'}/cps",
-                        "--plugin-arg=-ms",
+                        "-grdev",
+                        f"{tmp_path / 'quick.ps'}/cps",
+                        "-ms",
+                        "-xplot",
+                        "6",
+                        "-yplot",
+                        "1",
                     ],
                 ),
                 (
@@ -771,8 +800,9 @@ class CliPluginTests(unittest.TestCase):
                         "-f",
                         str(clocks / "minimal.par"),
                         str(clocks / "minimal.tim"),
-                        "--plugin-arg=-g",
-                        f"--plugin-arg={tmp_path / 'splk.ps'}/cps",
+                        "-g",
+                        f"{tmp_path / 'splk.ps'}/cps",
+                        "-reswrite",
                     ],
                 ),
             ]
@@ -785,6 +815,12 @@ class CliPluginTests(unittest.TestCase):
                     text = output.read_text(errors="replace")
                     self.assertTrue(text.startswith("%!PS"), output_name)
                     self.assertGreater(len(text), 1000, output_name)
+            res_text = plk_res.read_text()
+            self.assertIn("#PSR J0000+0000\n", res_text)
+            self.assertIn("#RAJ 00:00:00.000000\n", res_text)
+            self.assertIn("#DECJ +00:00:00.000000\n", res_text)
+            self.assertEqual(len(res_text.splitlines()), 4 + 8)
+            self.assertTrue((tmp_path / "J0000+0000.res").exists())
 
     def test_graphical_plugin_mapping_errors_and_template(self) -> None:
         fixture = GOLDEN / "g3_clocks"

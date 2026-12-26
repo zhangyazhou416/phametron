@@ -38,6 +38,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -76,19 +77,148 @@ int main(int argc, char** argv)
     const std::vector<std::string> original_args(argv + 1, argv + argc);
 
     // --- 1. command line ---------------------------------------------------
+    // (single-dash option rewriting happens after graphical-plugin detection
+    // below so plugin-specific options are not claimed by pham options)
     std::vector<std::string> rewritten;
-    phametron::cli::rewrite_single_dash_options(argc, argv, rewritten);
     phametron::cli::init_logging();
 
     phametron::cli::Options options;
     CLI::App app{ "pham — pulsar timing engine (Phametron)" };
     phametron::cli::configure_cli(app, options);
+
+    // Detect -gr/-gr2 early: reference-style graphical plugin invocations mix
+    // plugin options (e.g. -g out.ps/cps, -xplot 7, -plot 1, -us) with pham
+    // options on the same command line. Split them before CLI11 sees them so
+    // short pham options (e.g. -o/-f) cannot swallow plugin tokens.
+    bool graphical_plugin_mode = false;
+    std::string graphical_name;
+    for (std::size_t i = 0; i < original_args.size(); ++i) {
+        const std::string& token = original_args[i];
+        if (token == "-gr" || token == "--gr" || token == "-gr2" || token == "--gr2") {
+            graphical_plugin_mode = true;
+            if (i + 1 < original_args.size()) {
+                graphical_name = original_args[i + 1];
+            }
+            break;
+        }
+        if (token.rfind("--gr=", 0) == 0) {
+            graphical_plugin_mode = true;
+            graphical_name = token.substr(5);
+            break;
+        }
+        if (token.rfind("-gr=", 0) == 0) {
+            graphical_plugin_mode = true;
+            graphical_name = token.substr(4);
+            break;
+        }
+    }
+
+    std::vector<std::string> graphical_pham_args;
+    if (graphical_plugin_mode) {
+        // Option metadata from CLI11: names and expected argument counts.
+        std::map<std::string, const CLI::Option*> long_opts;
+        std::map<std::string, const CLI::Option*> short_opts;
+        for (const CLI::Option* option : app.get_options()) {
+            for (const std::string& name : option->get_lnames()) {
+                long_opts[name] = option;
+            }
+            for (const std::string& name : option->get_snames()) {
+                short_opts[name] = option;
+            }
+        }
+        bool next_is_plugin_value = false;
+        for (std::size_t idx = 0; idx < original_args.size(); ++idx) {
+            const std::string token = original_args[idx];
+            if (next_is_plugin_value) {
+                options.plugin_args.push_back(token);
+                next_is_plugin_value = false;
+                continue;
+            }
+            if (token.empty() || token[0] != '-' || token == "-") {
+                options.plugin_args.push_back(token);
+                continue;
+            }
+            const bool is_long_prefix = token.rfind("--", 0) == 0;
+            std::string body = is_long_prefix ? token.substr(2) : token.substr(1);
+            std::string value;
+            bool has_equals = false;
+            const std::size_t eq = body.find('=');
+            if (eq != std::string::npos) {
+                value = body.substr(eq + 1);
+                body = body.substr(0, eq);
+                has_equals = true;
+            }
+            const CLI::Option* pham_option = nullptr;
+            if (is_long_prefix || token.size() > 2) {
+                auto it = long_opts.find(body);
+                if (it != long_opts.end()) {
+                    pham_option = it->second;
+                }
+            }
+            if (!is_long_prefix && token.size() == 2) {
+                auto it = short_opts.find(body);
+                if (it != short_opts.end()) {
+                    pham_option = it->second;
+                }
+            }
+            // Reference fixData uses -plot <n>, which clashes with pham's
+            // --plot <pgplot-device>; in graphical mode it belongs to plugin.
+            if (graphical_name == "fixData" && body == "plot") {
+                pham_option = nullptr;
+            }
+            if (pham_option == nullptr) {
+                options.plugin_args.push_back(token);
+                if (body == "flag" || body == "addFlag") {
+                    next_is_plugin_value = true;
+                }
+                continue;
+            }
+            if (!is_long_prefix && token.size() > 2) {
+                graphical_pham_args.push_back("--" + body
+                                              + (has_equals ? "=" + value : ""));
+            } else {
+                graphical_pham_args.push_back(token);
+            }
+            if (has_equals) {
+                continue;
+            }
+            const int min_args = pham_option->get_expected_min();
+            const int max_args = pham_option->get_expected_max();
+            if (max_args == 0) {
+                continue;
+            }
+            if (min_args == max_args) {
+                for (int k = 0; k < min_args && idx + 1 < original_args.size(); ++k) {
+                    graphical_pham_args.push_back(original_args[++idx]);
+                }
+            } else {
+                // Vector option (e.g. -f par tim): consume non-option tokens
+                // until the next option-like token.
+                while (idx + 1 < original_args.size()) {
+                    const std::string& nxt = original_args[idx + 1];
+                    if (nxt.size() > 1 && nxt[0] == '-') {
+                        break;
+                    }
+                    graphical_pham_args.push_back(nxt);
+                    ++idx;
+                }
+            }
+        }
+    } else {
+        phametron::cli::rewrite_single_dash_options(argc, argv, rewritten);
+    }
     if (argc < 2) {
         std::printf("%s\n", app.help().c_str());
         return 0;
     }
     try {
-        app.parse(argc, argv);
+        if (graphical_plugin_mode) {
+            // CLI11's vector overload expects the arguments in reverse order.
+            std::reverse(graphical_pham_args.begin(), graphical_pham_args.end());
+            app.parse(graphical_pham_args);
+        } else {
+            app.parse(argc, argv);
+        }
     } catch (const CLI::ParseError& error) {
         return app.exit(error);
     }

@@ -136,6 +136,102 @@ bool plot_multi_residuals(const std::vector<ResidualPanel>& panels,
     const double top = 0.93;
     const double span = (top - bottom) / static_cast<double>(n_panels);
     int panel_index = 0;
+    if (options.overlay) {
+        double x_min = std::numeric_limits<double>::max();
+        double x_max = std::numeric_limits<double>::lowest();
+        double y_min = std::numeric_limits<double>::max();
+        double y_max = std::numeric_limits<double>::lowest();
+        for (const ResidualPanel& panel : panels) {
+            if (panel.x.empty() || panel.x.size() != panel.y.size()) {
+                continue;
+            }
+            for (std::size_t i = 0; i < panel.x.size(); ++i) {
+                x_min = std::min(x_min, panel.x[i]);
+                x_max = std::max(x_max, panel.x[i]);
+                y_min = std::min(y_min, panel.y[i]);
+                y_max = std::max(y_max, panel.y[i]);
+                if (options.error_bars && panel.yerr.size() == panel.y.size()) {
+                    y_min = std::min(y_min, panel.y[i] - panel.yerr[i]);
+                    y_max = std::max(y_max, panel.y[i] + panel.yerr[i]);
+                }
+            }
+        }
+        if (options.x_range_set) {
+            x_min = options.x_min;
+            x_max = options.x_max;
+        }
+        if (options.y_range_set) {
+            y_min = options.y_min;
+            y_max = options.y_max;
+        }
+        const double x_pad = 0.05 * (x_max - x_min + 1e-10);
+        const double y_pad = 0.10 * (y_max - y_min + 1e-10);
+        if (!options.x_range_set) {
+            x_min -= x_pad;
+            x_max += x_pad;
+        }
+        if (!options.y_range_set) {
+            y_min -= y_pad;
+            y_max += y_pad;
+        }
+        cpgsvp(left, right, bottom, top);
+        cpgswin(x_min, x_max, y_min, y_max);
+        cpgsls(1);
+        cpgsci(1);
+        cpgbox("BCNST", 0.0, 0, "BCNST", 0.0, 0);
+        int colour_index = 0;
+        for (const ResidualPanel& panel : panels) {
+            if (panel.x.empty() || panel.x.size() != panel.y.size()) {
+                continue;
+            }
+            std::vector<float> px;
+            std::vector<float> py;
+            std::vector<float> py1;
+            std::vector<float> py2;
+            for (std::size_t i = 0; i < panel.x.size(); ++i) {
+                px.push_back(static_cast<float>(panel.x[i]));
+                py.push_back(static_cast<float>(panel.y[i]));
+                if (panel.yerr.size() == panel.x.size()) {
+                    py1.push_back(static_cast<float>(panel.y[i] - panel.yerr[i]));
+                    py2.push_back(static_cast<float>(panel.y[i] + panel.yerr[i]));
+                }
+            }
+            cpgsci((colour_index % 5) + 1);
+            cpgsch(options.point_size);
+            cpgpt(static_cast<int>(px.size()), px.data(), py.data(), options.point_style);
+            cpgsch(options.font_size);
+            if (options.error_bars && py1.size() == px.size()) {
+                cpgerry(static_cast<int>(px.size()),
+                        px.data(),
+                        py1.data(),
+                        py2.data(),
+                        1);
+            }
+            cpgsvp(right + 0.01,
+                   0.99,
+                   bottom + (top - bottom) * (1.0 - (colour_index + 1) / 10.0),
+                   bottom + (top - bottom) * (1.0 - colour_index / 10.0));
+            cpgswin(0.0, 1.0, 0.0, 1.0);
+            cpgsch(1.0);
+            cpgtext(0.0, 0.5, panel.label.c_str());
+            cpgsch(options.font_size);
+            ++colour_index;
+        }
+        cpgsci(1);
+        if (!options.x_label.empty() || !options.y_label.empty()) {
+            cpgsvp(left, right, bottom, top);
+            cpgswin(0.0, 1.0, 0.0, 1.0);
+            cpglab(options.x_label.c_str(), options.y_label.c_str(), "");
+        }
+        if (!options.no_title && !options.title.empty()) {
+            cpgsvp(0.0, 1.0, 0.0, 1.0);
+            cpgswin(0.0, 1.0, 0.0, 1.0);
+            cpgsch(options.font_size);
+            cpgtext(left, 0.965, options.title.c_str());
+        }
+        cpgend();
+        return true;
+    }
     for (const ResidualPanel& panel : panels) {
         if (panel.x.empty() || panel.x.size() != panel.y.size()) {
             continue;

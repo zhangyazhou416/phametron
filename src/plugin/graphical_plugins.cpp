@@ -1,10 +1,13 @@
 // TEMPO2 graphical plugin ports (non-interactive PGPLOT subset):
-//   - plotMany: stacked residual panels for one or more pulsars
-//   - plk / quickplot: residual plots (time/frequency/serial/year, pre/post,
-//     -ms/-us/-ns/-min/-period units, -grdev device, -lockx/-locky, -publish)
-//   - splk: stacked postfit residual panels for one or more pulsars
-// The full interactive PGPLOT key/mouse menus of the reference plk/quickplot/
-// splk plugins are not ported; plots are rendered once and closed.
+//   - plotMany: stacked/overlaid residual panels for one or more pulsars
+//   - plk / quickplot: residual plots with common TEMPO2 x/y axis codes
+//     (pre/postfit residual, MJD-PEPOCH, orbital phase, TOA number, day of
+//     year, frequency, TOA error, year, elevation, rounded MJD),
+//     -ms/-us/-ns/-min/-period units, -grdev/-g, -lockx/-locky, -publish,
+//     -nohead, and optional .res output (-outres PATH / -writeres)
+//   - splk: stacked/overlaid postfit residual panels + optional .res output
+// Interactive PGPLOT key/mouse menus of the reference plugins are not ported;
+// plots are rendered once and closed.
 
 #include "builtin_plugins.hpp"
 
@@ -58,6 +61,15 @@ double param_value(const pham_host_v1* host,
 }
 
 double
+sat_at(const pham_dataset_v1* dataset, const pham_toa_extras_v1* extras, uint32_t i)
+{
+    if (extras != nullptr && extras->sat_mjd != nullptr) {
+        return static_cast<double>(extras->sat_mjd[i]);
+    }
+    return dataset->sat_mjd != nullptr ? dataset->sat_mjd[i] : 0.0;
+}
+
+double
 bat_at(const pham_dataset_v1* dataset, const pham_toa_extras_v1* extras, uint32_t i)
 {
     if (extras != nullptr && extras->bat_mjd != nullptr) {
@@ -94,7 +106,294 @@ double freq_at(const pham_dataset_v1* dataset, uint32_t i)
     return dataset->freq_mhz != nullptr ? dataset->freq_mhz[i] : 0.0;
 }
 
-double mjd_to_year(double mjd) { return 2000.0 + (mjd - 51544.5) / 365.25; }
+// Civil-date helpers for TEMPO2 day-of-year / year plotting axes.
+long days_from_civil(int year, int month, int day)
+{
+    year -= month <= 2 ? 1 : 0;
+    const int era = (year >= 0 ? year : year - 399) / 400;
+    const unsigned yoe = static_cast<unsigned>(year - era * 400);
+    const unsigned doy =
+        static_cast<unsigned>((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1);
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + static_cast<long>(doe) - 719468;
+}
+
+double jan1_mjd(int year)
+{
+    return static_cast<double>(days_from_civil(year, 1, 1)) + 40587.0;
+}
+
+double mjd_to_year_fraction(double mjd)
+{
+    int year = static_cast<int>(std::floor(2000.0 + (mjd - 51544.5) / 365.25));
+    while (mjd < jan1_mjd(year)) {
+        --year;
+    }
+    while (mjd >= jan1_mjd(year + 1)) {
+        ++year;
+    }
+    const double start = jan1_mjd(year);
+    const double end = jan1_mjd(year + 1);
+    return static_cast<double>(year) + (mjd - start) / (end - start);
+}
+
+double mjd_to_day_of_year(double mjd)
+{
+    int year = static_cast<int>(std::floor(2000.0 + (mjd - 51544.5) / 365.25));
+    while (mjd < jan1_mjd(year)) {
+        --year;
+    }
+    while (mjd >= jan1_mjd(year + 1)) {
+        ++year;
+    }
+    return mjd - jan1_mjd(year) + 1.0;
+}
+
+double orbital_phase(const pham_host_v1* host, double bat)
+{
+    const double pb = param_value(host, "PB", 0.0);
+    if (!(pb > 0.0)) {
+        return 0.0;
+    }
+    const double t0 = param_value(host, "T0", 0.0);
+    double phase = std::fmod((bat - t0) / pb, 1.0);
+    if (phase < 0.0) {
+        phase += 1.0;
+    }
+    return phase;
+}
+
+double elevation_deg(const pham_toa_extras_v1* extras, uint32_t i)
+{
+    if (extras == nullptr || extras->zenith == nullptr
+        || extras->psr_position == nullptr) {
+        return 0.0;
+    }
+    const double* z = extras->zenith + static_cast<std::size_t>(i) * 3;
+    const double* p = extras->psr_position + static_cast<std::size_t>(i) * 3;
+    const double zn = std::sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+    const double pn = std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+    if (zn == 0.0 || pn == 0.0) {
+        return 0.0;
+    }
+    double sin_el = (z[0] * p[0] + z[1] * p[1] + z[2] * p[2]) / (zn * pn);
+    sin_el = std::max(-1.0, std::min(1.0, sin_el));
+    return std::asin(sin_el) * 180.0 / M_PI;
+}
+
+// Axis code semantics (reference plk/quickplot setPlot):
+//   1 prefit residual, 2 postfit residual, 3 MJD (BAT - centre), 4 orbital
+//   phase, 5 TOA number, 6 day of year, 7 observing frequency, 8 TOA error
+//   (us), 10 year, 11 elevation (deg), 12 rounded MJD.
+double axis_value(const pham_dataset_v1* dataset,
+                  const pham_toa_extras_v1* extras,
+                  const pham_host_v1* host,
+                  int code,
+                  uint32_t i,
+                  std::size_t seq,
+                  double centre_mjd,
+                  double factor)
+{
+    switch (code) {
+    case 1:
+        return residual_at(dataset, extras, i, true) * factor;
+    case 2:
+        return residual_at(dataset, extras, i, false) * factor;
+    case 4:
+        return orbital_phase(host, bat_at(dataset, extras, i));
+    case 5:
+        return static_cast<double>(seq + 1);
+    case 6:
+        return mjd_to_day_of_year(bat_at(dataset, extras, i));
+    case 7:
+        return freq_at(dataset, i);
+    case 8:
+        return error_at(dataset, extras, i) * 1.0e6;
+    case 10:
+        return mjd_to_year_fraction(bat_at(dataset, extras, i));
+    case 11:
+        return elevation_deg(extras, i);
+    case 12:
+        return std::round(sat_at(dataset, extras, i));
+    case 3:
+    default:
+        return bat_at(dataset, extras, i) - centre_mjd;
+    }
+}
+
+std::string axis_label(int code,
+                       bool residual_y,
+                       const std::string& unit_label,
+                       const std::string& mjd_label)
+{
+    switch (code) {
+    case 1:
+        return residual_y ? "Pre-fit residual (" + unit_label + ")" : "Pre-fit residual";
+    case 2:
+        return residual_y ? "Post-fit residual (" + unit_label + ")"
+                          : "Post-fit residual";
+    case 4:
+        return "Orbital phase";
+    case 5:
+        return "TOA number";
+    case 6:
+        return "Day of year";
+    case 7:
+        return "Frequency (MHz)";
+    case 8:
+        return "TOA error (us)";
+    case 9:
+        return "User value";
+    case 10:
+        return "Year";
+    case 11:
+        return "Elevation (deg)";
+    case 12:
+        return "Rounded MJD";
+    case 3:
+    default:
+        return mjd_label;
+    }
+}
+
+phametron::ResidualPanel make_panel(const pham_dataset_v1* dataset,
+                                    const pham_host_v1* host,
+                                    const std::string& label,
+                                    int x_code,
+                                    int y_code,
+                                    double centre_mjd,
+                                    double factor,
+                                    bool remove_mean,
+                                    bool with_errors)
+{
+    phametron::ResidualPanel panel;
+    panel.label = label;
+    const pham_toa_extras_v1* extras = extras_of(dataset);
+    const uint32_t n = dataset->n_toas;
+    const bool y_is_residual = y_code == 1 || y_code == 2;
+    double mean = 0.0;
+    for (uint32_t i = 0; i < n; ++i) {
+        if (dataset->deleted != nullptr && dataset->deleted[i] != 0) {
+            continue;
+        }
+        const std::size_t seq = panel.x.size();
+        const double x =
+            axis_value(dataset, extras, host, x_code, i, seq, centre_mjd, factor);
+        const double y =
+            axis_value(dataset, extras, host, y_code, i, seq, centre_mjd, factor);
+        panel.x.push_back(x);
+        panel.y.push_back(y);
+        if (with_errors && y_is_residual) {
+            panel.yerr.push_back(error_at(dataset, extras, i) * std::fabs(factor));
+        }
+        panel.freq_mhz.push_back(freq_at(dataset, i));
+        mean += y;
+    }
+    if (remove_mean && y_is_residual && !panel.y.empty()) {
+        mean /= static_cast<double>(panel.y.size());
+        for (double& value : panel.y) {
+            value -= mean;
+        }
+    }
+    return panel;
+}
+
+std::string format_hms(double radians)
+{
+    double hours = radians * 12.0 / M_PI;
+    hours = std::fmod(hours, 24.0);
+    if (hours < 0.0) {
+        hours += 24.0;
+    }
+    const int h = static_cast<int>(hours);
+    const double minutes = (hours - h) * 60.0;
+    const int m = static_cast<int>(minutes);
+    const double seconds = (minutes - m) * 60.0;
+    char buffer[64];
+    std::snprintf(buffer, sizeof(buffer), "%02d:%02d:%09.6f", h, m, seconds);
+    return buffer;
+}
+
+std::string format_dms(double radians)
+{
+    double degrees = radians * 180.0 / M_PI;
+    const char sign = degrees < 0.0 ? '-' : '+';
+    degrees = std::fabs(degrees);
+    const int d = static_cast<int>(degrees);
+    const double minutes = (degrees - d) * 60.0;
+    const int m = static_cast<int>(minutes);
+    const double seconds = (minutes - m) * 60.0;
+    char buffer[64];
+    std::snprintf(buffer, sizeof(buffer), "%c%02d:%02d:%09.6f", sign, d, m, seconds);
+    return buffer;
+}
+
+std::string join_path(const std::string& dir, const std::string& filename)
+{
+    if (!filename.empty() && filename[0] == '/') {
+        return filename;
+    }
+    const std::string base = dir.empty() ? std::string(".") : dir;
+    std::string result = base;
+    if (result.back() != '/' && result.back() != '\\') {
+        result.push_back('/');
+    }
+    result += filename;
+    return result;
+}
+
+// Write the reference `r`-key .res listing (splk_plug.C): header + BAT-PEPOCH,
+// residual (s), error (s) for every observation.
+bool write_res_file(const pham_dataset_v1* dataset,
+                    const pham_host_v1* host,
+                    const std::string& path)
+{
+    std::FILE* out = std::fopen(path.c_str(), "w");
+    if (out == nullptr) {
+        return false;
+    }
+    const char* name = dataset->pulsar_name != nullptr ? dataset->pulsar_name : "";
+    const double pepoch = param_value(host, "PEPOCH", 0.0);
+    const double f0 = param_value(host, "F0", 0.0);
+    const double raj = param_value(host, "RAJ", 0.0);
+    const double decj = param_value(host, "DECJ", 0.0);
+    std::fprintf(out, "#PSR %s\n", name);
+    std::fprintf(out, "#F0  %.14Lf\n", static_cast<long double>(f0));
+    std::fprintf(out, "#RAJ %s\n", format_hms(raj).c_str());
+    std::fprintf(out, "#DECJ %s\n", format_dms(decj).c_str());
+    const pham_toa_extras_v1* extras = extras_of(dataset);
+    for (uint32_t i = 0; i < dataset->n_toas; ++i) {
+        const double bat = bat_at(dataset, extras, i);
+        const double residual = residual_at(dataset, extras, i, false);
+        const double error = error_at(dataset, extras, i);
+        std::fprintf(out, "%.5lf %.5lg %.5lg\n", bat - pepoch, residual, error);
+    }
+    std::fclose(out);
+    return true;
+}
+
+void write_requested_res(const pham_host_v1* host,
+                         const pham_dataset_v1* dataset,
+                         const std::string& output_dir,
+                         const std::string& outres,
+                         bool writeres)
+{
+    if (outres.empty() && !writeres) {
+        return;
+    }
+    std::string path = outres;
+    if (path.empty()) {
+        const std::string name =
+            dataset->pulsar_name != nullptr ? dataset->pulsar_name : "pulsar";
+        path =
+            join_path(output_dir.empty() ? std::string(".") : output_dir, name + ".res");
+    }
+    if (!write_res_file(dataset, host, path) && host != nullptr && host->log != nullptr) {
+        host->log(host->log_user_data,
+                  PHAM_PLUGIN_LOG_WARN,
+                  "graphical plugin: failed to write .res file");
+    }
+}
 
 struct PlotManyOptions {
     std::string device = "/vps";
@@ -105,6 +404,7 @@ struct PlotManyOptions {
     bool plot_us = false;
     bool error_bars = true;
     bool reverse = false;
+    int overlay = 0;
     bool minx_set = false;
     bool maxx_set = false;
     bool miny_set = false;
@@ -130,6 +430,8 @@ PlotManyState& plot_many_state()
 struct SplkOptions {
     std::string device = "/xs";
     bool overlay = false;
+    std::string outres;
+    bool writeres = false;
 };
 
 struct SplkState {
@@ -141,57 +443,6 @@ SplkState& splk_state()
 {
     static SplkState state;
     return state;
-}
-
-phametron::ResidualPanel make_panel(const pham_dataset_v1* dataset,
-                                    const pham_host_v1* host,
-                                    const std::string& label,
-                                    int x_kind,
-                                    double centre_mjd,
-                                    bool prefit,
-                                    double factor,
-                                    bool remove_mean)
-{
-    phametron::ResidualPanel panel;
-    panel.label = label;
-    const pham_toa_extras_v1* extras = extras_of(dataset);
-    (void)host;
-    const uint32_t n = dataset->n_toas;
-    double mean = 0.0;
-    for (uint32_t i = 0; i < n; ++i) {
-        if (dataset->deleted != nullptr && dataset->deleted[i] != 0) {
-            continue;
-        }
-        double x = 0.0;
-        switch (x_kind) {
-        case 5:
-            x = static_cast<double>(panel.x.size() + 1);
-            break;
-        case 7:
-            x = freq_at(dataset, i);
-            break;
-        case 10:
-            x = mjd_to_year(bat_at(dataset, extras, i));
-            break;
-        case 3:
-        default:
-            x = bat_at(dataset, extras, i) - centre_mjd;
-            break;
-        }
-        const double y = residual_at(dataset, extras, i, prefit) * factor;
-        panel.x.push_back(x);
-        panel.y.push_back(y);
-        panel.yerr.push_back(error_at(dataset, extras, i) * std::fabs(factor));
-        panel.freq_mhz.push_back(freq_at(dataset, i));
-        mean += y;
-    }
-    if (remove_mean && !panel.y.empty()) {
-        mean /= static_cast<double>(panel.y.size());
-        for (double& value : panel.y) {
-            value -= mean;
-        }
-    }
-    return panel;
 }
 
 int run_plot_many(const pham_host_v1* host,
@@ -224,7 +475,9 @@ int run_plot_many(const pham_host_v1* host,
             next();
             next();
         } else if (std::strcmp(arg, "-overlay") == 0) {
-            next(); // accepted; panels are always stacked here
+            if (const char* value = next()) {
+                options.overlay = std::atoi(value);
+            }
         } else if (std::strcmp(arg, "-dcf") == 0) {
             next();
         } else if (std::strcmp(arg, "-g") == 0) {
@@ -235,7 +488,7 @@ int run_plot_many(const pham_host_v1* host,
             std::printf("plotMany: -g device [-plotus] [-centremjd mjd|-1] "
                         "[-scale v] [-minx/-maxx/-miny/-maxy v] "
                         "[-fontsize v] [-ptsize v] [-ptstyle n] [-reverse] "
-                        "[-noerror]\n");
+                        "[-noerror] [-overlay n]\n");
             return 0;
         } else if (std::strcmp(arg, "-scale") == 0) {
             if (const char* value = next()) {
@@ -286,7 +539,7 @@ int run_plot_many(const pham_host_v1* host,
         } else if (std::strcmp(arg, "-fracX") == 0 || std::strcmp(arg, "-fracx") == 0
                    || std::strcmp(arg, "-labelSize") == 0
                    || std::strcmp(arg, "-labelsize") == 0) {
-            next(); // layout parameters: accepted; fixed layout in this port
+            next();
         }
     }
 
@@ -297,16 +550,16 @@ int run_plot_many(const pham_host_v1* host,
         factor *= options.scales[model_index];
     }
     const bool use_year = options.centre_mjd == -1.0;
-    phametron::ResidualPanel panel =
+    state.panels.push_back(
         make_panel(dataset,
                    host,
                    dataset->pulsar_name != nullptr ? dataset->pulsar_name : "",
                    use_year ? 10 : 3,
+                   2,
                    options.centre_mjd,
-                   false,
                    factor,
-                   true);
-    state.panels.push_back(std::move(panel));
+                   true,
+                   options.error_bars));
 
     const bool is_last =
         host->batch_count <= 1 || host->batch_index + 1 >= host->batch_count;
@@ -344,6 +597,7 @@ int run_plot_many(const pham_host_v1* host,
     plot_options.point_size = options.point_size;
     plot_options.point_style = options.point_style;
     plot_options.error_bars = options.error_bars;
+    plot_options.overlay = options.overlay > 0;
     state.panels.clear();
     if (!phametron::plot_multi_residuals(panels, plot_options)) {
         if (host->log != nullptr) {
@@ -366,10 +620,12 @@ struct PlkOptions {
     bool publish = false;
     bool lockx = false;
     bool locky = false;
+    bool writeres = false;
     float lockx1 = 0.0f;
     float lockx2 = 0.0f;
     float locky1 = 0.0f;
     float locky2 = 0.0f;
+    std::string outres;
 };
 
 int parse_plk_args(const pham_host_v1* host, PlkOptions& options, const char* plugin_name)
@@ -429,6 +685,13 @@ int parse_plk_args(const pham_host_v1* host, PlkOptions& options, const char* pl
             options.publish = true;
         } else if (std::strcmp(arg, "-nohead") == 0) {
             options.no_head = true;
+        } else if (std::strcmp(arg, "-reswrite") == 0) {
+            options.writeres = true;
+        } else if (std::strcmp(arg, "-outres") == 0
+                   || std::strcmp(arg, "-resfile") == 0) {
+            if (const char* value = next()) {
+                options.outres = value;
+            }
         } else if (std::strcmp(arg, "-lockx") == 0) {
             const char* a = next();
             const char* b = next();
@@ -448,7 +711,7 @@ int parse_plk_args(const pham_host_v1* host, PlkOptions& options, const char* pl
         } else if (std::strcmp(arg, "-h") == 0 || std::strcmp(arg, "--help") == 0) {
             std::printf("%s: -grdev <device> [-xplot n] [-yplot n] "
                         "[-ms|-us|-ns|-min|-period] [-publish] [-nohead] "
-                        "[-lockx a b] [-locky a b]\n",
+                        "[-lockx a b] [-locky a b] [-outres path|-reswrite]\n",
                         plugin_name);
             return 1;
         } else if (std::strcmp(arg, "-menu") == 0 || std::strcmp(arg, "-setup") == 0
@@ -457,7 +720,7 @@ int parse_plk_args(const pham_host_v1* host, PlkOptions& options, const char* pl
                    || std::strcmp(arg, "-record") == 0 || std::strcmp(arg, "-replay") == 0
                    || std::strcmp(arg, "-mode") == 0
                    || std::strcmp(arg, "-newparS") == 0) {
-            next(); // accepted CLI compatibility; interactive features not ported
+            next();
         }
     }
     return 0;
@@ -469,7 +732,6 @@ int run_plk_common(const pham_host_v1* host,
                    const char* plugin_name,
                    int default_yplot)
 {
-    (void)output_dir;
     if (host == nullptr || dataset == nullptr) {
         return 1;
     }
@@ -482,37 +744,28 @@ int run_plk_common(const pham_host_v1* host,
     if (parsed < 0) {
         return 2;
     }
-    const bool prefit = options.yplot == 1;
+    write_requested_res(host,
+                        dataset,
+                        output_dir != nullptr ? output_dir : ".",
+                        options.outres,
+                        options.writeres);
     const double pepoch = param_value(host, "PEPOCH", 0.0);
     phametron::ResidualPanel panel =
         make_panel(dataset,
                    host,
                    dataset->pulsar_name != nullptr ? dataset->pulsar_name : "",
                    options.xplot,
+                   options.yplot,
                    pepoch,
-                   prefit,
                    options.factor,
-                   false);
+                   false,
+                   true);
     phametron::ResidualPlotOptions plot_options;
     plot_options.device = options.device;
-    switch (options.xplot) {
-    case 5:
-        plot_options.x_label = "TOA number";
-        break;
-    case 7:
-        plot_options.x_label = "Frequency (MHz)";
-        break;
-    case 10:
-        plot_options.x_label = "Year";
-        break;
-    case 3:
-    default:
-        plot_options.x_label = "MJD - PEPOCH";
-        break;
-    }
+    plot_options.x_label =
+        axis_label(options.xplot, false, options.unit_label, "MJD - PEPOCH");
     plot_options.y_label =
-        std::string(prefit ? "Pre-fit residual (" : "Post-fit residual (")
-        + options.unit_label + ")";
+        axis_label(options.yplot, true, options.unit_label, "MJD - PEPOCH");
     plot_options.no_title = options.no_head;
     plot_options.title = dataset->pulsar_name != nullptr ? dataset->pulsar_name : "";
     plot_options.font_size = options.publish ? 1.8f : 1.2f;
@@ -558,7 +811,6 @@ int run_splk(const pham_host_v1* host,
              const pham_dataset_v1* dataset,
              const char* output_dir)
 {
-    (void)output_dir;
     if (host == nullptr || dataset == nullptr) {
         return 1;
     }
@@ -584,6 +836,13 @@ int run_splk(const pham_host_v1* host,
             next();
         } else if (std::strcmp(arg, "-overlay") == 0) {
             state.options.overlay = true;
+        } else if (std::strcmp(arg, "-reswrite") == 0) {
+            state.options.writeres = true;
+        } else if (std::strcmp(arg, "-outres") == 0
+                   || std::strcmp(arg, "-resfile") == 0) {
+            if (const char* value = next()) {
+                state.options.outres = value;
+            }
         } else if (std::strcmp(arg, "-g") == 0 || std::strcmp(arg, "-grdev") == 0) {
             if (const char* value = next()) {
                 state.options.device = value;
@@ -592,15 +851,21 @@ int run_splk(const pham_host_v1* host,
             next();
         }
     }
+    write_requested_res(host,
+                        dataset,
+                        output_dir != nullptr ? output_dir : ".",
+                        state.options.outres,
+                        state.options.writeres);
     const double pepoch = param_value(host, "PEPOCH", 0.0);
     state.panels.push_back(
         make_panel(dataset,
                    host,
                    dataset->pulsar_name != nullptr ? dataset->pulsar_name : "",
                    3,
+                   2,
                    pepoch,
-                   false,
                    1.0e6,
+                   true,
                    true));
     const bool is_last =
         host->batch_count <= 1 || host->batch_index + 1 >= host->batch_count;
@@ -612,6 +877,7 @@ int run_splk(const pham_host_v1* host,
     plot_options.x_label = "MJD - PEPOCH";
     plot_options.y_label = "Residual (microseconds)";
     plot_options.error_bars = true;
+    plot_options.overlay = state.options.overlay;
     const bool ok = phametron::plot_multi_residuals(state.panels, plot_options);
     state.panels.clear();
     if (!ok) {
@@ -630,8 +896,8 @@ const pham_plugin_v1 kPlotManyPlugin = {
     PHAM_PLUGIN_ABI_VERSION,
     "plotMany",
     "1.0.0",
-    "stacked residual plots for one or more pulsars (TEMPO2 plotMany, non-interactive "
-    "subset)",
+    "stacked/overlaid residual plots for one or more pulsars (TEMPO2 plotMany, "
+    "non-interactive subset)",
     run_plot_many,
     nullptr,
 };
@@ -641,7 +907,7 @@ const pham_plugin_v1 kPlkPlugin = {
     PHAM_PLUGIN_ABI_VERSION,
     "plk",
     "1.0.0",
-    "residual plot (TEMPO2 plk, non-interactive PGPLOT subset)",
+    "residual plot with common TEMPO2 axis modes (plk non-interactive subset)",
     run_plk,
     nullptr,
 };
@@ -651,7 +917,7 @@ const pham_plugin_v1 kQuickplotPlugin = {
     PHAM_PLUGIN_ABI_VERSION,
     "quickplot",
     "1.0.0",
-    "residual plot (TEMPO2 quickplot, non-interactive PGPLOT subset)",
+    "residual plot with common TEMPO2 axis modes (quickplot non-interactive subset)",
     run_quickplot,
     nullptr,
 };
@@ -661,7 +927,7 @@ const pham_plugin_v1 kSplkPlugin = {
     PHAM_PLUGIN_ABI_VERSION,
     "splk",
     "1.0.0",
-    "stacked residual plots for multiple pulsars (TEMPO2 splk, non-interactive subset)",
+    "stacked/overlaid residual plots for multiple pulsars (splk non-interactive subset)",
     run_splk,
     nullptr,
 };

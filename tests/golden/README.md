@@ -1090,7 +1090,9 @@ DEVIATIONS #63：`general2`（覆盖 93 个 token 与 `FORMAT`/`TAB`/`SUB1` 等�
   带 `-f L/S` flag 的 fixData plot 1 表/T2EFAC 输出与 `fixData.tim`（逐字节）；
 - `ref_angle_three.txt`：三脉冲星 `-gr angle` 的 `angles` 文件（逐字节）；
 - 图形插件 `plotMany`/`plk`/`quickplot`/`splk` 为非交互 PGPLOT 子集，测试生成
-  PostScript 文件并检查 `%!PS` 头与大小（无逐值图形 golden）。
+  PostScript 文件并检查 `%!PS` 头与大小，同时覆盖 `-gr` 参考式参数透传、
+  `plotMany -overlay`、plk/quickplot 轴码与 `.res` 输出（`-outres`/`-reswrite`），
+  无逐值图形 golden（DEVIATIONS #67）。
 
 数值逐字段按相对 1e-8 / 绝对 1e-12 容差比对；文本字段（clkchain 等）精确匹配。
 CTEST 回归点：tests/python/test_cli_plugins.py（cli_plugins，23 用例）与
