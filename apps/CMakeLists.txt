@@ -6,6 +6,7 @@ target_link_libraries(pham PRIVATE
     phametron::predict
         phametron::plot
     phametron::fit
+    phametron::plugin
     phametron::cli11
     phametron_warnings
     phametron_internal_logging

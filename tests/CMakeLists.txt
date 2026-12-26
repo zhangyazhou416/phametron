@@ -341,3 +341,23 @@ target_link_libraries(test_outputs PRIVATE
     phametron_warnings
 )
 add_test(NAME outputs_golden COMMAND test_outputs)
+
+add_library(test_runtime_plugin MODULE unit/plugin_test_module.cpp)
+target_include_directories(test_runtime_plugin PRIVATE ${PROJECT_SOURCE_DIR}/include)
+set_target_properties(test_runtime_plugin PROPERTIES PREFIX "" OUTPUT_NAME "pham_test_plugin")
+
+add_library(test_bad_abi_plugin MODULE unit/plugin_bad_abi.cpp)
+target_include_directories(test_bad_abi_plugin PRIVATE ${PROJECT_SOURCE_DIR}/include)
+set_target_properties(test_bad_abi_plugin PROPERTIES PREFIX "" OUTPUT_NAME "pham_bad_abi_plugin")
+
+add_executable(test_plugin unit/test_plugin.cpp)
+target_compile_definitions(test_plugin PRIVATE
+    PHAM_TEST_PLUGIN_PATH="$<TARGET_FILE:test_runtime_plugin>"
+    PHAM_TEST_BAD_PLUGIN_PATH="$<TARGET_FILE:test_bad_abi_plugin>"
+)
+add_dependencies(test_plugin test_runtime_plugin test_bad_abi_plugin)
+target_link_libraries(test_plugin PRIVATE
+    phametron::plugin
+    phametron_warnings
+)
+add_test(NAME plugin_runtime COMMAND test_plugin)

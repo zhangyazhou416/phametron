@@ -135,6 +135,10 @@ int main(int argc, char** argv)
         }
         std::printf("Obtained files for %zu pulsars\n", stems.size());
     }
+    if (options.list_plugins) {
+        phametron::cli::print_plugins(options);
+        return 0;
+    }
     if (options.par_tim.empty()) {
         std::printf("%s\n", app.help().c_str());
         return 1;

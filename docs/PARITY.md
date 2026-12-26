@@ -165,7 +165,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | `-newpar` | 同义：写 new.par | ✅ |
 | `-residuals` | 同义：写 residuals.dat（`%.10g %.10g %.10g` = bat−PEPOCH、residual、err×1e−6，含删除行——与 textOutput.C 逐列一致） | ✅ |
 | `-writetim` | 同义：写 out.tim（FORMAT 1 + MODE 1，删除行 `C` 前缀，writeTim 布局） | ✅ |
-| `-gr plugin` / `-output plugin` | 计算类插件移植后可用；GUI 插件见 §11 | 延后 |
+| `-gr plugin` / `-output plugin` | TEMPO2 `.t2` 全结构 ABI 不兼容（见 §11/DESIGN §16）；计算/分析插件走 pham 自有 C ABI v1：`--plugin NAME\|PATH`、`--plugin-dir DIR`、`--list-plugins`（内置 residuals_csv/residual_stats；`PHAM_PLUGIN_PATH`/`$PHAMETRON/plugins`；DEVIATIONS #59）；GUI 插件见 §11 | 部分（自有 C ABI）/延后 |
 | `-polyco "args"` / `-polyco_file` | 同义：TEMPO1 式 polyco 生成（polyco.C 逐式移植，M5l） | ✅ |
 | `-pred "args"` | 同义：2D Chebyshev 预测器（tempo2.C:425-500 逐式，写 t2pred.dat 后返回，M5s；G8-pred golden） | ✅ |
 | `-global g.par` | 同义：全局 par 并入每个脉冲星，fit flag 2 参数联合拟合（t2fit.C:356-534 增广装配逐式移植；M5m；golden G7 F0 逐位一致）。注：参考引擎的 JUMP fit flag 只认 0/1（flag 2 = 不拟合，readParfile.C:295-334），Phametron 同语义 | ✅ |
@@ -196,7 +196,9 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 
 **Phametron 扩展**（长选项）：`--log-level`、`--print-pipeline`、`--strict-par`、
 `--trace <toa>`（单 TOA 全链路追踪，学习与调试主工具，见 DESIGN.md §15）、
-`--format json|text`（输出）等，不与兼容集冲突。
+`--format json|text`（输出）、`--plugin NAME|PATH`、`--plugin-dir DIR`、
+`--list-plugins`（自有 C ABI 分析插件，见 DESIGN.md §16 / DEVIATIONS #59）等，
+不与兼容集冲突。
 
 ## 10. golden 对拍基准组（tests/golden/）
 
@@ -210,6 +212,7 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | G6 noise | EFAC/EQUAD、-dcf cholesky、TN 参数 | ✅ M5j + M5k + M5o（g6_noise/：-dcf GLS + T2/TN EFAC/EQUAD 膨胀 + 乱序排序回归；g6_nestlike/：TNRed\*/TNDM\* 傅里叶 GP 列 + 高斯先验约束行 + subtractTNPoly 后验投影，F0 逐位一致；g6_ecorr/：ECORR/TNSECORR jitter 列 + 先验行 + MODE 1 加权拟合，F0/F1/误差一致；g6_constrain/：CONSTRAIN PARAM 高斯先验（RHS=0 对拍值与误差至舍入底，RHS 应用解析验证）；g6_covmodel/：-dcf MODEL 脚本族 + fitted-IFUNC（SIFUNC 门修复）回归；g6_tnfam/：TNBand/TNGroup/TNChrom/SWGP + NE_SW 拟合 golden；g6_tel/：TEL_DX 列与约束 golden；g6_gw/：GW 模型族 + GWECC 残差 golden；g6_m5u/：PMRV/NE_SW_IFUNC/FB90/DMMODEL_X + DMMODEL_PX 约束矩阵/拟合（M5y 逐位一致）+ TNShapelet + T2C TEMPO golden；g6_tel/：TEL_DX + STL/STL_FBAT 卫星链 golden；M5y：T2-PTA（g4_binary/t2_pta.*、t2fit_pta.*）golden；M5z：FD 族（g6_fd/：FD1/FD2/FDDC 四频率拟合 + FDJUMP1/FDJUMP2/FDJUMPDM，残差 ≤4.6e-13 s、设计矩阵/labels 逐位、FDJUMP1 值 14 位一致、outpar FDJUMP 行文本一致）+ DM 年调制（g6_dmsin/：DM+DM_S1YR+DM_C1YR 联合拟合，残差 ≤7.7e-13 s、设计矩阵/labels 逐位、拟合值 rel ≤7e-14）+ 小模型批（g6_small/：PHASE 双跳/SOLARN0/NO_SS_SHAPIRO/STEL_CLK_OFFS，残差 ≤4.7e-13 s，outpar PHASE 行文本一致）+ 二元拟合（g4_fit/：BTJ/BTX/ELL1k/MSS/DDH/ELL1H/DDGR/DDK 八模型设计矩阵逐格一致、拟合值至舍入底）+ IFUNC 约束（g6_ifunccon/：IFUNC 五族 + AUTO 六变体设计/约束矩阵逐值一致、拟合值 SVD 对拍）+ 参数链接（g6_links/：DSHK PX / SINI KIN / KIN STIG / DMMODEL DM 四链接残差对拍）+ DM 导数（g6_dmderiv/：DM1..DM3 TAYLOR/POLY 残差 ≤4.5e-13 s、DM1/DM2 列设计矩阵逐值一致、拟合 rel ≤2e-11）） ；M5z 第十一批：g6_events（BRAKE/EXPEVENT/GAUSSEVENT/IPERHARM/TRACK/-radd/-padd 残差与 BRAKE+事件设计矩阵 golden，DEVIATIONS #55） ；M5z 第十二批：g6_preproc（TOFFSET/-to/FJUMP/CLK_CORR_CHAIN/EPHEM_FILE/TEMPO1/NITS/RNAMP/RNIDX/TNChromSubPolyOrd/别名残差+拟合 golden，DEVIATIONS #56） ；M5z 第十三批：g6_tim（.tim 指令/INCLUDE/PHASE/JUMP/Parkes/Princeton/ITOA/.tpo/JBO 残差 + out.tim 字节一致，DEVIATIONS #57） |
 | G7 global | 双脉冲星全局拟合、台站全局参数 | ✅ M5m（g7_global/：两脉冲星 + 全局 F0，F0 逐位一致、F1 机器精度、误差 10 位一致；CTEST test_global） |
 | G8 output | residuals/new.par/polyco/pred 文件逐值 | ✅（residuals/out.tim M5c；polyco M5l：g8_polyco/ 头字段与 rphase 逐位一致，系数至舍入底；pred M5s：g8_pred/ RMS/MAV 一致，系数段尺度 <1e-17；M5z 侧输出 g6_outputs/：ifunc.dat/clockOffset.dat/telescopeXYZ.dat/<PSR>.dm/.cm、global_covar.cvm/aplus_across.cvm、TempoNest meta、adesign/awhite/cvm.matrix，DEVIATIONS #58） |
+| Plugin runtime | C ABI v1 动态分析插件、内置插件、ABI 校验 | ✅（`phametron::plugin`；CLI `--plugin`/`--plugin-dir`/`--list-plugins`；test_plugin：内置 residuals_csv/residual_stats、PHAM_PLUGIN_PATH 发现、显式路径、坏 ABI/缺失插件错误；DEVIATIONS #59） |
 
 生成方式：用系统 TEMPO2 对 `tests/golden/data/` 跑出基准（脚本入库，可重生成）；
 比对工具逐值断言 < 1e-15，不一致者进 `docs/DEVIATIONS.md` 书面记录。
@@ -219,8 +222,8 @@ class ClockChain {                // 显式链条：UTC(obs) → UTC(NIST) → T
 | TEMPO2 功能 | Phametron 决策 |
 |-------------|----------------|
 | PGPLOT 绘图（plk 的残差图等） | **已完成 M5b**：C11 PGPLOT 源码 vendored 入树（`third_party/pgplot`，astronomy-software-hub/pgplot v1.1.1，经其自身 CMake 工程 `add_subdirectory` 离线构建，链接 `pgplot_static`），`plot` 模块渲染残差-时间/残差-频率（`--plot dev --plot-kind time|freq`，PS/PNG/X11 驱动按平台探针）；不做 dlopen 插件壳，plk 式交互 GUI 延后 |
-| 68 个一次性分析插件（GW 探测族、simulDM、fake 等） | 计算核心（谱估计、cholesky、模拟）以库 API 提供；壳层不再做插件系统，扩展走库 + Python |
-| dlopen 插件 ABI | 不保留——历史包袱（全结构暴露）。Phametron 的扩展点是注册表，编译期即类型安全 |
+| 68 个一次性分析插件（GW 探测族、simulDM、fake 等） | 计算核心（谱估计、cholesky、模拟）以库 API 提供；分析/输出类可用自有 C ABI v1 运行期插件或内置插件，扩展走库 + C ABI + Python |
+| TEMPO2 dlopen 插件 ABI | 不保留——全结构暴露是历史包袱；提供 pham 自有版本化 C ABI（`pham_plugin_entry_v1`，仅值快照 + 不透明 host，不传 C++ 对象/STL），分析插件见 DESIGN §16 / PLUGINS.md（DEVIATIONS #59） |
 | CVS `$Id` / displayVersion 机制 | 删除 |
 | autotools 构建 | 删除，仅 CMake |
 | `-npsr/-nobs` 上限 | 语义废除（动态内存），CLI 兼容接受但忽略 |

@@ -63,6 +63,9 @@ struct Options {
     bool trimonly = false;                 // -trimonly: -setdm trims only
     double simulate_amp = 0.0;             // -simulate <amp>: SAT jitter
     bool jbo = false;                      // -jbo: read JBO binary BAT .tim
+    std::vector<std::string> plugin_dirs;  // --plugin-dir (repeatable)
+    std::vector<std::string> plugins;      // --plugin NAME|path (repeatable)
+    bool list_plugins = false;             // --list-plugins
     // Reference no-ops accepted for CLI compatibility (dead / acceleration
     // flags with no phametron analogue).
     bool dcm = false;

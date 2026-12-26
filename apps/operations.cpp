@@ -15,6 +15,7 @@
 #include "phametron/model/update_epoch.hpp"
 #include "phametron/pipeline/pipeline.hpp"
 #include "phametron/plot/plot.hpp"
+#include "phametron/plugin/plugin_manager.hpp"
 
 #include "internal/log_macros.hpp"
 
@@ -629,6 +630,85 @@ void print_parameter_listing(const phametron::TimingModel& model,
     }
 }
 
+void print_plugins(const Options& options)
+{
+    phametron::PluginManager manager;
+    for (const std::string& directory : options.plugin_dirs) {
+        manager.add_search_path(directory);
+    }
+    manager.discover();
+    const std::vector<phametron::PluginInfo> plugins = manager.list();
+    std::printf("Available plugins (%zu):\n", plugins.size());
+    for (const phametron::PluginInfo& plugin : plugins) {
+        if (plugin.builtin) {
+            std::printf("  %-20s %-10s [builtin] %s\n",
+                        plugin.name.c_str(),
+                        plugin.version.c_str(),
+                        plugin.description.c_str());
+        } else {
+            std::printf("  %-20s %-10s %s  (%s)\n",
+                        plugin.name.c_str(),
+                        plugin.version.c_str(),
+                        plugin.description.c_str(),
+                        plugin.path.c_str());
+        }
+    }
+}
+
+namespace {
+
+phametron::PluginDataset
+make_plugin_dataset(const phametron::TimingModel& model,
+                    const phametron::TimFile& tim,
+                    const std::vector<phametron::ToaCache>& caches)
+{
+    phametron::PluginDataset dataset;
+    dataset.pulsar_name = model.config().pulsar_name;
+    const std::size_t n = tim.toas.size();
+    dataset.sat_mjd.resize(n);
+    dataset.bat_mjd.assign(n, 0.0);
+    dataset.residual_seconds.assign(n, 0.0);
+    dataset.error_seconds.resize(n);
+    dataset.freq_mhz.resize(n);
+    dataset.deleted.resize(n);
+    dataset.sites.resize(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const phametron::ToaInput& toa = tim.toas[i];
+        dataset.sat_mjd[i] = static_cast<double>(toa.site_arrival_time.days);
+        if (i < caches.size()) {
+            dataset.bat_mjd[i] =
+                static_cast<double>(caches[i].barycentric_arrival_time.days);
+            dataset.residual_seconds[i] = static_cast<double>(caches[i].residual.value);
+        }
+        dataset.error_seconds[i] = toa.toa_uncertainty_us * 1.0e-6;
+        dataset.freq_mhz[i] = toa.observing_frequency_mhz;
+        dataset.deleted[i] = toa.is_deleted ? 1 : 0;
+        dataset.sites[i] = toa.observatory_id;
+    }
+    return dataset;
+}
+
+void run_selected_plugins(const phametron::TimingModel& model,
+                          const phametron::TimFile& tim,
+                          const std::vector<phametron::ToaCache>& caches,
+                          const Options& options)
+{
+    if (options.plugins.empty()) {
+        return;
+    }
+    phametron::PluginManager manager;
+    for (const std::string& directory : options.plugin_dirs) {
+        manager.add_search_path(directory);
+    }
+    manager.discover();
+    const phametron::PluginDataset dataset = make_plugin_dataset(model, tim, caches);
+    for (const std::string& plugin : options.plugins) {
+        manager.run(plugin, dataset, ".");
+    }
+}
+
+} // namespace
+
 void write_outputs(const phametron::TimingModel& model,
                    const phametron::TimFile& tim,
                    const std::vector<phametron::ToaCache>& caches,
@@ -735,6 +815,7 @@ void write_outputs(const phametron::TimingModel& model,
         // global_covar.cvm is written even when no QIFUNC table is present.
         phametron::write_global_covariance_outputs(model, *global->solution);
     }
+    run_selected_plugins(model, tim, caches, options);
 }
 
 } // namespace phametron::cli

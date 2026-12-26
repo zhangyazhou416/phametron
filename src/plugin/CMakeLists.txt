@@ -1,0 +1,21 @@
+# [L2] phametron_plugin — runtime analysis-plugin C ABI manager.
+
+set(PHAMETRON_PLUGIN_SOURCES
+    plugin_manager.cpp
+)
+add_library(phametron_plugin ${PHAMETRON_PLUGIN_SOURCES})
+add_library(phametron::plugin ALIAS phametron_plugin)
+
+target_include_directories(phametron_plugin
+    PUBLIC
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+target_link_libraries(phametron_plugin
+    PUBLIC
+        phametron::core
+    PRIVATE
+        phametron_warnings
+        phametron_internal_logging
+        ${CMAKE_DL_LIBS}
+)

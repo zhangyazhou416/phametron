@@ -23,16 +23,17 @@ namespace {
 bool is_known_long_option(const std::string& name)
 {
     static const char* const kNames[] = {
-        "parfile",   "trace",       "log-level", "resid",    "outpar",    "dump-design",
-        "plot",      "plot-kind",   "nofit",     "weighted", "clock",     "clkdir",
-        "ephemeris", "fit",         "set",       "nojump",   "norescale", "epoch",
-        "residuals", "writetim",    "newpar",    "qrfit",    "svdfit",    "dcf",
-        "chol",      "allglitch",   "tempo1",    "debug",    "tcheck",    "npsr",
-        "nobs",      "filter",      "pass",      "del",      "select",    "modify",
-        "polyco",    "polyco_file", "pred",      "global",   "reminder",  "allParTim",
-        "writeres",  "allInfo",     "list",      "name",     "pre",       "last",
-        "setdm",     "trimonly",    "simulate",  "dcm",      "oldfit",    "newfit",
-        "veryfast",  "noaccel",     "version",   "help",     "jbo",
+        "parfile",    "trace",        "log-level", "resid",    "outpar",    "dump-design",
+        "plot",       "plot-kind",    "nofit",     "weighted", "clock",     "clkdir",
+        "ephemeris",  "fit",          "set",       "nojump",   "norescale", "epoch",
+        "residuals",  "writetim",     "newpar",    "qrfit",    "svdfit",    "dcf",
+        "chol",       "allglitch",    "tempo1",    "debug",    "tcheck",    "npsr",
+        "nobs",       "filter",       "pass",      "del",      "select",    "modify",
+        "polyco",     "polyco_file",  "pred",      "global",   "reminder",  "allParTim",
+        "writeres",   "allInfo",      "list",      "name",     "pre",       "last",
+        "setdm",      "trimonly",     "simulate",  "dcm",      "oldfit",    "newfit",
+        "veryfast",   "noaccel",      "version",   "help",     "jbo",       "plugin",
+        "plugin-dir", "list-plugins",
     };
     for (const char* candidate : kNames) {
         if (name == candidate) {
@@ -201,6 +202,18 @@ void configure_cli(CLI::App& app, Options& options)
                    options.simulate_amp,
                    "add <amp>/86400*sin(0.003*SAT) days to every TOA SAT");
     app.add_flag("--jbo", options.jbo, "read the .tim as a JBO binary BAT file");
+    app.add_option("--plugin-dir",
+                   options.plugin_dirs,
+                   "extra runtime analysis-plugin search directory (repeatable; also "
+                   "PHAM_PLUGIN_PATH and $PHAMETRON/plugins)");
+    app.add_option(
+        "--plugin",
+        options.plugins,
+        "run an analysis plugin after outputs: built-in name or shared-library "
+        "path (repeatable)");
+    app.add_flag("--list-plugins",
+                 options.list_plugins,
+                 "list built-in and discoverable runtime plugins and exit");
     // Reference flags accepted and ignored: dead variables (-dcm/-oldfit/
     // -newfit) or T2accel controls with no phametron analogue
     // (-veryfast/-noaccel).

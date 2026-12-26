@@ -110,6 +110,9 @@ void log_residual_summary(const std::vector<ToaInput>& toas,
 /// (-tcheck): one line per stage with its elapsed milliseconds.
 void print_stage_timings(const std::vector<StageTiming>& timings);
 
+/// Print built-in and discovered runtime plugins (--list-plugins).
+void print_plugins(const Options& options);
+
 /// Global-fit output context: present for every pulsar of a -global
 /// session. Only the first model carries the solved covariance (the
 /// reference writes global_covar.cvm / aplus_across.cvm only when p==0).

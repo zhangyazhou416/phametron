@@ -583,7 +583,7 @@ CLI 侧格式化。这一特性同时是**最好的调试器**——残差异常
 
 ---
 
-## 16. 插件机制的选择：三层扩展模型（不用 dlopen）
+## 16. 插件机制：编译期注册表 + 自有 C ABI 运行期分析插件
 
 TEMPO2 的插件机制实证分析（tempo2.C:310-610）：`dlopen("<名>_<机器>_plug.t2",
 RTLD_GLOBAL)` → `dlsym("plugVersionCheck")` 字符串比对版本 → 入口
@@ -595,19 +595,43 @@ RTLD_GLOBAL)` → `dlsym("plugVersionCheck")` 字符串比对版本 → 入口
 | 零限制灵活（plk 交互拟合 GUI 即证） | 零封装：插件写任意字段/全局变量，不变量无法维护；`RTLD_GLOBAL` 符号互染 |
 | GUI 共享内存态零拷贝 | 版本偏斜静默破坏；插件不进 CI、质量不可控；崩溃无隔离 |
 
-**Phametron 的选择：编译期注册表 + 库 API + 绑定层，不保留 dlopen ABI。**
+**Phametron 的选择：不保留 TEMPO2 的 `pulsar` 结构体 ABI。** 核心物理扩展走编译期
+注册表；分析类外部扩展提供**自己的、值语义的版本化 C ABI**（不是 C++ 对象 ABI）。
 
 | 层 | 扩展什么 | 机制 | 落点 |
 |----|----------|------|------|
-| L1 编译期注册表 | 新参数/二元模型/噪声/约束 | 各 Registry + 实现文件一行注册，类型安全，框架零改动 | 已落地（参数/二元模型注册表） |
-| L2 库 API | 分析工具（谱估计、模拟、批处理） | 直接链接 phametron_* 目标 + 公共头；跨语言加稳定 C API | M4 起充实 |
+| L1 编译期注册表 | 新参数/二元模型/噪声/约束/相位延迟组件 | 各 Registry + 实现文件一行注册，类型安全，框架零改动 | 已落地（参数/二元模型/组件注册表） |
+| L2 库 API | 分析工具（谱估计、模拟、批处理） | 直接链接 phametron_* 目标 + 公共头 | M4 起持续充实 |
 | L3 CLI + Python 绑定 | 交互 GUI（plk 用例）、脚本、可视化 | pybind11；PGPLOT 绘图为库内 plot 模块（`third_party/pgplot` vendored，离线编译） | M5 |
+| L4 运行期分析插件（可选） | 输出/分析/统计类插件 | 自有 C ABI：`include/phametron/plugin/plugin_api.h` + `phametron::plugin` 管理器；`dlopen(..., RTLD_NOW\|RTLD_LOCAL)`，入口 `pham_plugin_entry_v1(uint32_t)`，只传不透明 host、值快照 `pham_dataset_v1` 和纯 C 回调表 | 已落地（M5z，DEVIATIONS #59） |
 
-TEMPO2 插件迁移路线：general2→`--resid`/JSON 输出；cholesky/spectralModel→fit API；
-glitch/autoDM→L1 注册项；plk→Python 绑定 GUI；splug→Session TOA 选择器。
+**L4 规则与约束**
 
-放弃 dlopen 的理由一句话：其历史效果是把上帝对象焊死在 API 上；本项目的扩展点
-设计目标相反——**扩展不影响核心结构**。
+- 插件是共享库（Linux `.so` / macOS `.dylib` / Windows `.dll`），导出
+  `pham_plugin_entry_v1`；描述符 `pham_plugin_v1` 带 `abi_version` 与
+  `struct_size`，宿主双重校验；插件在入口收到宿主 ABI 版本，不兼容时返回
+  `nullptr`。
+- 边界上只有 POD / 指针 / 长度：`pham_host_v1`（日志回调等宿主服务，不透明）、
+  `pham_dataset_v1`（pulsar 名 + SAT/BAT/残差/误差/频率/删除标记/台站数组）；
+  **不传 `std::string`/`std::vector`/`TimingModel`**，跨边界异常由宿主捕获。
+- 搜索路径：`PHAM_PLUGIN_PATH`（平台路径分隔符）、`$PHAMETRON/plugins`、
+  命令行 `--plugin-dir`。发现阶段坏库/ABI 不匹配只警告跳过；显式请求的路径/
+  名称失败则报错。同名冲突保留首个。
+- 内置插件与动态插件使用完全相同的 `pham_plugin_v1` 描述符与执行路径：
+  `residuals_csv`（写 `residuals.csv`）、`residual_stats`（写
+  `residual_stats.json`）。CLI 用 `--list-plugins` 列出，`--plugin NAME|PATH`
+  在输出完成后运行（可重复）。
+- TEMPO2 的 `.t2` 插件不兼容其 `pulsar*` ABI：发现时明确告警跳过；需要时通过
+  独立进程调用 legacy `tempo2` 或把插件源码迁移到 L1/L4。
+- 当前 L4 仅覆盖**分析/输出插件**；参数/延迟/拟合列等物理扩展仍走 L1 注册表
+  （若未来开放，采用值级回调 ABI，不暴露内部结构体）或编译期插件。
+
+TEMPO2 插件迁移路线：general2→`--resid`/JSON 输出（或内置插件）；cholesky/
+spectralModel→fit API/内置插件；glitch/autoDM→L1 注册项；plk→Python 绑定 GUI；
+splug→Session TOA 选择器。作者指南见 [PLUGINS.md](PLUGINS.md)。
+
+放弃 TEMPO2 dlopen ABI 的理由一句话：其历史效果是把上帝对象焊死在 API 上；本项目
+的扩展点设计目标相反——**扩展不影响核心结构**。
 
 ---
 
