@@ -355,6 +355,146 @@ int plugin_write_tim_bridge(void* user_data,
                : 0;
 }
 
+int plugin_write_tim_edited_bridge(void* user_data,
+                                   const char* path,
+                                   const int32_t* deleted_override,
+                                   uint32_t n_toas,
+                                   const pham_tim_flag_edit_v1* edits,
+                                   uint32_t n_edits,
+                                   const char* const* remove_flags,
+                                   uint32_t n_remove_flags)
+{
+    if (user_data == nullptr || path == nullptr) {
+        return 0;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    if (!dataset->write_tim_edited) {
+        return 0;
+    }
+    const std::size_t n = dataset->sat_mjd.size();
+    std::vector<int32_t> deleted;
+    if (deleted_override != nullptr) {
+        if (n_toas != n) {
+            return 0;
+        }
+        deleted.assign(deleted_override, deleted_override + n_toas);
+    }
+    std::vector<PluginTimFlagEdit> converted;
+    converted.reserve(n_edits);
+    for (uint32_t e = 0; e < n_edits; ++e) {
+        const pham_tim_flag_edit_v1& edit = edits[e];
+        if (edit.struct_size < sizeof(pham_tim_flag_edit_v1)
+            || edit.flag_name == nullptr) {
+            return 0;
+        }
+        PluginTimFlagEdit out;
+        out.flag_name = edit.flag_name;
+        out.remove_existing = edit.remove_existing != 0;
+        out.values.resize(n);
+        if (edit.values != nullptr) {
+            for (std::size_t i = 0; i < n; ++i) {
+                if (edit.values[i] != nullptr) {
+                    out.values[i] = std::string(edit.values[i]);
+                }
+            }
+        }
+        converted.push_back(std::move(out));
+    }
+    std::vector<std::string> remove;
+    remove.reserve(n_remove_flags);
+    for (uint32_t k = 0; k < n_remove_flags; ++k) {
+        if (remove_flags != nullptr && remove_flags[k] != nullptr) {
+            remove.emplace_back(remove_flags[k]);
+        }
+    }
+    return dataset->write_tim_edited(path, deleted, converted, remove) ? 1 : 0;
+}
+
+struct RefitBridgeContext {
+    PluginDataset* dataset = nullptr;
+    DatasetViewStorage* storage = nullptr;
+    pham_dataset_v1* view = nullptr;
+};
+
+void refresh_fit_view(const PluginDataset& dataset,
+                      DatasetViewStorage& storage,
+                      pham_dataset_v1* view)
+{
+    pham_fit_info_v1& fit = storage.fit;
+    fit = pham_fit_info_v1{};
+    storage.fit_label_ptrs.clear();
+    const bool has_fit = dataset.fit.has_value();
+    if (has_fit) {
+        const PluginFitInfo& source = *dataset.fit;
+        fit.struct_size = static_cast<uint32_t>(sizeof(pham_fit_info_v1));
+        fit.n_params = source.n_params;
+        fit.n_fit = source.n_fit;
+        fit.n_free = source.n_free;
+        fit.n_global = source.n_global;
+        fit.chisq = source.chisq;
+        const std::size_t np = source.n_params;
+        if (np > 0 && source.covariance.size() == np * np) {
+            fit.covariance = source.covariance.data();
+        }
+        if (np > 0 && source.labels.size() == np) {
+            storage.fit_label_ptrs.reserve(np);
+            for (const std::string& label : source.labels) {
+                storage.fit_label_ptrs.push_back(label.c_str());
+            }
+            fit.labels = storage.fit_label_ptrs.data();
+        }
+    }
+    if (view != nullptr) {
+        view->fit = has_fit ? &fit : nullptr;
+    }
+}
+
+int plugin_refit_bridge(void* user_data, const int32_t* deleted_override, uint32_t n_toas)
+{
+    if (user_data == nullptr) {
+        return 0;
+    }
+    auto* context = static_cast<RefitBridgeContext*>(user_data);
+    if (context->dataset == nullptr || !context->dataset->refit) {
+        return 0;
+    }
+    if (!context->dataset->refit(deleted_override, n_toas)) {
+        return 0;
+    }
+    if (context->storage != nullptr) {
+        refresh_fit_view(*context->dataset, *context->storage, context->view);
+    }
+    return 1;
+}
+
+int plugin_write_par_bridge(void* user_data, const char* path)
+{
+    if (user_data == nullptr || path == nullptr) {
+        return 0;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    if (!dataset->write_par) {
+        return 0;
+    }
+    return dataset->write_par(path) ? 1 : 0;
+}
+
+int plugin_auto_dm_bridge(void* user_data,
+                          double dm_dt,
+                          double cm_dt,
+                          int32_t mode,
+                          const char* output_par_path)
+{
+    if (user_data == nullptr || output_par_path == nullptr) {
+        return 0;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    if (!dataset->apply_auto_dm) {
+        return 0;
+    }
+    return dataset->apply_auto_dm(dm_dt, cm_dt, mode, output_par_path) ? 1 : 0;
+}
+
 pham_dataset_v1 make_dataset_view(const PluginDataset& dataset,
                                   DatasetViewStorage& storage)
 {
@@ -465,25 +605,9 @@ pham_dataset_v1 make_dataset_view(const PluginDataset& dataset,
     extras.swgp_err = ptr_d(dataset.swgp_err);
     extras.tn_white_err = ptr_d(dataset.tn_white_err);
 
+    refresh_fit_view(dataset, storage, nullptr);
     pham_fit_info_v1& fit = storage.fit;
-    fit = pham_fit_info_v1{};
     const bool has_fit = dataset.fit.has_value();
-    if (has_fit) {
-        const PluginFitInfo& source = *dataset.fit;
-        fit.struct_size = static_cast<uint32_t>(sizeof(pham_fit_info_v1));
-        fit.n_params = source.n_params;
-        fit.n_fit = source.n_fit;
-        fit.n_free = source.n_free;
-        fit.n_global = source.n_global;
-        fit.chisq = source.chisq;
-        const std::size_t np = source.n_params;
-        if (np > 0 && source.covariance.size() == np * np) {
-            fit.covariance = source.covariance.data();
-        }
-        if (np > 0 && source.labels.size() == np) {
-            fit.labels = string_ptrs(source.labels, storage.fit_label_ptrs);
-        }
-    }
 
     pham_dataset_v1 view{};
     view.struct_size = static_cast<uint32_t>(sizeof(pham_dataset_v1));
@@ -527,6 +651,12 @@ PluginManager::PluginManager()
     builtin_order_.push_back("add_pulseNumber");
     builtins_["storeTNDM"] = &plugin_builtins::store_tndm_descriptor();
     builtin_order_.push_back("storeTNDM");
+    builtins_["flagOutliers"] = &plugin_builtins::flag_outliers_descriptor();
+    builtin_order_.push_back("flagOutliers");
+    builtins_["autoDM"] = &plugin_builtins::auto_dm_descriptor();
+    builtin_order_.push_back("autoDM");
+    builtins_["averageData"] = &plugin_builtins::average_data_descriptor();
+    builtin_order_.push_back("averageData");
 
     for (const std::string& path : default_search_paths()) {
         add_search_path(path);
@@ -843,7 +973,7 @@ void PluginManager::run(const std::string& name,
     }
 
     DatasetViewStorage storage;
-    const pham_dataset_v1 view = make_dataset_view(dataset, storage);
+    pham_dataset_v1 view = make_dataset_view(dataset, storage);
 
     std::vector<const char*> argv_ptrs;
     argv_ptrs.reserve(dataset.args.size());
@@ -863,6 +993,20 @@ void PluginManager::run(const std::string& name,
     host.derivative_user_data = const_cast<PluginDataset*>(&dataset);
     host.write_tim_with_flag = &plugin_write_tim_bridge;
     host.tim_editor_user_data = const_cast<PluginDataset*>(&dataset);
+    RefitBridgeContext refit_context;
+    refit_context.dataset = const_cast<PluginDataset*>(&dataset);
+    refit_context.storage = &storage;
+    refit_context.view = &view;
+    host.refit = &plugin_refit_bridge;
+    host.refit_user_data = &refit_context;
+    host.write_par = &plugin_write_par_bridge;
+    host.par_writer_user_data = const_cast<PluginDataset*>(&dataset);
+    host.apply_auto_dm = &plugin_auto_dm_bridge;
+    host.auto_dm_user_data = const_cast<PluginDataset*>(&dataset);
+    host.batch_index = dataset.batch_index;
+    host.batch_count = dataset.batch_count;
+    host.write_tim_edited = &plugin_write_tim_edited_bridge;
+    host.tim_edited_user_data = const_cast<PluginDataset*>(&dataset);
 
     const std::string dir = output_dir.empty() ? std::string(".") : output_dir;
     int status = 0;

@@ -153,6 +153,66 @@ int pham_session_get_covariance(const pham_session* session,
                                 char* err,
                                 size_t err_len);
 
+/// Pre-processing (same library functions as the CLI pre-process chain).
+/// Invalidates cached residuals/design/fit state.
+int pham_session_filter_flags(pham_session* session,
+                              const char* const* tokens,
+                              uint32_t n_tokens,
+                              char* err,
+                              size_t err_len);
+int pham_session_pass_flags(pham_session* session,
+                            const char* const* tokens,
+                            uint32_t n_tokens,
+                            char* err,
+                            size_t err_len);
+int pham_session_delete_file(pham_session* session,
+                             const char* path,
+                             char* err,
+                             size_t err_len);
+int pham_session_modify_file(pham_session* session,
+                             const char* path,
+                             char* err,
+                             size_t err_len);
+int pham_session_select_file(pham_session* session,
+                             const char* path,
+                             char* err,
+                             size_t err_len);
+/// Add amplitude/86400*sin(0.003*SAT) days to every TOA SAT.
+int pham_session_simulate(pham_session* session,
+                          double amplitude,
+                          char* err,
+                          size_t err_len);
+/// Set START = last TOA SAT - days (SAT-bound fit flag 1).
+int pham_session_set_start_last(pham_session* session,
+                                double days,
+                                char* err,
+                                size_t err_len);
+/// Re-reference the model (`centre`, `left`, `right` or an MJD string).
+int pham_session_set_epoch(pham_session* session,
+                           const char* spec,
+                           char* err,
+                           size_t err_len);
+/// Remove every JUMP (TEMPO2 -nojump). Invalidates cached residuals.
+void pham_session_clear_jumps(pham_session* session);
+
+/// Run an analysis plugin (built-in name or shared-library path) against the
+/// session's current model/TOAs/residuals. The plugin writes files into
+/// `output_dir` (default "."). `args` are the raw plugin argv tokens.
+int pham_session_run_plugin(pham_session* session,
+                            const char* plugin_name,
+                            const char* output_dir,
+                            const char* const* args,
+                            uint32_t n_args,
+                            char* err,
+                            size_t err_len);
+
+/// JSON array describing built-in and discoverable plugins (valid until the
+/// next call on the same thread; returns nullptr on error with `err` set).
+const char* pham_list_plugins_json(const char* const* plugin_dirs,
+                                   uint32_t n_dirs,
+                                   char* err,
+                                   size_t err_len);
+
 /// Outputs. write_side_outputs writes ifunc.dat / clockOffset.dat /
 /// telescopeXYZ.dat / <PSR>.dm/.cm into the current working directory.
 int pham_session_write_par(const pham_session* session,

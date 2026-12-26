@@ -149,6 +149,18 @@ typedef struct pham_fit_info_v1 {
     const char* const* labels;
 } pham_fit_info_v1;
 
+/// One flag edit applied by write_tim_edited. `values` has n_toas entries:
+/// nullptr leaves that TOA unchanged, an empty string removes the flag from
+/// that TOA, and any other string replaces the first occurrence or appends it.
+/// When `remove_existing` is non-zero every occurrence of `flag_name` is
+/// removed from every TOA before the per-TOA values are applied.
+typedef struct pham_tim_flag_edit_v1 {
+    uint32_t struct_size;
+    uint32_t remove_existing;
+    const char* flag_name;
+    const char* const* values;
+} pham_tim_flag_edit_v1;
+
 /// Host-side services available to a plugin. Opaque beyond the fields listed
 /// here; plugins must check `struct_size` before reading optional newer fields.
 /// Fields after `log_user_data` are ABI v1 tail extensions (same ABI version;
@@ -195,6 +207,51 @@ typedef struct pham_host_v1 {
                                const char* const* flag_values,
                                const char* remove_flag);
     void* tim_editor_user_data;
+
+    /// Refit the host model after optionally overriding the deleted state of
+    /// every TOA (`deleted_override` has n_toas entries, or nullptr to keep
+    /// the current states). The host saves/restores the original deleted
+    /// states, refits one iteration, recomputes residuals and refreshes the
+    /// snapshot arrays in place. Returns 1 on success, 0 on failure.
+    int (*refit)(void* user_data, const int32_t* deleted_override, uint32_t n_toas);
+    void* refit_user_data;
+
+    /// Write the host's current model to a .par file at `path`. Returns 1 on
+    /// success, 0 on failure.
+    int (*write_par)(void* user_data, const char* path);
+    void* par_writer_user_data;
+
+    /// Configure a DMMODEL grid on the host model and write the resulting
+    /// parameter file (the autoDM host service). Returns 1 on success.
+    int (*apply_auto_dm)(void* user_data,
+                         double dm_dt,
+                         double cm_dt,
+                         int32_t mode,
+                         const char* output_par_path);
+    void* auto_dm_user_data;
+
+    /// Position of the current pulsar in a multi-model run (0-based) and the
+    /// total number of models in the run. Single-model runs have (0, 1).
+    int32_t batch_index;
+    int32_t batch_count;
+
+    /// Write an edited copy of the host .tim file to `path` (ABI v1 tail
+    /// extension). Supports multiple flag edits, deleting flags, editing
+    /// several flags/TOAs at once and temporarily overriding TOA deleted
+    /// states without mutating the host's in-memory TOA sequence.
+    /// `deleted_override` is nullptr or has n_toas entries.
+    /// `edits` has n_edits entries; `remove_flags` (optional) has
+    /// n_remove_flags flag names removed from every TOA before edits.
+    /// Returns 1 on success, 0 on failure.
+    int (*write_tim_edited)(void* user_data,
+                            const char* path,
+                            const int32_t* deleted_override,
+                            uint32_t n_toas,
+                            const pham_tim_flag_edit_v1* edits,
+                            uint32_t n_edits,
+                            const char* const* remove_flags,
+                            uint32_t n_remove_flags);
+    void* tim_edited_user_data;
 } pham_host_v1;
 
 /// Read-only snapshot of one pulsar's residuals, built by the host. All arrays

@@ -7,6 +7,9 @@ set(PHAMETRON_PLUGIN_SOURCES
     matrix_plugin.cpp
     add_pulse_number_plugin.cpp
     store_tndm_plugin.cpp
+    flag_outliers_plugin.cpp
+    auto_dm_plugin.cpp
+    average_data_plugin.cpp
 )
 add_library(phametron_plugin ${PHAMETRON_PLUGIN_SOURCES})
 add_library(phametron::plugin ALIAS phametron_plugin)

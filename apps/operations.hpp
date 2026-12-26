@@ -156,12 +156,15 @@ phametron::PluginFitInfo make_global_fit_snapshot(const TimingModel& model,
 /// `prefit_residual_seconds` (when non-null and sized to the TOA sequence)
 /// supplies TEMPO2's obsn.prefitResidual to plugins (general2 `{pre}`).
 /// `fit` (when non-null) supplies the pham_fit_info_v1 snapshot (matrix).
-void write_outputs(const TimingModel& model,
-                   const TimFile& tim,
-                   const std::vector<ToaCache>& caches,
+void write_outputs(TimingModel& model,
+                   TimFile& tim,
+                   std::vector<ToaCache>& caches,
                    const Options& options,
                    const GlobalOutputContext* global = nullptr,
                    const std::vector<long double>* prefit_residual_seconds = nullptr,
-                   const phametron::PluginFitInfo* fit = nullptr);
+                   const phametron::PluginFitInfo* fit = nullptr,
+                   const Ephemeris* ephemeris = nullptr,
+                   int batch_index = 0,
+                   int batch_count = 1);
 
 } // namespace phametron::cli

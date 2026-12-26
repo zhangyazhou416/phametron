@@ -108,7 +108,16 @@ int run_matrix(const pham_host_v1* host, const pham_dataset_v1* dataset, const c
     };
 
     const char* pulsar = dataset->pulsar_name != nullptr ? dataset->pulsar_name : "";
-    std::printf("\n\n");
+    const bool has_batch =
+        host != nullptr
+        && host->struct_size >= static_cast<uint32_t>(offsetof(pham_host_v1, batch_count)
+                                                      + sizeof(host->batch_count));
+    const int32_t batch_index = has_batch ? host->batch_index : 0;
+    const int32_t batch_count =
+        has_batch ? (host->batch_count > 0 ? host->batch_count : 1) : 1;
+    if (batch_index == 0) {
+        std::printf("\n\n");
+    }
     std::printf("Pulsar: %s\n", pulsar);
     std::printf("\n");
     std::printf("Number of parameters in the fit: %u\n", fit->n_params);
@@ -158,7 +167,9 @@ int run_matrix(const pham_host_v1* host, const pham_dataset_v1* dataset, const c
             }
         }
     }
-    std::printf("\n");
+    if (batch_index + 1 >= batch_count) {
+        std::printf("\n");
+    }
     std::fflush(stdout);
     return 0;
 }

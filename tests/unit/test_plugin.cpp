@@ -88,6 +88,9 @@ int main()
         bool has_matrix = false;
         bool has_add_pn = false;
         bool has_store_tndm = false;
+        bool has_flag_outliers = false;
+        bool has_auto_dm = false;
+        bool has_average_data = false;
         for (const PluginInfo& info : plugins) {
             if (info.name == "residuals_csv" && info.builtin) {
                 has_csv = true;
@@ -110,6 +113,15 @@ int main()
             if (info.name == "storeTNDM" && info.builtin) {
                 has_store_tndm = true;
             }
+            if (info.name == "flagOutliers" && info.builtin) {
+                has_flag_outliers = true;
+            }
+            if (info.name == "autoDM" && info.builtin) {
+                has_auto_dm = true;
+            }
+            if (info.name == "averageData" && info.builtin) {
+                has_average_data = true;
+            }
         }
         CHECK(has_csv);
         CHECK(has_stats);
@@ -118,12 +130,18 @@ int main()
         CHECK(has_matrix);
         CHECK(has_add_pn);
         CHECK(has_store_tndm);
+        CHECK(has_flag_outliers);
+        CHECK(has_auto_dm);
+        CHECK(has_average_data);
         CHECK(manager.has("residuals_csv"));
         CHECK(manager.has("general2"));
         CHECK(manager.has("exportres"));
         CHECK(manager.has("matrix"));
         CHECK(manager.has("add_pulseNumber"));
         CHECK(manager.has("storeTNDM"));
+        CHECK(manager.has("flagOutliers"));
+        CHECK(manager.has("autoDM"));
+        CHECK(manager.has("averageData"));
         CHECK(!manager.has("no_such_plugin"));
     }
 
@@ -216,6 +234,51 @@ int main()
             bad_threw = error.code() == ErrorCode::InvalidState;
         }
         CHECK(bad_threw);
+    }
+
+    testkit::section("host multi-flag TIM edit and batch fields");
+    {
+        PluginDataset dataset = sample_dataset();
+        dataset.batch_index = 1;
+        dataset.batch_count = 3;
+        std::string edited_path;
+        std::vector<int32_t> edited_deleted;
+        std::vector<PluginTimFlagEdit> edited_flags;
+        std::vector<std::string> edited_removed;
+        dataset.write_tim_edited =
+            [&](const std::string& path,
+                const std::vector<int32_t>& deleted_override,
+                const std::vector<PluginTimFlagEdit>& edits,
+                const std::vector<std::string>& remove_flags) -> bool {
+            edited_path = path;
+            edited_deleted = deleted_override;
+            edited_flags = edits;
+            edited_removed = remove_flags;
+            std::ofstream marker(path);
+            marker << "edited\n";
+            return true;
+        };
+        const std::string dir = temp_dir("timatedit");
+        PluginManager manager;
+        manager.discover();
+        manager.run("test_runtime_plugin", dataset, dir);
+        const std::string dump = read_file(dir + "/test_plugin_output.txt");
+        CHECK(dump.find("batch=1/3\n") != std::string::npos);
+        CHECK(dump.find("edit_ret=1\n") != std::string::npos);
+        CHECK(edited_path == dir + "/edit_test.tim");
+        CHECK(read_file(edited_path) == "edited\n");
+        CHECK(edited_deleted.size() == 3 && edited_deleted[0] == 0
+              && edited_deleted[1] == 1 && edited_deleted[2] == 0);
+        CHECK(edited_flags.size() == 1);
+        CHECK(edited_flags[0].flag_name == "-distrust");
+        CHECK(edited_flags[0].remove_existing);
+        CHECK(edited_flags[0].values.size() == 3);
+        CHECK(edited_flags[0].values[0].has_value()
+              && *edited_flags[0].values[0] == "outlier");
+        CHECK(!edited_flags[0].values[1].has_value());
+        CHECK(edited_flags[0].values[2].has_value()
+              && edited_flags[0].values[2]->empty());
+        CHECK(edited_removed.size() == 1 && edited_removed[0] == "-old");
     }
 
     testkit::section("built-in general2 template output and extended fields");

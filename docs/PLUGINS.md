@@ -120,6 +120,16 @@ pham -f pulsar.par pulsar.tim --plugin matrix --plugin-arg=-result --plugin-arg=
 pham -f pulsar.par pulsar.tim --plugin add_pulseNumber   # 写 withpn.tim
 pham -f pulsar.par pulsar.tim --plugin storeTNDM         # 写 tndm_offset.txt + tndm.tim
 
+# flagOutliers：离群检测并写标记 TIM（默认 flagOutliers.tim；-out 指定文件）
+pham -f pulsar.par pulsar.tim --plugin flagOutliers --plugin-arg=-sigma \
+     --plugin-arg=30 --plugin-arg=-prefitMaxDeleteFrac --plugin-arg=0.5 \
+     --plugin-arg=-out --plugin-arg=clean.tim
+# autoDM：生成带 DMMODEL/DMOFF 网格的 <PSR>_dm.par
+pham -f pulsar.par pulsar.tim --plugin autoDM --plugin-arg=-dt --plugin-arg=20
+# averageData（部分移植，见 DEVIATIONS #65）：写 avpts.tim
+pham -f pulsar.par pulsar.tim --plugin averageData --plugin-arg=-t --plugin-arg=stride.txt
+pham -f pulsar.par pulsar.tim --plugin averageData --plugin-arg=-autoblock
+
 # 运行动态插件：按发现名称或直接给共享库路径
 pham -f pulsar.par pulsar.tim --plugin-dir /path/to/plugins --plugin my_plugin
 PHAM_PLUGIN_PATH=/path/to/plugins pham -f pulsar.par pulsar.tim --plugin my_plugin
@@ -153,7 +163,19 @@ pham -f pulsar.par pulsar.tim --plugin /path/to/plugins/my_plugin.so
   `write_tim_with_flag(path, flag_name, flag_values, remove_flag)` 先删除
   `remove_flag`（可空），再按 TOA 替换首个 `flag_name` 或追加；`flag_values[i]`
   为空表示该 TOA 不变。
+- 宿主扩展回调（同 ABI v1 尾部追加）：`refit(deleted_override)` 可选覆盖删除状态
+  后由宿主重算残差/设计矩阵/拟合并恢复删除并原地刷新快照与 fit 视图；
+  `write_par(path)` 写当前模型；`apply_auto_dm(dm_dt, cm_dt, mode, path)` 配置
+  DMMODEL 网格并写 par；`batch_index/batch_count` 为多脉冲星批处理位置/总数。
+  `write_tim_edited(path, deleted_override, n_toas, edits, n_edits, remove_flags,
+  n_remove_flags)`（`pham_tim_flag_edit_v1`）支持一次编辑多个 flag：每个 edit 的
+  `values[i]` 为 nullptr 保持不变、空串删除该 flag、其他字符串替换/追加，
+  `remove_existing` 先全局清除该 flag，`remove_flags` 全局删除指定 flag；
+  `deleted_override` 仅作用于输出 TIM，不改宿主内存 TOA。旧的
+  `write_tim_with_flag` 仍保留。
 - 回调返回 0 成功、非 0 失败；宿主会把非 0 转为 `InvalidState` 错误。
+- `--format json` 下拒绝直接写 stdout 的插件（matrix/flagOutliers，或未提供
+  `-outfile` 的 general2），避免污染 JSON 文档（退出码 2）。
 - 不要在 C 边界抛出 C++ 异常（宿主会捕获 `...` 并报错，但行为不可依赖）；
   不要跨 DSO 传递 `std::string`/`std::vector`/内部 C++ 类，也不要假设
   宿主与插件使用同一份 libstdc++ 布局——只通过头文件中的 C 结构体通信。
@@ -165,8 +187,12 @@ pham -f pulsar.par pulsar.tim --plugin /path/to/plugins/my_plugin.so
 `tests/unit/test_plugin.cpp`（CTEST `plugin_runtime`）用 CMake MODULE 目标
 `plugin_test_module.cpp` / `plugin_bad_abi.cpp` 覆盖：内置插件执行、环境变量
 发现、显式路径运行、ABI 不匹配拒绝、缺失插件错误、宿主参数/argv 回调；
-`tests/python/test_cli_plugins.py`（CTEST `cli_plugins`，13 用例）对比
+`tests/python/test_cli_plugins.py`（CTEST `cli_plugins`，18 用例）对比
 `tests/data/golden/g6_plugins/` 中参考 TEMPO2 生成的 general2（minimal / 时钟链 /
-TempoNest 噪声 token）、exportres、matrix（result 1/2/3、nofit、global）、
-add_pulseNumber（withpn.tim）与 storeTNDM（tndm_offset.txt/tndm.tim）输出，
-并覆盖模板命令、`--plugin-arg`、导数 token、`-pnadd` 清理与缺模板错误。
+TempoNest 噪声 token）、exportres、matrix（result 1/2/3、nofit、global 多脉冲星
+逐字节）、add_pulseNumber（withpn.tim）、storeTNDM（tndm_offset.txt/tndm.tim）、
+flagOutliers（sigma30/refit 输出 TIM 逐字节）、autoDM（dt20/dt40 mode2 网格行）、
+averageData（stride/autoblock/blockInterval 的 avpts.tim，字段容差见 #65）输出，
+并覆盖模板命令、`--plugin-arg`、导数 token、`-pnadd` 清理、JSON stdout 策略与缺
+模板错误。`tests/python/test_python_bindings.py` 另覆盖 Python 预处理与
+`run_plugin`/`list_plugins`。

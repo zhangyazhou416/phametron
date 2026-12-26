@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import subprocess
@@ -77,6 +78,34 @@ def assert_fields_close(
                 math.isclose(fa, fb, rel_tol=1e-8, abs_tol=1e-12),
                 f"line {line_index} field {field_index}: {a!r} vs {b!r}",
             )
+
+
+def assert_average_data_close(
+    case: unittest.TestCase,
+    actual_lines: list[str],
+    expected_lines: list[str],
+) -> None:
+    """Compare avpts.tim records: SAT tolerates ~millisecond refit drift."""
+    case.assertEqual(len(actual_lines), len(expected_lines))
+    case.assertEqual(actual_lines[0], expected_lines[0])
+    for line_index, (actual, expected) in enumerate(
+        zip(actual_lines[1:], expected_lines[1:]), start=1
+    ):
+        a = actual.split()
+        e = expected.split()
+        case.assertEqual(len(a), len(e), f"line {line_index}: {actual!r}")
+        case.assertEqual(a[0], e[0])
+        for index in (1, 3):
+            case.assertTrue(
+                math.isclose(float(a[index]), float(e[index]), rel_tol=1e-5, abs_tol=1e-12),
+                f"line {line_index} field {index}: {a[index]} vs {e[index]}",
+            )
+        case.assertLessEqual(
+            abs(float(a[2]) - float(e[2])),
+            1e-6,
+            f"line {line_index} SAT: {a[2]} vs {e[2]}",
+        )
+        case.assertEqual(a[4:], e[4:], f"line {line_index}")
 
 
 class CliPluginTests(unittest.TestCase):
@@ -324,12 +353,7 @@ class CliPluginTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             expected = (GOLDEN / "g6_plugins" / "ref_matrix_global.txt").read_text()
-            # The reference plugin loops over both pulsars in one invocation;
-            # pham runs one plugin call per pulsar, adding blank separator
-            # lines between blocks. Compare all non-empty lines.
-            actual_lines = [line for line in result.stdout.splitlines() if line.strip()]
-            expected_lines = [line for line in expected.splitlines() if line.strip()]
-            self.assertEqual(actual_lines, expected_lines)
+            self.assertEqual(result.stdout, expected)
 
     def test_add_pulse_number_matches_reference(self) -> None:
         fixture = GOLDEN / "g1_spin"
@@ -395,6 +419,199 @@ class CliPluginTests(unittest.TestCase):
                 read_lines(tmp_path / "tndm.tim"),
                 read_lines(GOLDEN / "g6_plugins" / "ref_storeTNDM_tndm.tim"),
             )
+
+    def test_flag_outliers_matches_reference(self) -> None:
+        fixture = GOLDEN / "g3_clocks"
+        cases = [
+            (
+                "ref_flagOutliers_clocks_sigma30.tim",
+                ["-sigma", "30", "-prefitMaxDeleteFrac", "0.1", "-out", "clean.tim"],
+                "outliers found: 4",
+                False,
+            ),
+            (
+                "ref_flagOutliers_clocks_refit.tim",
+                ["-sigma", "30", "-prefitMaxDeleteFrac", "0.5", "-out", "clean.tim"],
+                "temp deleted for refit: 4",
+                True,
+            ),
+        ]
+        for golden_name, plugin_args, summary_line, refit in cases:
+            with self.subTest(golden=golden_name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    tmp_path = Path(tmp)
+                    args = []
+                    for value in plugin_args:
+                        args.append(f"--plugin-arg={value}")
+                    result = run_pham(
+                        "-f",
+                        str(fixture / "minimal.par"),
+                        str(fixture / "minimal.tim"),
+                        "--plugin",
+                        "flagOutliers",
+                        *args,
+                        cwd=tmp_path,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(summary_line, result.stdout)
+                    self.assertIn(
+                        "refit performed: yes" if refit else "refit performed: no",
+                        result.stdout,
+                    )
+                    self.assertEqual(
+                        (tmp_path / "clean.tim").read_text(),
+                        (GOLDEN / "g6_plugins" / golden_name).read_text(),
+                    )
+
+    def test_flag_outliers_refit_matches_reference(self) -> None:
+        fixture = GOLDEN / "g1_spin"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            result = run_pham(
+                "-f",
+                str(fixture / "minimal.par"),
+                str(fixture / "minimal.tim"),
+                "--plugin",
+                "flagOutliers",
+                "--plugin-arg=-sigma",
+                "--plugin-arg=30",
+                "--plugin-arg=-prefitMaxDeleteFrac",
+                "--plugin-arg=0.5",
+                "--plugin-arg=-out",
+                "--plugin-arg=clean.tim",
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("temp deleted for refit: 4", result.stdout)
+            self.assertIn("refit performed: yes", result.stdout)
+            self.assertIn("outliers found: 4", result.stdout)
+            self.assertEqual(
+                (tmp_path / "clean.tim").read_text(),
+                (GOLDEN / "g6_plugins" / "ref_flagOutliers_spin_refit.tim").read_text(),
+            )
+
+    def test_auto_dm_matches_reference_grid(self) -> None:
+        fixture = GOLDEN / "g6_nestlike"
+        cases = [
+            ("ref_autoDM_nestlike_dt20.grid", ["-dt", "20"]),
+            ("ref_autoDM_nestlike_dt40m2.grid", ["-dt", "40", "-mode", "2"]),
+        ]
+        prefixes = ("DMMODEL", "DMOFF", "CONSTRAINT_EFACTOR", "CONSTRAIN")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            for golden_name, plugin_args in cases:
+                with self.subTest(golden=golden_name):
+                    out_par = tmp_path / "J0000+0000_dm.par"
+                    if out_par.exists():
+                        out_par.unlink()
+                    args = []
+                    for value in plugin_args:
+                        args.append(f"--plugin-arg={value}")
+                    result = run_pham(
+                        "-nofit",
+                        "-f",
+                        str(fixture / "nestlike.par"),
+                        str(fixture / "nestlike.tim"),
+                        "--plugin",
+                        "autoDM",
+                        *args,
+                        cwd=tmp_path,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    actual = [
+                        line
+                        for line in read_lines(out_par)
+                        if line.startswith(prefixes)
+                    ]
+                    expected = read_lines(
+                        GOLDEN / "g6_plugins" / golden_name
+                    )
+                    self.assertEqual(actual, expected)
+
+    def test_average_data_matches_reference(self) -> None:
+        fixture = GOLDEN / "g3_clocks"
+        cases = [
+            (
+                "ref_averageData_clocks_stride.tim",
+                ["-t", "stride.txt"],
+                True,
+            ),
+            (
+                "ref_averageData_clocks_autoblock.tim",
+                ["-autoblock"],
+                False,
+            ),
+            (
+                "ref_averageData_clocks_blockinterval.tim",
+                ["-blockInterval", "1.0", "-reqPoints", "2"],
+                False,
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            (tmp_path / "stride.txt").write_text(
+                "57753.9 57754.2 minimal.par minimal.tim\n"
+                "57754.4 57757.9 minimal.par minimal.tim\n"
+            )
+            for golden_name, plugin_args, _needs_stride in cases:
+                with self.subTest(golden=golden_name):
+                    avpts = tmp_path / "avpts.tim"
+                    if avpts.exists():
+                        avpts.unlink()
+                    args = []
+                    for value in plugin_args:
+                        args.append(f"--plugin-arg={value}")
+                    result = run_pham(
+                        "-f",
+                        str(fixture / "minimal.par"),
+                        str(fixture / "minimal.tim"),
+                        "--plugin",
+                        "averageData",
+                        *args,
+                        cwd=tmp_path,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    assert_average_data_close(
+                        self,
+                        read_lines(avpts),
+                        read_lines(GOLDEN / "g6_plugins" / golden_name),
+                    )
+
+    def test_json_format_plugin_stdout_policy(self) -> None:
+        fixture = GOLDEN / "g2_coe"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            base = [
+                "-f",
+                str(fixture / "minimal.par"),
+                str(fixture / "minimal.tim"),
+                "--format",
+                "json",
+            ]
+            for extra, expected in (
+                (["--plugin", "matrix"], "plugin 'matrix'"),
+                (["-output", "flagOutliers"], "plugin 'flagOutliers'"),
+                (["-output", "general2"], "general2"),
+            ):
+                result = run_pham(*base, *extra, cwd=tmp_path)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("--format json", result.stderr)
+                self.assertIn(expected, result.stderr)
+
+            result = run_pham(
+                *base,
+                "--plugin",
+                "general2",
+                "--plugin-arg=-s",
+                "--plugin-arg={SAT}\\n",
+                "--plugin-arg=-outfile",
+                "--plugin-arg=g2.txt",
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            payload = json.loads(result.stdout)
+            self.assertIsInstance(payload, (dict, list))
+            self.assertGreaterEqual(len(read_lines(tmp_path / "g2.txt")), 1)
 
     def test_general2_missing_template_fails(self) -> None:
         fixture = GOLDEN / "g1_spin"

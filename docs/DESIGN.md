@@ -604,8 +604,8 @@ RTLD_GLOBAL)` → `dlsym("plugVersionCheck")` 字符串比对版本 → 入口
 |----|----------|------|------|
 | L1 编译期注册表 | 新参数/二元模型/噪声/约束/相位延迟组件 | 各 Registry + 实现文件一行注册，类型安全，框架零改动 | 已落地（参数/二元模型/组件注册表） |
 | L2 库 API | 分析工具（谱估计、模拟、批处理） | 直接链接 phametron_* 目标 + 公共头 | M4 起持续充实 |
-| L3 CLI + Python 绑定 | 交互 GUI（plk 用例）、脚本、可视化 | 自有 C ABI（`bindings/python/phametron_capi.h`）+ 纯标准库 ctypes 包 `phametron`（离线优先，不依赖 pybind11/Python 开发头文件）；PGPLOT 绘图为库内 plot 模块（`third_party/pgplot` vendored，离线编译） | 已落地（M5z，docs/PYTHON.md，DEVIATIONS #61） |
-| L4 运行期分析插件（可选） | 输出/分析/统计类插件 | 自有 C ABI：`include/phametron/plugin/plugin_api.h` + `phametron::plugin` 管理器；`dlopen(..., RTLD_NOW\|RTLD_LOCAL)`，入口 `pham_plugin_entry_v1(uint32_t)`，只传不透明 host（日志/argv/参数/天空状态/导数/tim 编辑回调）、值快照 `pham_dataset_v1` + 扩展 `pham_toa_extras_v1`/`pham_fit_info_v1` 和纯 C 回调表 | 已落地（M5z，DEVIATIONS #59/#63/#64；已移植 general2/exportres/matrix/add_pulseNumber/storeTNDM） |
+| L3 CLI + Python 绑定 | 交互 GUI（plk 用例）、脚本、可视化 | 自有 C ABI（`bindings/python/phametron_capi.h`）+ 纯标准库 ctypes 包 `phametron`（离线优先，不依赖 pybind11/Python 开发头文件）；含 TOA 预处理方法与插件调用/列表；PGPLOT 绘图为库内 plot 模块（`third_party/pgplot` vendored，离线编译） | 已落地（M5z，docs/PYTHON.md，DEVIATIONS #61/#65） |
+| L4 运行期分析插件（可选） | 输出/分析/统计类插件 | 自有 C ABI：`include/phametron/plugin/plugin_api.h` + `phametron::plugin` 管理器；`dlopen(..., RTLD_NOW\|RTLD_LOCAL)`，入口 `pham_plugin_entry_v1(uint32_t)`，只传不透明 host（日志/argv/参数/天空状态/导数/重拟合/写 par/autoDM/多 flag tim 编辑/批处理回调）、值快照 `pham_dataset_v1` + 扩展 `pham_toa_extras_v1`/`pham_fit_info_v1` 和纯 C 回调表 | 已落地（M5z，DEVIATIONS #59/#63/#64/#65；已移植 general2/exportres/matrix/add_pulseNumber/storeTNDM/flagOutliers/autoDM/averageData） |
 
 **L4 规则与约束**
 
@@ -614,8 +614,9 @@ RTLD_GLOBAL)` → `dlsym("plugVersionCheck")` 字符串比对版本 → 入口
   `struct_size`，宿主双重校验；插件在入口收到宿主 ABI 版本，不兼容时返回
   `nullptr`。
 - 边界上只有 POD / 指针 / 长度：`pham_host_v1`（日志、插件 argv、参数查询、
-  天空状态、设计矩阵导数、带 flag 的 TIM 写出回调）、`pham_dataset_v1`
-  （pulsar 名 + SAT/BAT/残差/误差/频率/删除标记/台站数组）与其尾部扩展
+  天空状态、设计矩阵导数、单/多 flag TIM 编辑、重拟合、写 par、autoDM 网格服务、
+  多脉冲星批处理位置/总数）、`pham_dataset_v1`（pulsar 名 + SAT/BAT/残差/误差/
+  频率/删除标记/台站数组）与其尾部扩展
   `pham_toa_extras_v1`（flags、高精度时间/相位/pulseN、时钟链、延迟分量、几何
   向量、TempoNest 信号/误差）和 `pham_fit_info_v1`（协方差与 matrix 显示标签）；
   **不传 `std::string`/`std::vector`/`TimingModel`**，跨边界异常由宿主捕获。
@@ -628,19 +629,22 @@ RTLD_GLOBAL)` → `dlsym("plugVersionCheck")` 字符串比对版本 → 入口
   `residual_stats.json`）、`general2`（TEMPO2 general2 模板输出，全部 token 与
   `-s`/`-file`/`-outfile`）、`exportres`（写 `out.res`）、`matrix`（协方差相关
   矩阵，`-result`/`-tol`/`-param`）、`add_pulseNumber`（`withpn.tim`）、
-  `storeTNDM`（`tndm_offset.txt`/`tndm.tim`）。CLI 用 `--list-plugins` 列出，
-  `--plugin NAME|PATH` 在输出完成后运行（可重复）；插件参数经 `--plugin-arg`
-  或兼容旗标 `-s`/`-file`/`-outfile` 传入 `host->argc/argv`。
+  `storeTNDM`（`tndm_offset.txt`/`tndm.tim`）、`flagOutliers`（两遍离群检测、
+  可选临时删除+宿主重拟合、写标记 TIM）、`autoDM`（`DMMODEL`/`DMOFF` 网格 par）、
+  `averageData`（部分移植：`avpts.tim` 步长平均，见 DEVIATIONS #65）。CLI 用
+  `--list-plugins` 列出，`--plugin NAME|PATH` 在输出完成后运行（可重复）；插件参数
+  经 `--plugin-arg` 或兼容旗标 `-s`/`-file`/`-outfile` 传入 `host->argc/argv`。
 - TEMPO2 的 `.t2` 插件不兼容其 `pulsar*` ABI：发现时明确告警跳过；需要时通过
   独立进程调用 legacy `tempo2` 或把插件源码迁移到 L1/L4。
 - 当前 L4 仅覆盖**分析/输出插件**；参数/延迟/拟合列等物理扩展仍走 L1 注册表
   （若未来开放，采用值级回调 ABI，不暴露内部结构体）或编译期插件。
 
 TEMPO2 插件迁移路线：general2 / exportres / matrix / add_pulseNumber /
-storeTNDM → 已作为内置插件落地（DEVIATIONS #63/#64）；需要模型/TOA/拟合状态
-深度变更或重拟合的 flagOutliers / autoDM / averageData / efacEquad / glitch
-等待后续批次（需要把宿主能力从只读快照扩展或改为编译期注册项）；cholesky/
-spectralModel→fit API/内置插件；plk→Python 绑定 GUI；splug→Session TOA 选择器。
+storeTNDM → 已作为内置插件落地（DEVIATIONS #63/#64）；flagOutliers / autoDM /
+averageData（部分移植）→ 第三批落地（DEVIATIONS #65，宿主提供重拟合/写 par/
+autoDM/多 flag TIM 编辑/批处理回调，Python 绑定也可调用）；efacEquad / glitch /
+cholesky / spectralModel 等待后续批次（部分计算核心已有库 API，可包装为内置插件
+或 C ABI）；plk→Python 绑定 GUI；splug→Session TOA 选择器。
 作者指南见 [PLUGINS.md](PLUGINS.md)。
 
 放弃 TEMPO2 dlopen ABI 的理由一句话：其历史效果是把上帝对象焊死在 API 上；本项目

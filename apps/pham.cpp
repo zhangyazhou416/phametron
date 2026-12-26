@@ -410,7 +410,10 @@ int main(int argc, char** argv)
                     model_options,
                     &global_output,
                     session_prefit[m].empty() ? nullptr : &session_prefit[m],
-                    session_fit[m].has_value() ? &*session_fit[m] : nullptr);
+                    session_fit[m].has_value() ? &*session_fit[m] : nullptr,
+                    ephemeris.get(),
+                    static_cast<int>(m),
+                    static_cast<int>(session.size()));
                 if (json_output) {
                     json_reports.push_back(
                         phametron::cli::format_json_result(entry.model,
@@ -721,7 +724,10 @@ int main(int argc, char** argv)
                 options,
                 nullptr,
                 prefit_residual_seconds.empty() ? nullptr : &prefit_residual_seconds,
-                fit_info.has_value() ? &*fit_info : nullptr);
+                fit_info.has_value() ? &*fit_info : nullptr,
+                ephemeris.get(),
+                static_cast<int>(i / 2),
+                static_cast<int>(options.par_tim.size() / 2));
             if (json_output) {
                 json_reports.push_back(
                     phametron::cli::format_json_result(model, tim, caches, do_fit));

@@ -49,6 +49,13 @@ struct PluginFitInfo {
     std::vector<std::string> labels; ///< TEMPO2 matrix display labels
 };
 
+/// One multi-flag edit passed through PluginDataset::write_tim_edited.
+struct PluginTimFlagEdit {
+    std::string flag_name;
+    std::vector<std::optional<std::string>> values; // empty optional = unchanged
+    bool remove_existing = false;
+};
+
 /// Owned value snapshot handed to plugins as pham_dataset_v1 / extras. Keep
 /// vectors alive for the duration of PluginManager::run (the manager builds
 /// the C views internally and owns temporary string pointer arrays).
@@ -142,6 +149,26 @@ struct PluginDataset {
                        const std::vector<std::optional<std::string>>& values,
                        const std::string& remove_flag)>
         write_tim_with_flag;
+    /// Rewrite the host TOA sequence with multiple flag edits, optional
+    /// globally removed flags and optional temporary deleted states.
+    std::function<bool(const std::string& path,
+                       const std::vector<int32_t>& deleted_override,
+                       const std::vector<PluginTimFlagEdit>& edits,
+                       const std::vector<std::string>& remove_flags)>
+        write_tim_edited;
+    /// Refit with optional temporary deleted mask; updates the snapshot.
+    std::function<bool(const int32_t* deleted_override, uint32_t n_toas)> refit;
+    /// Write the host model to a .par file.
+    std::function<bool(const std::string& path)> write_par;
+    /// Host service for autoDM (configure DMMODEL grid + write par).
+    std::function<bool(double dm_dt,
+                       double cm_dt,
+                       int32_t mode,
+                       const std::string& output_par_path)>
+        apply_auto_dm;
+    /// Multi-model batch position/count exposed through host->batch_index/count.
+    int32_t batch_index = 0;
+    int32_t batch_count = 1;
 };
 
 /// Loads and runs built-in + runtime analysis plugins.

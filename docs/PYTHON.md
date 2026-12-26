@@ -62,6 +62,24 @@ s.write_par("postfit.par")
 s.write_residuals("residuals.dat")
 s.write_tim("out.tim")
 s.write_side_outputs()            # ifunc.dat/clockOffset.dat/... 写到当前目录
+
+# 预处理（与 CLI 选择/修改操作同库实现，会失效缓存）
+s.filter("-f", "L-wide")          # 删除匹配 flag 的 TOA
+s.pass_toas("-f", "L-wide")       # 仅保留匹配 flag 的 TOA
+s.delete_from_file("del.txt")     # -del
+s.modify_file("modify.txt")       # -modify
+s.select_file("select.txt")       # -select
+s.simulate(1.0)                   # -simulate（振幅）
+s.set_start_last(30.0)            # -last
+s.set_epoch("centre")             # -epoch
+s.clear_jumps()                   # -nojump
+s.compute_residuals()
+
+# 运行 C ABI 分析插件并写到指定目录；args 为插件原始参数
+plugins = phametron.list_plugins()
+s.run_plugin("general2", ["-s", "{SAT} {post}\\n", "-outfile", "g2.txt"],
+             output_dir="out")
+s.run_plugin("exportres", output_dir="out")
 ```
 
 `Session` 支持 `with` 上下文管理，关闭后自动释放底层 C++ 会话：
@@ -80,6 +98,7 @@ with phametron.load_session("pulsar.par", "pulsar.tim") as s:
 |------|------|
 | `load_session(par_path, tim_path=None, ephemeris=None, jbo=False)` | 创建 `Session`，依次加载 par/tim，可选打开星历；出错自动释放 |
 | `set_runtime_data(path)` | 设置 `PHAMETRON` 运行时数据根目录 |
+| `list_plugins(plugin_dirs=None)` | 返回内置与可发现插件的元数据列表（`name/version/description/path/builtin`） |
 | `version()` | 返回共享库版本字符串 |
 
 ### `Session`
@@ -104,6 +123,13 @@ with phametron.load_session("pulsar.par", "pulsar.tim") as s:
 | `write_residuals(path, classic=True)` | 写 `residuals.dat`（`classic=True`）或 `--resid` 格式 |
 | `write_tim(path)` | 写 FORMAT 1 `out.tim` |
 | `write_side_outputs()` | 写 `ifunc.dat`/`clockOffset.dat`/`telescopeXYZ.dat`/`<PSR>.dm/.cm` 到当前工作目录 |
+| `filter(*tokens)` / `pass_toas(*tokens)` | 删除/仅保留匹配 `-flag value` 对的 TOA（参数可为字符串或序列，如 `"-f L-wide"` 或 `"-f", "L-wide"`） |
+| `delete_from_file(path)` / `modify_file(path)` / `select_file(path)` | `-del` / `-modify` / `-select` 选择文件 |
+| `simulate(amplitude)` | 每条 TOA `SAT += amplitude/86400·sin(0.003·SAT)` 天 |
+| `set_start_last(days)` | 设置 `START = 最后 TOA SAT − days`（fitFlag 1） |
+| `set_epoch(spec)` | `centre/left/right/MJD` 重新定历元 |
+| `clear_jumps()` | 移除全部 JUMP（`-nojump`） |
+| `run_plugin(name, args=None, output_dir=".")` | 对当前会话运行内置或动态插件；`output_dir` 为输出目录；`args` 为原始插件 argv |
 
 列表返回值是普通 Python `list`/`float`，需要数值计算时可自行
 `numpy.asarray(...)`。
@@ -112,11 +138,14 @@ with phametron.load_session("pulsar.par", "pulsar.tim") as s:
 
 - **单脉冲星会话**：尚未暴露 `-global` 多脉冲星联合拟合接口（`Session` 一次一个
   model + 一个 tim）。
-- **预处理子集**：`load_tim` 复刻 CLI 的 TOFFSET/`-to`/`.tim` 指令/噪声/FJUMP
-  部分；`-filter/-pass/-select/-del/-modify`、`-setdm`、`-simulate`、`-nojump`
-  等 CLI 选择/修改操作暂未做成 Python 方法（可在 C++/CLI 使用；后续可按需暴露）。
-- **插件**：Python API 尚未执行 C ABI 分析插件（可用 CLI `--plugin` 或直接在
-  Python 中实现分析）。
+- **预处理**：`load_tim` 复刻 CLI 的 TOFFSET/`-to`/`.tim` 指令/噪声/FJUMP；
+  额外的 `filter/pass_toas/delete_from_file/modify_file/select_file/simulate/
+  set_start_last/set_epoch/clear_jumps` 方法直接复用库实现（`-setdm` 等仍需 CLI）。
+- **插件**：`run_plugin` 通过完整值快照运行内置/动态分析插件，支持宿主参数/导数/
+  TIM 编辑/写 par/autoDM/重拟合回调；fit 快照存在时提供拟合结果（Python 侧 matrix
+  显示标签使用原始列标签，未套参考显示名映射）。averageData 为部分移植
+  （DEVIATIONS #65）；直接写进程 stdout 的插件（matrix/flagOutliers/未重定向的
+  general2）建议在 CLI 使用或传入 `-outfile`。
 - **星历**：非 `@` 站点需要可用的 JPL 星历文件；`open_ephemeris` 可显式指定
   名称或路径，缺失时会抛 `PhametronError`（纯 `@` 数据不需要星历）。
 - **线程安全**：同一个 `Session` 不支持并发调用；不同线程使用独立 `Session`。

@@ -1073,6 +1073,20 @@ DEVIATIONS #63：`general2`（覆盖 93 个 token 与 `FORMAT`/`TAB`/`SUB1` 等�
 - `ref_storeTNDM_tndm_offset.txt` / `ref_storeTNDM_tndm.tim`：
   g6_nestlike/nestlike_dm.par + nestlike.tim 的 storeTNDM 输出。
 
+- `ref_flagOutliers_clocks_sigma30.tim` / `ref_flagOutliers_clocks_refit.tim` /
+  `ref_flagOutliers_spin_refit.tim`：g3_clocks/g1_spin 上 flagOutliers
+  （sigma=30，`-prefitMaxDeleteFrac` 0.1/0.5，含临时删除+重拟合路径）的标记 TIM
+  （逐字节一致）；
+- `ref_autoDM_nestlike_dt20.grid` / `ref_autoDM_nestlike_dt40m2.grid`：
+  g6_nestlike 上 autoDM 的 `DMMODEL/DMOFF/CONSTRAINT_EFACTOR/CONSTRAIN` 行
+  （dt20 默认 mode 1、dt40 mode 2；参考 par 其余字段由参考 writer 排布，按行比对）；
+- `ref_averageData_clocks_stride.tim` / `ref_averageData_clocks_autoblock.tim` /
+  `ref_averageData_clocks_blockinterval.tim`：g3_clocks 上 averageData 的
+  `avpts.tim`（经 `-gr averageData` 参考生成；SAT 允许参考残差迭代漂移
+  abs≤1e-6 天，误差 rel≤1e-5，台站/参数标记精确匹配，见 DEVIATIONS #65）。
+- `ref_matrix_global.txt`：g7_global 多脉冲星 matrix 输出改为逐字节比较
+  （pham 通过 batch_index/count 在首块前/末块后输出空行）。
+
 数值逐字段按相对 1e-8 / 绝对 1e-12 容差比对；文本字段（clkchain 等）精确匹配。
-CTEST 回归点：tests/python/test_cli_plugins.py（cli_plugins）与
+CTEST 回归点：tests/python/test_cli_plugins.py（cli_plugins，18 用例）与
 tests/unit/test_plugin.cpp（plugin_runtime）。

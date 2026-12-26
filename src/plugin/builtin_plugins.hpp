@@ -22,4 +22,13 @@ const pham_plugin_v1& add_pulse_number_descriptor();
 /// TEMPO2 storeTNDM-compatible tndm_offset.txt / tndm.tim writer.
 const pham_plugin_v1& store_tndm_descriptor();
 
+/// TEMPO2 flagOutliers-compatible outlier flagger.
+const pham_plugin_v1& flag_outliers_descriptor();
+
+/// TEMPO2 autoDM-compatible DMMODEL grid writer.
+const pham_plugin_v1& auto_dm_descriptor();
+
+/// TEMPO2 averageData-compatible avpts.tim writer (partial port).
+const pham_plugin_v1& average_data_descriptor();
+
 } // namespace phametron::plugin_builtins

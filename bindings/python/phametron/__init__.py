@@ -25,10 +25,12 @@ non-standard location.
 from __future__ import annotations
 
 import ctypes
+import json
 import os
+import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 __all__ = [
     "PhametronError",
@@ -38,6 +40,7 @@ __all__ = [
     "FitResult",
     "Session",
     "load_session",
+    "list_plugins",
     "set_runtime_data",
     "version",
 ]
@@ -287,6 +290,96 @@ _lib.pham_session_write_side_outputs.argtypes = [
 ]
 
 
+_lib.pham_session_filter_flags.restype = ctypes.c_int
+_lib.pham_session_filter_flags.argtypes = [
+    ctypes.c_void_p,
+    ctypes.POINTER(ctypes.c_char_p),
+    ctypes.c_uint32,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_session_pass_flags.restype = ctypes.c_int
+_lib.pham_session_pass_flags.argtypes = [
+    ctypes.c_void_p,
+    ctypes.POINTER(ctypes.c_char_p),
+    ctypes.c_uint32,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+for _name in (
+    "pham_session_delete_file",
+    "pham_session_modify_file",
+    "pham_session_select_file",
+):
+    _fn = getattr(_lib, _name)
+    _fn.restype = ctypes.c_int
+    _fn.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
+_lib.pham_session_simulate.restype = ctypes.c_int
+_lib.pham_session_simulate.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_double,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_session_set_start_last.restype = ctypes.c_int
+_lib.pham_session_set_start_last.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_double,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_session_set_epoch.restype = ctypes.c_int
+_lib.pham_session_set_epoch.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_char_p,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_session_clear_jumps.restype = None
+_lib.pham_session_clear_jumps.argtypes = [ctypes.c_void_p]
+_lib.pham_session_run_plugin.restype = ctypes.c_int
+_lib.pham_session_run_plugin.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_char_p,
+    ctypes.c_char_p,
+    ctypes.POINTER(ctypes.c_char_p),
+    ctypes.c_uint32,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+_lib.pham_list_plugins_json.restype = ctypes.c_char_p
+_lib.pham_list_plugins_json.argtypes = [
+    ctypes.POINTER(ctypes.c_char_p),
+    ctypes.c_uint32,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+]
+
+
+def _string_array(values: Sequence[str]):
+    if not values:
+        return None, []
+    encoded = [str(v).encode("utf-8") for v in values]
+    array = (ctypes.c_char_p * len(encoded))()
+    for i, item in enumerate(encoded):
+        array[i] = item
+    return array, encoded
+
+
+def _normalize_flag_tokens(tokens: Sequence[Union[str, Sequence[str]]]) -> List[str]:
+    result: List[str] = []
+    for token in tokens:
+        if isinstance(token, (list, tuple)):
+            result.extend(str(item) for item in token)
+        elif isinstance(token, os.PathLike):
+            result.append(os.fspath(token))
+        else:
+            result.append(str(token))
+    if len(result) == 1 and any(ch.isspace() for ch in result[0]):
+        return shlex.split(result[0])
+    return result
+
+
 def _error_buffer() -> ctypes.Array:
     return ctypes.create_string_buffer(_ERR_LEN)
 
@@ -306,6 +399,20 @@ def version() -> str:
 def set_runtime_data(path: str) -> None:
     """Set the PHAMETRON runtime data root (observatory/clock/ephemeris)."""
     _lib.pham_set_runtime_data(os.fspath(path).encode("utf-8"))
+
+
+def list_plugins(
+    plugin_dirs: Optional[Sequence[str]] = None,
+) -> List[Dict[str, Any]]:
+    """Return built-in and discoverable runtime analysis plugins."""
+    dirs = [os.fspath(directory) for directory in (plugin_dirs or [])]
+    array, keep = _string_array(dirs)
+    err = _error_buffer()
+    raw = _lib.pham_list_plugins_json(array, len(dirs), err, _ERR_LEN)
+    if not raw:
+        _check(1, err)
+        return []
+    return json.loads(raw.decode("utf-8"))
 
 
 @dataclass
@@ -662,6 +769,106 @@ class Session:
             chi_squared=chi_squared,
             covariance=covariance,
         )
+
+    # --- preprocessing (library toa_selection / update_epoch) ------------
+    def _token_preprocess(self, fn, tokens: Sequence[object]) -> "Session":
+        values = _normalize_flag_tokens(tokens)
+        array, keep = _string_array(values)
+        err = _error_buffer()
+        status = fn(self._require(), array, len(values), err, _ERR_LEN)
+        _check(status, err)
+        return self
+
+    def filter(self, *tokens: Union[str, Sequence[str]]) -> "Session":
+        """Delete TOAs matching any `-flag value` pair (CLI -filter)."""
+        return self._token_preprocess(_lib.pham_session_filter_flags, tokens)
+
+    def pass_toas(self, *tokens: Union[str, Sequence[str]]) -> "Session":
+        """Keep only TOAs matching one of the `-flag value` pairs (CLI -pass)."""
+        return self._token_preprocess(_lib.pham_session_pass_flags, tokens)
+
+    def _path_preprocess(self, fn, path: str) -> "Session":
+        err = _error_buffer()
+        status = fn(
+            self._require(),
+            os.fspath(path).encode("utf-8"),
+            err,
+            _ERR_LEN,
+        )
+        _check(status, err)
+        return self
+
+    def delete_from_file(self, path: str) -> "Session":
+        """Delete TOAs listed by SAT MJD in a file (CLI -del)."""
+        return self._path_preprocess(_lib.pham_session_delete_file, path)
+
+    def modify_file(self, path: str) -> "Session":
+        """Rewrite flags from a modify file (CLI -modify)."""
+        return self._path_preprocess(_lib.pham_session_modify_file, path)
+
+    def select_file(self, path: str) -> "Session":
+        """Apply a PASS/REJECT selection file (CLI -select)."""
+        return self._path_preprocess(_lib.pham_session_select_file, path)
+
+    def simulate(self, amplitude: float) -> "Session":
+        """Add amplitude/86400*sin(0.003*SAT) days to every TOA SAT."""
+        err = _error_buffer()
+        status = _lib.pham_session_simulate(
+            self._require(), float(amplitude), err, _ERR_LEN
+        )
+        _check(status, err)
+        return self
+
+    def set_start_last(self, days: float) -> "Session":
+        """Set START = last TOA SAT - days (CLI -last)."""
+        err = _error_buffer()
+        status = _lib.pham_session_set_start_last(
+            self._require(), float(days), err, _ERR_LEN
+        )
+        _check(status, err)
+        return self
+
+    def set_epoch(self, spec: str) -> "Session":
+        """Re-reference the model: `centre`, `left`, `right` or an MJD."""
+        err = _error_buffer()
+        status = _lib.pham_session_set_epoch(
+            self._require(), str(spec).encode("utf-8"), err, _ERR_LEN
+        )
+        _check(status, err)
+        return self
+
+    def clear_jumps(self) -> "Session":
+        """Remove every JUMP from the model (CLI -nojump)."""
+        _lib.pham_session_clear_jumps(self._require())
+        return self
+
+    # --- plugins ----------------------------------------------------------
+    def run_plugin(
+        self,
+        name: str,
+        args: Optional[Sequence[str]] = None,
+        output_dir: str = ".",
+    ) -> "Session":
+        """Run an analysis plugin (built-in name or shared-library path).
+
+        The plugin receives the session's current model/TOA/residual snapshot
+        and writes its files into `output_dir`; `args` are raw plugin tokens
+        (for example ``["-s", "{SAT} {post}\\n", "-outfile", "out.txt"]``).
+        """
+        values = [str(arg) for arg in (args or [])]
+        array, keep = _string_array(values)
+        err = _error_buffer()
+        status = _lib.pham_session_run_plugin(
+            self._require(),
+            name.encode("utf-8"),
+            os.fspath(output_dir).encode("utf-8"),
+            array,
+            len(values),
+            err,
+            _ERR_LEN,
+        )
+        _check(status, err)
+        return self
 
     def write_par(self, path: str) -> "Session":
         err = _error_buffer()

@@ -7,6 +7,7 @@
 
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -49,6 +50,37 @@ int run_analysis(const pham_host_v1* host,
         if (host->get_parameter(host->parameter_user_data, "F0", &parameter) != 0) {
             std::fprintf(out, "F0=%.12Lg is_set=%d\n", parameter.value, parameter.is_set);
         }
+    }
+    std::fprintf(out, "batch=%d/%d\n", host->batch_index, host->batch_count);
+    if (host->write_tim_edited != nullptr) {
+        const uint32_t n = dataset->n_toas;
+        std::vector<const char*> values(n, nullptr);
+        std::vector<int32_t> deleted(n, 0);
+        if (n > 0) {
+            values[0] = "outlier";
+        }
+        if (n > 1) {
+            deleted[1] = 1;
+        }
+        if (n > 2) {
+            values[2] = "";
+        }
+        pham_tim_flag_edit_v1 edit{};
+        edit.struct_size = static_cast<uint32_t>(sizeof(pham_tim_flag_edit_v1));
+        edit.remove_existing = 1;
+        edit.flag_name = "-distrust";
+        edit.values = values.empty() ? nullptr : values.data();
+        const char* remove_flags[1] = { "-old" };
+        const std::string edit_path = std::string(output_dir) + "/edit_test.tim";
+        const int ret = host->write_tim_edited(host->tim_edited_user_data,
+                                               edit_path.c_str(),
+                                               deleted.empty() ? nullptr : deleted.data(),
+                                               n,
+                                               &edit,
+                                               1,
+                                               remove_flags,
+                                               1);
+        std::fprintf(out, "edit_ret=%d\n", ret);
     }
     for (uint32_t i = 0; i < dataset->n_toas; ++i) {
         const char* site = (dataset->sites != nullptr && dataset->sites[i] != nullptr)

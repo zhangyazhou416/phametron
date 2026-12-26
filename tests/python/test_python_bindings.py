@@ -130,6 +130,132 @@ class PythonBindingTests(unittest.TestCase):
             finally:
                 os.chdir(old_cwd)
 
+    def test_preprocessing_api(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            delete_file = tmp_path / "delete.txt"
+            delete_file.write_text("55264.371234567891\n")
+            with phametron.load_session(
+                str(DATA / "simple.par"), str(DATA / "simple.tim")
+            ) as session:
+                session.delete_from_file(str(delete_file))
+                session.compute_residuals()
+                self.assertEqual(session.residuals().deleted, [True, False, True])
+
+            with phametron.load_session(
+                str(DATA / "simple.par"), str(DATA / "simple.tim")
+            ) as session:
+                session.compute_residuals()
+                before = session.residuals().sat_mjd
+                session.simulate(1.0)
+                session.compute_residuals()
+                after = session.residuals().sat_mjd
+                expected = before[0] + math.sin(0.003 * before[0]) / 86400.0
+                self.assertAlmostEqual(after[0], expected, places=12)
+
+            flagged_tim = tmp_path / "flagged.tim"
+            flagged_tim.write_text(
+                "FORMAT 1\n"
+                "a 1400 55264.371234567891 13.48 @ -f L-wide\n"
+                "b 1400 55266.427386503121 12.11 @ -f S-wide\n"
+            )
+            with phametron.load_session(
+                str(DATA / "simple.par"), str(flagged_tim)
+            ) as session:
+                session.filter("-f", "L-wide")
+                session.compute_residuals()
+                self.assertEqual(session.residuals().deleted, [True, False])
+
+            with phametron.load_session(
+                str(DATA / "simple.par"), str(flagged_tim)
+            ) as session:
+                session.pass_toas("-f S-wide")
+                session.compute_residuals()
+                self.assertEqual(session.residuals().deleted, [True, False])
+
+            modify_file = tmp_path / "modify.txt"
+            modify_file.write_text("-f L-wide 55264 55265 L2-wide\n")
+            with phametron.load_session(
+                str(DATA / "simple.par"), str(flagged_tim)
+            ) as session:
+                session.modify_file(str(modify_file))
+                out_tim = tmp_path / "modified.tim"
+                session.write_tim(str(out_tim))
+                text = out_tim.read_text()
+                self.assertIn("-f L2-wide", text)
+                self.assertIn("-f S-wide", text)
+
+            with phametron.load_session(
+                str(DATA / "simple.par"), str(DATA / "simple.tim")
+            ) as session:
+                session.set_start_last(1.0)
+                start = session.parameter("START")
+                self.assertTrue(start.is_set)
+                self.assertEqual(start.fit_flag, 1)
+                self.assertAlmostEqual(start.value, 55267.1 - 1.0, places=9)
+                old_epoch = session.parameter("PEPOCH").value
+                session.set_epoch("center")
+                self.assertNotAlmostEqual(
+                    session.parameter("PEPOCH").value, old_epoch, places=6
+                )
+                session.compute_residuals()
+                self.assertEqual(len(session.residuals().sat_mjd), 3)
+
+            with phametron.load_session(
+                str(DATA / "golden" / "g6_tim" / "jump.par"),
+                str(DATA / "golden" / "g6_tim" / "jump.tim"),
+            ) as session:
+                before_par = tmp_path / "before.par"
+                session.write_par(str(before_par))
+                self.assertIn("JUMP", before_par.read_text())
+                session.clear_jumps()
+                after_par = tmp_path / "after.par"
+                session.write_par(str(after_par))
+                self.assertNotIn("JUMP", after_par.read_text())
+
+    def test_plugin_invocation_and_listing(self) -> None:
+        plugins = phametron.list_plugins()
+        names = {plugin["name"]: plugin for plugin in plugins}
+        for expected in (
+            "general2",
+            "exportres",
+            "matrix",
+            "flagOutliers",
+            "autoDM",
+            "averageData",
+            "residual_stats",
+        ):
+            self.assertIn(expected, names)
+            self.assertTrue(names[expected]["builtin"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with phametron.load_session(
+                str(DATA / "simple.par"), str(DATA / "simple.tim")
+            ) as session:
+                session.compute_residuals()
+                session.run_plugin(
+                    "general2",
+                    ["-s", "{SAT} {post}\\n", "-outfile", "g2.txt"],
+                    output_dir=tmp,
+                )
+                lines = (Path(tmp) / "g2.txt").read_text().splitlines()
+                self.assertEqual(len(lines), 2)
+                self.assertAlmostEqual(
+                    float(lines[0].split()[0]), 55264.371234567891, places=8
+                )
+
+                session.run_plugin(
+                    "exportres", output_dir=tmp
+                )
+                self.assertIn("arch0", (Path(tmp) / "out.res").read_text())
+
+                session.run_plugin(
+                    "residual_stats", output_dir=tmp
+                )
+                stats = (Path(tmp) / "residual_stats.json").read_text()
+                self.assertIn('"pulsar": "J0000+0000"', stats)
+                self.assertIn('"n_used": 2', stats)
+
     def test_errors_and_context_manager(self) -> None:
         session = phametron.Session()
         with self.assertRaises(phametron.PhametronError):

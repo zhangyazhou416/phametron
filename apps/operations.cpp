@@ -7,6 +7,7 @@
 #include "phametron/core/error.hpp"
 #include "phametron/core/log.hpp"
 #include "phametron/ephemeris/ephemeris.hpp"
+#include "phametron/fit/auto_dm.hpp"
 #include "phametron/fit/fit_columns.hpp"
 #include "phametron/fit/output_files.hpp"
 #include "phametron/io/parfile.hpp"
@@ -167,6 +168,33 @@ int prepare_run(Options& options)
                      "pham: --format must be 'text' or 'json' (got '%s')\n",
                      options.output_format.c_str());
         return 2;
+    }
+
+    if (options.output_format == "json") {
+        bool general2_outfile = !options.plugin_outfile.empty();
+        for (std::size_t i = 0; i + 1 < options.plugin_args.size(); ++i) {
+            if (options.plugin_args[i] == "-outfile"
+                && !options.plugin_args[i + 1].empty()) {
+                general2_outfile = true;
+            }
+        }
+        for (const std::string& plugin : options.plugins) {
+            if (plugin == "matrix" || plugin == "flagOutliers") {
+                std::fprintf(stderr,
+                             "pham: --format json cannot be combined with plugin '%s' "
+                             "because it writes summary text to stdout; use --format "
+                             "text\n",
+                             plugin.c_str());
+                return 2;
+            }
+            if (plugin == "general2" && !general2_outfile) {
+                std::fprintf(stderr,
+                             "pham: --format json requires general2 to write to a file "
+                             "(-outfile PATH); otherwise its template output would mix "
+                             "with the JSON document\n");
+                return 2;
+            }
+        }
     }
 
     if (options.par_tim.size() % 2 != 0) {
@@ -1223,6 +1251,7 @@ make_plugin_dataset(const phametron::TimingModel& model,
     dataset.ut1_correction_seconds_ld.resize(n);
     dataset.roemer_seconds_ld.resize(n);
     dataset.pulse_number.resize(n);
+    dataset.prefit_residual_seconds_ld.assign(n, 0.0L);
     if (prefit_residual_seconds != nullptr && prefit_residual_seconds->size() == n) {
         dataset.prefit_residual_seconds_ld = *prefit_residual_seconds;
     }
@@ -1336,10 +1365,10 @@ make_plugin_dataset(const phametron::TimingModel& model,
     auto copy_if_sized = [n](const std::vector<double>& source,
                              std::vector<double>& target,
                              bool sqrt_values = false) {
+        target.assign(n, 0.0);
         if (source.size() != n) {
             return;
         }
-        target.resize(n);
         for (std::size_t i = 0; i < n; ++i) {
             target[i] = sqrt_values ? std::sqrt(std::max(0.0, source[i])) : source[i];
         }
@@ -1447,15 +1476,164 @@ make_plugin_dataset(const phametron::TimingModel& model,
             return false;
         }
     };
+    dataset.write_tim_edited =
+        [&model, &tim](const std::string& path,
+                       const std::vector<int32_t>& deleted_override,
+                       const std::vector<phametron::PluginTimFlagEdit>& edits,
+                       const std::vector<std::string>& remove_flags) -> bool {
+        auto strip_dash = [](std::string value) {
+            if (!value.empty() && value[0] == '-') {
+                value.erase(0, 1);
+            }
+            return value;
+        };
+        std::vector<phametron::ToaInput> toas = tim.toas;
+        if (!deleted_override.empty()) {
+            if (deleted_override.size() != toas.size()) {
+                return false;
+            }
+            for (std::size_t i = 0; i < toas.size(); ++i) {
+                toas[i].is_deleted = deleted_override[i] != 0;
+            }
+        }
+        auto erase_flag = [](phametron::ToaInput& toa, const std::string& name) {
+            auto& flags = toa.flags;
+            flags.erase(std::remove_if(flags.begin(),
+                                       flags.end(),
+                                       [&name](const phametron::ToaFlag& flag) {
+                                           return flag.name == name;
+                                       }),
+                        flags.end());
+        };
+        std::vector<std::string> remove_names;
+        remove_names.reserve(remove_flags.size());
+        for (const std::string& name : remove_flags) {
+            remove_names.push_back(strip_dash(name));
+        }
+        std::vector<std::string> edit_names;
+        edit_names.reserve(edits.size());
+        for (const phametron::PluginTimFlagEdit& edit : edits) {
+            edit_names.push_back(strip_dash(edit.flag_name));
+        }
+        for (std::size_t i = 0; i < toas.size(); ++i) {
+            for (const std::string& name : remove_names) {
+                if (!name.empty()) {
+                    erase_flag(toas[i], name);
+                }
+            }
+            for (std::size_t e = 0; e < edits.size(); ++e) {
+                const std::string& name = edit_names[e];
+                if (name.empty()) {
+                    continue;
+                }
+                if (edits[e].remove_existing) {
+                    erase_flag(toas[i], name);
+                }
+                if (i >= edits[e].values.size() || !edits[e].values[i].has_value()) {
+                    continue;
+                }
+                const std::string& value = *edits[e].values[i];
+                if (value.empty()) {
+                    erase_flag(toas[i], name);
+                    continue;
+                }
+                bool replaced = false;
+                for (phametron::ToaFlag& flag : toas[i].flags) {
+                    if (flag.name == name) {
+                        flag.value = value;
+                        replaced = true;
+                        break;
+                    }
+                }
+                if (!replaced) {
+                    toas[i].flags.push_back(phametron::ToaFlag{ name, value });
+                }
+            }
+        }
+        try {
+            phametron::write_tim_file(toas,
+                                      path,
+                                      model.config().weighted_fit,
+                                      model.noise(),
+                                      &model);
+            return true;
+        } catch (...) {
+            return false;
+        }
+    };
     return dataset;
 }
 
-void run_selected_plugins(const phametron::TimingModel& model,
-                          const phametron::TimFile& tim,
-                          const std::vector<phametron::ToaCache>& caches,
+void copy_snapshot_data(phametron::PluginDataset& dst,
+                        const phametron::PluginDataset& src)
+{
+    auto copy_vec = [](auto& target, const auto& source) {
+        if (target.size() == source.size()) {
+            std::copy(source.begin(), source.end(), target.begin());
+        } else {
+            target = source;
+        }
+    };
+    copy_vec(dst.sat_mjd, src.sat_mjd);
+    copy_vec(dst.bat_mjd, src.bat_mjd);
+    copy_vec(dst.residual_seconds, src.residual_seconds);
+    copy_vec(dst.error_seconds, src.error_seconds);
+    copy_vec(dst.freq_mhz, src.freq_mhz);
+    copy_vec(dst.deleted, src.deleted);
+    copy_vec(dst.sat_mjd_ld, src.sat_mjd_ld);
+    copy_vec(dst.bat_mjd_ld, src.bat_mjd_ld);
+    copy_vec(dst.bbat_mjd_ld, src.bbat_mjd_ld);
+    copy_vec(dst.pet_mjd_ld, src.pet_mjd_ld);
+    copy_vec(dst.torb_seconds_ld, src.torb_seconds_ld);
+    copy_vec(dst.residual_seconds_ld, src.residual_seconds_ld);
+    copy_vec(dst.prefit_residual_seconds_ld, src.prefit_residual_seconds_ld);
+    copy_vec(dst.residualtn_seconds_ld, src.residualtn_seconds_ld);
+    copy_vec(dst.phase_cycles, src.phase_cycles);
+    copy_vec(dst.tt_tb_correction_seconds_ld, src.tt_tb_correction_seconds_ld);
+    copy_vec(dst.ut1_correction_seconds_ld, src.ut1_correction_seconds_ld);
+    copy_vec(dst.roemer_seconds_ld, src.roemer_seconds_ld);
+    copy_vec(dst.pulse_number, src.pulse_number);
+    copy_vec(dst.clock_correction_seconds, src.clock_correction_seconds);
+    copy_vec(dst.error_us, src.error_us);
+    copy_vec(dst.freq_ssb_hz, src.freq_ssb_hz);
+    copy_vec(dst.einstein_rate, src.einstein_rate);
+    copy_vec(dst.shapiro_sun_seconds, src.shapiro_sun_seconds);
+    copy_vec(dst.shapiro_planet_seconds, src.shapiro_planet_seconds);
+    copy_vec(dst.troposphere_seconds, src.troposphere_seconds);
+    copy_vec(dst.tdis1_seconds, src.tdis1_seconds);
+    copy_vec(dst.tdis2_seconds, src.tdis2_seconds);
+    copy_vec(dst.spherical_solar_wind, src.spherical_solar_wind);
+    copy_vec(dst.average_residual_seconds, src.average_residual_seconds);
+    copy_vec(dst.average_error_seconds, src.average_error_seconds);
+    copy_vec(dst.earth_ssb, src.earth_ssb);
+    copy_vec(dst.earth_ssb_velocity, src.earth_ssb_velocity);
+    copy_vec(dst.sun_ssb, src.sun_ssb);
+    copy_vec(dst.sun_earth, src.sun_earth);
+    copy_vec(dst.observatory_earth, src.observatory_earth);
+    copy_vec(dst.site_velocity, src.site_velocity);
+    copy_vec(dst.zenith, src.zenith);
+    copy_vec(dst.psr_position, src.psr_position);
+    copy_vec(dst.tn_red_signal, src.tn_red_signal);
+    copy_vec(dst.tn_dm_signal, src.tn_dm_signal);
+    copy_vec(dst.tn_chrom_signal, src.tn_chrom_signal);
+    copy_vec(dst.swgp_signal, src.swgp_signal);
+    copy_vec(dst.tn_white_signal, src.tn_white_signal);
+    copy_vec(dst.tn_red_err, src.tn_red_err);
+    copy_vec(dst.tn_dm_err, src.tn_dm_err);
+    copy_vec(dst.tn_chrom_err, src.tn_chrom_err);
+    copy_vec(dst.swgp_err, src.swgp_err);
+    copy_vec(dst.tn_white_err, src.tn_white_err);
+}
+
+void run_selected_plugins(phametron::TimingModel& model,
+                          phametron::TimFile& tim,
+                          std::vector<phametron::ToaCache>& caches,
                           const Options& options,
                           const std::vector<long double>* prefit_residual_seconds,
-                          const phametron::PluginFitInfo* fit)
+                          const phametron::PluginFitInfo* fit,
+                          const phametron::Ephemeris* ephemeris,
+                          int batch_index,
+                          int batch_count)
 {
     if (options.plugins.empty()) {
         return;
@@ -1470,6 +1648,89 @@ void run_selected_plugins(const phametron::TimingModel& model,
     if (fit != nullptr) {
         dataset.fit = *fit;
     }
+    dataset.batch_index = batch_index;
+    dataset.batch_count = batch_count;
+    dataset.refit =
+        [&dataset, &model, &tim, &caches, &options, prefit_residual_seconds, ephemeris](
+            const int32_t* deleted_override,
+            uint32_t n_toas) -> bool {
+        const std::size_t n = tim.toas.size();
+        if (deleted_override != nullptr && n_toas != n) {
+            return false;
+        }
+        std::vector<char> saved_deleted(n, 0);
+        for (std::size_t i = 0; i < n; ++i) {
+            saved_deleted[i] = tim.toas[i].is_deleted ? 1 : 0;
+        }
+        auto restore_deleted = [&]() {
+            for (std::size_t i = 0; i < n; ++i) {
+                tim.toas[i].is_deleted = saved_deleted[i] != 0;
+            }
+        };
+        try {
+            if (deleted_override != nullptr) {
+                for (std::size_t i = 0; i < n; ++i) {
+                    tim.toas[i].is_deleted = deleted_override[i] != 0;
+                }
+            }
+            caches = phametron::compute_residuals(model, tim.toas, ephemeris);
+            const phametron::DesignMatrix design =
+                phametron::build_design_matrix(model, tim.toas, caches);
+            const phametron::SolverKind solver =
+                options.svdfit ? phametron::SolverKind::Svd : phametron::SolverKind::Qr;
+            const bool rescale = !model.config().weighted_fit || !options.norescale;
+            const phametron::FitSolution solution =
+                model.config().robust != 0
+                    ? phametron::solve_least_squares_robust(design,
+                                                            rescale,
+                                                            solver,
+                                                            model.config().robust)
+                    : phametron::solve_least_squares(design, rescale, solver);
+            phametron::apply_parameter_updates(model, design, solution, false);
+            phametron::subtract_tn_poly(model, tim.toas, caches, false);
+            restore_deleted();
+            caches = phametron::compute_residuals(model, tim.toas, ephemeris);
+            phametron::PluginDataset fresh =
+                make_plugin_dataset(model, tim, caches, prefit_residual_seconds);
+            copy_snapshot_data(dataset, fresh);
+            dataset.fit = phametron::cli::make_fit_snapshot(model, design, solution);
+            return true;
+        } catch (...) {
+            restore_deleted();
+            return false;
+        }
+    };
+    dataset.write_par = [&model, &tim](const std::string& path) -> bool {
+        try {
+            phametron::write_par_file(model,
+                                      path,
+                                      fitted_uncertainties(model),
+                                      &tim.toas);
+            return true;
+        } catch (...) {
+            return false;
+        }
+    };
+    dataset.apply_auto_dm = [&model, &tim, &caches](double dm_dt,
+                                                    double cm_dt,
+                                                    int32_t mode,
+                                                    const std::string& path) -> bool {
+        try {
+            phametron::configure_auto_dm(model,
+                                         tim.toas,
+                                         caches,
+                                         dm_dt,
+                                         cm_dt,
+                                         static_cast<int>(mode));
+            phametron::write_par_file(model,
+                                      path,
+                                      fitted_uncertainties(model),
+                                      &tim.toas);
+            return true;
+        } catch (...) {
+            return false;
+        }
+    };
     auto append_arg = [&dataset](const char* flag, const std::string& value) {
         if (!value.empty()) {
             dataset.args.push_back(flag);
@@ -1564,13 +1825,16 @@ phametron::PluginFitInfo make_global_fit_snapshot(const TimingModel& model,
     return info;
 }
 
-void write_outputs(const phametron::TimingModel& model,
-                   const phametron::TimFile& tim,
-                   const std::vector<phametron::ToaCache>& caches,
+void write_outputs(phametron::TimingModel& model,
+                   phametron::TimFile& tim,
+                   std::vector<phametron::ToaCache>& caches,
                    const Options& options,
                    const GlobalOutputContext* global,
                    const std::vector<long double>* prefit_residual_seconds,
-                   const phametron::PluginFitInfo* fit)
+                   const phametron::PluginFitInfo* fit,
+                   const phametron::Ephemeris* ephemeris,
+                   int batch_index,
+                   int batch_count)
 {
     if (!options.resid_path.empty()) {
         phametron::write_resid_file(tim.toas, caches, options.resid_path);
@@ -1672,7 +1936,15 @@ void write_outputs(const phametron::TimingModel& model,
         // global_covar.cvm is written even when no QIFUNC table is present.
         phametron::write_global_covariance_outputs(model, *global->solution);
     }
-    run_selected_plugins(model, tim, caches, options, prefit_residual_seconds, fit);
+    run_selected_plugins(model,
+                         tim,
+                         caches,
+                         options,
+                         prefit_residual_seconds,
+                         fit,
+                         ephemeris,
+                         batch_index,
+                         batch_count);
 }
 
 } // namespace phametron::cli
