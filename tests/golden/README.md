@@ -1096,11 +1096,12 @@ DEVIATIONS #63：`general2`（覆盖 93 个 token 与 `FORMAT`/`TAB`/`SUB1` 等�
   `readTimfile` 不清 nobs 的 TOA 累加 quirk）；
 - `ref_simulDM_clocks.txt`：g3_clocks 四对同时 10cm/50cm TOA fixture 的
   `-gr simulDM` stdout（逐字符一致）；
-- 图形插件 `plotMany`/`plk`/`quickplot`/`splk` 为非交互 PGPLOT 子集，测试生成
-  PostScript 文件并检查 `%!PS` 头与大小，同时覆盖 `-gr` 参考式参数透传、
-  `plotMany -overlay`、plk/quickplot 轴码与 `.res` 输出（`-outres`/`-reswrite`），
-  无逐值图形 golden（DEVIATIONS #67）。
+- 图形插件 `plotMany`/`plk`/`quickplot`/`splk` 测试生成 PostScript 文件并检查
+  `%!PS` 头与大小，覆盖 `-gr` 参考式参数透传、`plotMany -overlay`、轴码、
+  `.res` 输出（`-outres`/`-reswrite`），以及 plk/quickplot/splk 交互键脚本
+  `-keys`、`-record/-replay` 回放、参数/拟合旗标编辑宿主回调与 splk `.res`
+  写出；无逐值图形 golden（DEVIATIONS #67/#71）。
 
 数值逐字段按相对 1e-8 / 绝对 1e-12 容差比对；文本字段（clkchain 等）精确匹配。
-CTEST 回归点：tests/python/test_cli_plugins.py（cli_plugins，26 用例）与
+CTEST 回归点：tests/python/test_cli_plugins.py（cli_plugins，29 用例）与
 tests/unit/test_plugin.cpp（plugin_runtime）。

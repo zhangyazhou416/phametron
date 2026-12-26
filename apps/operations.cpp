@@ -1156,7 +1156,9 @@ make_plugin_dataset(const phametron::TimingModel& model,
         out.value = parameter->value;
         out.uncertainty = static_cast<double>(parameter->uncertainty);
         out.is_set = parameter->is_set;
-        out.fit_flag = parameter->fit_flag;
+        out.fit_flag = parameter->is_global_fit
+                           ? 2
+                           : (parameter->is_fitted ? 1 : parameter->fit_flag);
         return true;
     };
     dataset.get_pulsar_state = [&model](double position[3], double velocity[3]) {
@@ -1497,6 +1499,112 @@ void run_selected_plugins(phametron::TimingModel& model,
             return true;
         } catch (...) {
             return false;
+        }
+    };
+    dataset.set_parameter_value = [&model](const std::string& name,
+                                           double value) -> bool {
+        phametron::ParameterValue* parameter = model.find_parameter(upper_case(name));
+        if (parameter == nullptr) {
+            parameter = model.find_parameter(name);
+        }
+        if (parameter == nullptr) {
+            return false;
+        }
+        parameter->value = static_cast<long double>(value);
+        parameter->is_set = true;
+        phametron::resolve_parameter_links(model);
+        return true;
+    };
+    dataset.set_parameter_fitted = [&model](const std::string& name,
+                                            bool fitted) -> bool {
+        phametron::ParameterValue* parameter = model.find_parameter(upper_case(name));
+        if (parameter == nullptr) {
+            parameter = model.find_parameter(name);
+        }
+        if (parameter == nullptr) {
+            phametron::ParameterValue created;
+            created.name = upper_case(name);
+            created.value = 0.0L;
+            created.prefit_value = 0.0L;
+            created.is_set = true;
+            model.set_parameter(std::move(created));
+            parameter = model.find_parameter(upper_case(name));
+        }
+        if (parameter == nullptr) {
+            return false;
+        }
+        parameter->is_set = true;
+        parameter->is_fitted = fitted;
+        parameter->fit_flag = fitted ? 1 : 0;
+        return true;
+    };
+    dataset.set_weighted_fit = [&model](bool weighted) -> bool {
+        model.config().weighted_fit = weighted;
+        return true;
+    };
+    dataset.scale_toa_errors = [&dataset, &tim](double factor) -> bool {
+        if (!(factor > 0.0)) {
+            return false;
+        }
+        for (std::size_t i = 0; i < tim.toas.size(); ++i) {
+            phametron::ToaInput& toa = tim.toas[i];
+            toa.toa_uncertainty_us *= factor;
+            toa.parse_efac *= factor;
+            if (i < dataset.error_seconds.size()) {
+                dataset.error_seconds[i] *= factor;
+            }
+            if (i < dataset.error_us.size()) {
+                dataset.error_us[i] *= factor;
+            }
+        }
+        return true;
+    };
+    dataset.recompute_residuals =
+        [&dataset, &model, &tim, &caches, &ephemeris, prefit_residual_seconds](
+            const int32_t* deleted_override,
+            uint32_t n_toas) -> bool {
+        const std::size_t n = tim.toas.size();
+        if (deleted_override != nullptr && n_toas != n) {
+            return false;
+        }
+        std::vector<char> saved_deleted(n, 0);
+        for (std::size_t i = 0; i < n; ++i) {
+            saved_deleted[i] = tim.toas[i].is_deleted ? 1 : 0;
+        }
+        auto restore_deleted = [&]() {
+            for (std::size_t i = 0; i < n; ++i) {
+                tim.toas[i].is_deleted = saved_deleted[i] != 0;
+            }
+        };
+        try {
+            if (deleted_override != nullptr) {
+                for (std::size_t i = 0; i < n; ++i) {
+                    tim.toas[i].is_deleted = deleted_override[i] != 0;
+                }
+            }
+            caches = phametron::compute_residuals(model, tim.toas, ephemeris);
+            restore_deleted();
+            phametron::PluginDataset fresh =
+                make_plugin_dataset(model, tim, caches, prefit_residual_seconds);
+            copy_snapshot_data(dataset, fresh);
+            return true;
+        } catch (...) {
+            restore_deleted();
+            return false;
+        }
+    };
+    // Default source paths for plugins that cannot be resolved otherwise:
+    // the CLI captures the paths in the lambda below by value.
+    // (run_selected_plugins passes par_path/tim_path; see below.)
+    std::string source_par = par_path;
+    std::string source_tim = tim_path;
+    dataset.get_source_paths = [source_par, source_tim](const char** par_out,
+                                                        const char** tim_out) {
+        if (par_out != nullptr) {
+            *par_out = source_par.empty() ? nullptr : source_par.c_str();
+        }
+        if (tim_out != nullptr) {
+            *tim_out = source_tim.empty() ? nullptr : source_tim.c_str();
         }
     };
     dataset.apply_dm_stride = [par_path,

@@ -335,6 +335,28 @@ typedef struct pham_host_v1 {
                            const pham_dm_request_v1* request,
                            pham_dm_result_v1* result);
     void* dm_user_data;
+
+    /// Interactive-plot host services (ABI v1 tail extension):
+    /// set a parameter value, toggle its fit flag, toggle weighted fitting,
+    /// multiply all TOA errors, recompute residuals with an optional deleted
+    /// mask, and query the source par/tim paths. All return 1 on success
+    /// (get_source_paths returns void and may provide null pointers).
+    int (*set_parameter_value)(void* user_data, const char* name, double value);
+    void* parameter_value_user_data;
+    int (*set_parameter_fitted)(void* user_data, const char* name, int32_t fitted);
+    void* parameter_fitted_user_data;
+    int (*set_weighted_fit)(void* user_data, int32_t weighted);
+    void* weighted_fit_user_data;
+    int (*scale_toa_errors)(void* user_data, double factor);
+    void* error_scale_user_data;
+    int (*recompute_residuals)(void* user_data,
+                               const int32_t* deleted_override,
+                               uint32_t n_toas);
+    void* recompute_user_data;
+    void (*get_source_paths)(void* user_data,
+                             const char** par_path,
+                             const char** tim_path);
+    void* source_paths_user_data;
 } pham_host_v1;
 
 /// Read-only snapshot of one pulsar's residuals, built by the host. All arrays

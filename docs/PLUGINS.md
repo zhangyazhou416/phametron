@@ -134,7 +134,15 @@ pham -f pulsar.par pulsar.tim --plugin averageData --plugin-arg=-t --plugin-arg=
 pham -gr angle -f p1.par p1.tim -f p2.par p2.tim
 # fixData（plot 1 核心：EFAC 表 + fixData.tim）
 pham -gr fixData -f pulsar.par pulsar.tim --plugin-arg=-flag --plugin-arg=-f --plugin-arg=-plot --plugin-arg=1 --plugin-arg=-script
-# 图形插件（非交互 PGPLOT 子集；-gr 模式直接接受参考式插件参数）
+# 图形插件：交互模式（设备为 /xs 等 X11 时自动启用；也可用 -interactive/-keys 强制）
+pham -gr plk -f pulsar.par pulsar.tim -grdev /xs
+pham -gr quickplot -f pulsar.par pulsar.tim -grdev /xs -us
+pham -gr splk -f pulsar.par pulsar.tim -g /xs
+# 按键脚本/录制回放（无显示测试；记录为 pham 文本格式 key/mouse 行）
+pham -gr plk -f pulsar.par pulsar.tim -grdev out.ps/cps -keys "2xE:q" -record strokes.txt
+pham -gr plk -f pulsar.par pulsar.tim -grdev out.ps/cps -interactive -replay strokes.txt
+pham -gr splk -f pulsar.par pulsar.tim -g out.ps/cps -keys "prxyq"
+# 图形插件（脚本/非交互绘制模式；-gr 模式直接接受参考式插件参数）
 pham -gr plotMany -f pulsar.par pulsar.tim -g out.ps/cps -plotus
 pham -gr plotMany -f a.par a.tim -f b.par b.tim -g out.ps/cps -overlay 1
 pham -gr plk -f pulsar.par pulsar.tim -grdev out.ps/cps -us -xplot 7 -yplot 2 -outres out.res
@@ -195,6 +203,11 @@ pham -f pulsar.par pulsar.tim --plugin /path/to/plugins/my_plugin.so
   `remove_existing` 先全局清除该 flag，`remove_flags` 全局删除指定 flag；
   `deleted_override` 仅作用于输出 TIM，不改宿主内存 TOA。旧的
   `write_tim_with_flag` 仍保留。
+- 交互宿主回调（ABI v1 尾部追加）：`set_parameter_value(name,value)`、
+  `set_parameter_fitted(name,fitted)`、`set_weighted_fit(weighted)`、
+  `scale_toa_errors(factor)`、`recompute_residuals(deleted_override,n_toas)`、
+  `get_source_paths(&par,&tim)`；用于 plk/quickplot/splk 交互菜单的改参数/拟合
+  旗标/误差缩放/重算残差/覆盖源文件。
 - `average_data_stride(user_data, request, result)`（`pham_average_data_request_v1`
   / `pham_average_data_result_v1`）为 averageData 宿主服务：插件传入窗
   `mjd1/mjd2`、可选步长 par/tim 路径、输出目录、`fit_f0`、请求的 flag ID；
@@ -214,7 +227,7 @@ pham -f pulsar.par pulsar.tim --plugin /path/to/plugins/my_plugin.so
 `tests/unit/test_plugin.cpp`（CTEST `plugin_runtime`）用 CMake MODULE 目标
 `plugin_test_module.cpp` / `plugin_bad_abi.cpp` 覆盖：内置插件执行、环境变量
 发现、显式路径运行、ABI 不匹配拒绝、缺失插件错误、宿主参数/argv 回调；
-`tests/python/test_cli_plugins.py`（CTEST `cli_plugins`，26 用例）对比
+`tests/python/test_cli_plugins.py`（CTEST `cli_plugins`，29 用例）对比
 `tests/data/golden/g6_plugins/` 中参考 TEMPO2 生成的 general2（minimal / 时钟链 /
 TempoNest 噪声 token）、exportres、matrix（result 1/2/3、nofit、global 多脉冲星
 逐字节）、add_pulseNumber（withpn.tim）、storeTNDM（tndm_offset.txt/tndm.tim）、
@@ -223,6 +236,6 @@ averageData（stride/autoblock/blockInterval/fitf0 的 avpts.tim + short.tim/
 stride*.res/stride 诊断，见 #65/#66）、fixData（表与 fixData.tim 逐字节）、
 angle（angles 逐字节）、stridefit2（stridefit.out 字段容差）、dm（dmvals.dat 字段一致，含参考 TOA 累加 quirk）、simulDM（stdout 逐字符）输出，并覆盖模板命令、`--plugin-arg`、参考式 `-gr` 参数透传、导数 token、
 `-pnadd` 清理、JSON stdout 策略、`-gr` 映射/错误路径与图形插件 PostScript 生成
-（`plotMany`/`plk`/`quickplot`/`splk` 支持参考式参数透传、常用轴码、overlay 与 `.res` 输出；交互菜单与点位编辑仍未移植，见 DEVIATIONS #67）。
+（plk/quickplot/splk 支持参考式参数透传、常用轴码、overlay、`.res` 输出与完整交互键鼠/录制回放，见 DEVIATIONS #67/#71；`plotMany` 为一次性绘制；未移植高级键见 #71）。
 `tests/python/test_python_bindings.py`（12 用例）另覆盖 Python 预处理、GLS、
 GlobalSession、polyco/predictor、插件调用/捕获/搜索目录与 `list_plugins`。

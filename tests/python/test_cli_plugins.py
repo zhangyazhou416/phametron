@@ -34,13 +34,16 @@ GENERAL2_NOISE_TEMPLATE = (
 )
 
 
-def run_pham(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+def run_pham(
+    *args: str, cwd: Path | None = None, input_text: str | None = None
+) -> subprocess.CompletedProcess:
     return subprocess.run(
         [str(PHAM), *args],
         cwd=str(cwd) if cwd is not None else None,
         env=ENV,
         text=True,
         capture_output=True,
+        input=input_text,
     )
 
 
@@ -920,6 +923,141 @@ class CliPluginTests(unittest.TestCase):
                 result.stdout,
                 (GOLDEN / "g6_plugins" / "ref_simulDM_clocks.txt").read_text(),
             )
+
+    def test_interactive_plk_scripted_keys_and_replay(self) -> None:
+        fixture = GOLDEN / "g3_clocks"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            record = tmp_path / "strokes.txt"
+            result = run_pham(
+                "-gr",
+                "plk",
+                "-f",
+                str(fixture / "minimal.par"),
+                str(fixture / "minimal.tim"),
+                "-grdev",
+                f"{tmp_path / 'plk_int.ps'}/cps",
+                "-keys",
+                "2xE:PMq",
+                "-record",
+                str(record),
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Refit completed", result.stdout)
+            self.assertIn("Undelete all", result.stdout)
+            self.assertTrue((tmp_path / "new.par").exists())
+            self.assertIn("PSRJ", (tmp_path / "new.par").read_text())
+            self.assertTrue((tmp_path / "plk_int.ps").exists())
+            self.assertGreater((tmp_path / "plk_int.ps").stat().st_size, 1000)
+            self.assertTrue(record.exists())
+            self.assertGreaterEqual(len(read_lines(record)), 7)
+
+            replay_out = tmp_path / "replay.ps"
+            result = run_pham(
+                "-gr",
+                "plk",
+                "-f",
+                str(fixture / "minimal.par"),
+                str(fixture / "minimal.tim"),
+                "-grdev",
+                f"{replay_out}/cps",
+                "-interactive",
+                "-replay",
+                str(record),
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(replay_out.exists())
+            self.assertGreater(replay_out.stat().st_size, 1000)
+
+            withpn = tmp_path / "withpn.tim"
+            result = run_pham(
+                "-gr",
+                "quickplot",
+                "-f",
+                str(fixture / "minimal.par"),
+                str(fixture / "minimal.tim"),
+                "-grdev",
+                f"{tmp_path / 'quick_int.ps'}/cps",
+                "-keys",
+                "nq",
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(withpn.exists())
+            self.assertIn("-pn", withpn.read_text())
+
+    def test_interactive_splk_scripted_keys(self) -> None:
+        fixture = GOLDEN / "g3_clocks"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            result = run_pham(
+                "-gr",
+                "splk",
+                "-f",
+                str(fixture / "minimal.par"),
+                str(fixture / "minimal.tim"),
+                "-g",
+                f"{tmp_path / 'splk_int.ps'}/cps",
+                "-keys",
+                "prxyq",
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Wrote .res files", result.stdout)
+            self.assertTrue((tmp_path / "J0000+0000.res").exists())
+            res_text = (tmp_path / "J0000+0000.res").read_text()
+            self.assertIn("#PSR J0000+0000\n", res_text)
+            self.assertEqual(len(res_text.splitlines()), 4 + 8)
+            self.assertTrue((tmp_path / "splk_int.ps").exists())
+            self.assertGreater((tmp_path / "splk_int.ps").stat().st_size, 1000)
+
+    def test_interactive_plk_host_parameter_and_fit_edits(self) -> None:
+        fixture = GOLDEN / "g3_clocks"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            result = run_pham(
+                "-gr",
+                "quickplot",
+                "-f",
+                str(fixture / "minimal.par"),
+                str(fixture / "minimal.tim"),
+                "-grdev",
+                f"{tmp_path / 'edits.ps'}/cps",
+                "-keys",
+                "cPq",
+                input_text="F1\n",
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("F1 fitting off", result.stdout)
+            par_text = (tmp_path / "new.par").read_text()
+            self.assertIn("PSRJ J0000+0000", par_text)
+            f1_line = next(
+                line for line in par_text.splitlines() if line.startswith("F1 ")
+            )
+            self.assertEqual(len(f1_line.split()), 2)  # fit flag/error omitted when off
+
+            result = run_pham(
+                "-gr",
+                "quickplot",
+                "-f",
+                str(fixture / "minimal.par"),
+                str(fixture / "minimal.tim"),
+                "-grdev",
+                f"{tmp_path / 'pedit.ps'}/cps",
+                "-keys",
+                "pPq",
+                input_text="F0\n205.5\n",
+                cwd=tmp_path,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            par_text = (tmp_path / "new.par").read_text()
+            f0_line = next(
+                line for line in par_text.splitlines() if line.startswith("F0 ")
+            )
+            self.assertAlmostEqual(float(f0_line.split()[1]), 205.5, places=6)
 
     def test_graphical_plugin_mapping_errors_and_template(self) -> None:
         fixture = GOLDEN / "g3_clocks"

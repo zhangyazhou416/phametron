@@ -636,8 +636,9 @@ RTLD_GLOBAL)` → `dlsym("plugVersionCheck")` 字符串比对版本 → 入口
   `angle`（脉冲星两两角距）、`fixData`（plot 1 结构函数/EFAC 表 + `fixData.tim`）、
   `stridefit2`（滑动窗口拟合写 `stridefit.out`）、`dm`（逐 stride DM 拟合写
   `dmvals.dat`）、`simulDM`（同时双频 DM 列表/可选绘图）、`grTemplate`、
-  `plotMany`/`plk`/`quickplot`/`splk`（非交互 PGPLOT 子集，
-  `plot_multi_residuals` 多面板/overlay 绘制、参考常见轴码与 `.res` 输出；
+  `plotMany`/`plk`/`quickplot`/`splk`（`plot_multi_residuals` 多面板/overlay
+  绘制、参考常见轴码与 `.res` 输出；plk/quickplot/splk 支持 PGPLOT 键鼠交互
+  循环、参数/拟合/误差编辑宿主回调、`-keys` 脚本与 `-record/-replay` 回放；
   `-gr` 参考式参数在 CLI11 前拆分转发）。CLI 用 `--list-plugins` 列出，
   `--plugin NAME|PATH` 在输出完成后运行（可重复）；`-gr/-gr2` 将上述图形插件名
   映射为内置插件；插件参数经 `--plugin-arg` 或兼容旗标 `-s`/`-file`/`-outfile`
@@ -651,10 +652,13 @@ TEMPO2 插件迁移路线：general2 / exportres / matrix / add_pulseNumber /
 storeTNDM → 已作为内置插件落地（DEVIATIONS #63/#64）；flagOutliers / autoDM /
 averageData（完整）→ 第三批落地（DEVIATIONS #65/#66，宿主提供重拟合/写 par/
 autoDM/averageData stride/多 flag TIM 编辑/批处理回调，Python 绑定也可调用）；
-angle/fixData(plot1)/grTemplate/plotMany/plk/quickplot/splk（非交互子集）→ 第四批
-落地（DEVIATIONS #66）；efacEquad / glitch / dm / calcDMe / addRed / simulDM /
-谱与协方差族 / GW 探测族等待后续批次（部分计算核心已有库 API，可包装为内置插件
-或 C ABI）；交互式 plk/quickplot GUI 菜单与事件循环、splug→Session 选择器待后续。
+angle/fixData(plot1)/grTemplate/plotMany/plk/quickplot/splk → 第四批落地
+（DEVIATIONS #66/#67/#71，plk/quickplot/splk 支持完整核心交互、宿主参数/拟合/
+误差编辑与录制回放）；stridefit2 / dm / simulDM → 后续批次（#68/#69/#70）；
+efacEquad / glitch / calcDMe / addRed / simRedNoise / fake / 谱与协方差族 /
+GW 探测族等待后续批次（部分计算核心已有库 API，可包装为内置插件或 C ABI）；
+plk/quickplot 高级键（相位跳变/高亮/FITWAVES/外部 profile/区域导出等）与
+splug→Session 选择器待后续。
 作者指南见 [PLUGINS.md](PLUGINS.md)。
 
 放弃 TEMPO2 dlopen ABI 的理由一句话：其历史效果是把上帝对象焊死在 API 上；本项目

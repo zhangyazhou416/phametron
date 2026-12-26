@@ -22,6 +22,10 @@ add_library(phametron_plugin ${PHAMETRON_PLUGIN_SOURCES})
 add_library(phametron::plugin ALIAS phametron_plugin)
 
 target_include_directories(phametron_plugin
+    SYSTEM PRIVATE
+        ${PROJECT_SOURCE_DIR}/third_party/pgplot/include/pgplot
+)
+target_include_directories(phametron_plugin
     PUBLIC
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>

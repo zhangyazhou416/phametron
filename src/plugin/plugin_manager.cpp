@@ -355,6 +355,79 @@ int plugin_write_tim_bridge(void* user_data,
                : 0;
 }
 
+int plugin_set_parameter_value_bridge(void* user_data, const char* name, double value)
+{
+    if (user_data == nullptr || name == nullptr) {
+        return 0;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    return dataset->set_parameter_value && dataset->set_parameter_value(name, value) ? 1
+                                                                                     : 0;
+}
+
+int plugin_set_parameter_fitted_bridge(void* user_data, const char* name, int32_t fitted)
+{
+    if (user_data == nullptr || name == nullptr) {
+        return 0;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    return dataset->set_parameter_fitted
+                   && dataset->set_parameter_fitted(name, fitted != 0)
+               ? 1
+               : 0;
+}
+
+int plugin_set_weighted_fit_bridge(void* user_data, int32_t weighted)
+{
+    if (user_data == nullptr) {
+        return 0;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    return dataset->set_weighted_fit && dataset->set_weighted_fit(weighted != 0) ? 1 : 0;
+}
+
+int plugin_scale_toa_errors_bridge(void* user_data, double factor)
+{
+    if (user_data == nullptr) {
+        return 0;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    return dataset->scale_toa_errors && dataset->scale_toa_errors(factor) ? 1 : 0;
+}
+
+int plugin_recompute_residuals_bridge(void* user_data,
+                                      const int32_t* deleted_override,
+                                      uint32_t n_toas)
+{
+    if (user_data == nullptr) {
+        return 0;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    return dataset->recompute_residuals
+                   && dataset->recompute_residuals(deleted_override, n_toas)
+               ? 1
+               : 0;
+}
+
+void plugin_get_source_paths_bridge(void* user_data,
+                                    const char** par_path,
+                                    const char** tim_path)
+{
+    if (par_path != nullptr) {
+        *par_path = nullptr;
+    }
+    if (tim_path != nullptr) {
+        *tim_path = nullptr;
+    }
+    if (user_data == nullptr) {
+        return;
+    }
+    const auto* dataset = static_cast<const PluginDataset*>(user_data);
+    if (dataset->get_source_paths) {
+        dataset->get_source_paths(par_path, tim_path);
+    }
+}
+
 int plugin_dm_bridge(void* user_data,
                      const pham_dm_request_v1* request,
                      pham_dm_result_v1* result)
@@ -1147,6 +1220,18 @@ void PluginManager::run(const std::string& name,
     host.stridefit_user_data = const_cast<PluginDataset*>(&dataset);
     host.apply_dm_stride = &plugin_dm_bridge;
     host.dm_user_data = const_cast<PluginDataset*>(&dataset);
+    host.set_parameter_value = &plugin_set_parameter_value_bridge;
+    host.parameter_value_user_data = const_cast<PluginDataset*>(&dataset);
+    host.set_parameter_fitted = &plugin_set_parameter_fitted_bridge;
+    host.parameter_fitted_user_data = const_cast<PluginDataset*>(&dataset);
+    host.set_weighted_fit = &plugin_set_weighted_fit_bridge;
+    host.weighted_fit_user_data = const_cast<PluginDataset*>(&dataset);
+    host.scale_toa_errors = &plugin_scale_toa_errors_bridge;
+    host.error_scale_user_data = const_cast<PluginDataset*>(&dataset);
+    host.recompute_residuals = &plugin_recompute_residuals_bridge;
+    host.recompute_user_data = const_cast<PluginDataset*>(&dataset);
+    host.get_source_paths = &plugin_get_source_paths_bridge;
+    host.source_paths_user_data = const_cast<PluginDataset*>(&dataset);
 
     const std::string dir = output_dir.empty() ? std::string(".") : output_dir;
     int status = 0;

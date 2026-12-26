@@ -226,6 +226,14 @@ struct PluginDataset {
     std::function<bool(const PluginStrideFitRequest&)> apply_stridefit;
     /// Host service for dm-plugin per-stride fits.
     std::function<bool(const PluginDmRequest&, PluginDmResult&)> apply_dm_stride;
+    /// Interactive plot host services.
+    std::function<bool(const std::string& name, double value)> set_parameter_value;
+    std::function<bool(const std::string& name, bool fitted)> set_parameter_fitted;
+    std::function<bool(bool weighted)> set_weighted_fit;
+    std::function<bool(double factor)> scale_toa_errors;
+    std::function<bool(const int32_t* deleted_override, uint32_t n_toas)>
+        recompute_residuals;
+    std::function<void(const char** par_path, const char** tim_path)> get_source_paths;
     /// Multi-model batch position/count exposed through host->batch_index/count.
     int32_t batch_index = 0;
     int32_t batch_count = 1;

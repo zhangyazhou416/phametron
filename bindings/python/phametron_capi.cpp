@@ -747,6 +747,113 @@ void run_plugin_impl(pham_session& session,
             return false;
         }
     };
+    dataset.set_parameter_value = [&session](const std::string& parameter_name,
+                                             double value) -> bool {
+        phametron::ParameterValue* parameter =
+            session.model.find_parameter(parameter_name);
+        if (parameter == nullptr) {
+            parameter = session.model.find_parameter(upper_ascii(parameter_name));
+        }
+        if (parameter == nullptr) {
+            return false;
+        }
+        parameter->value = static_cast<long double>(value);
+        parameter->is_set = true;
+        phametron::resolve_parameter_links(session.model);
+        return true;
+    };
+    dataset.set_parameter_fitted = [&session](const std::string& parameter_name,
+                                              bool fitted) -> bool {
+        phametron::ParameterValue* parameter =
+            session.model.find_parameter(parameter_name);
+        if (parameter == nullptr) {
+            parameter = session.model.find_parameter(upper_ascii(parameter_name));
+        }
+        if (parameter == nullptr) {
+            phametron::ParameterValue created;
+            created.name = upper_ascii(parameter_name);
+            created.value = 0.0L;
+            created.prefit_value = 0.0L;
+            created.is_set = true;
+            session.model.set_parameter(std::move(created));
+            parameter = session.model.find_parameter(upper_ascii(parameter_name));
+        }
+        if (parameter == nullptr) {
+            return false;
+        }
+        parameter->is_set = true;
+        parameter->is_fitted = fitted;
+        parameter->fit_flag = fitted ? 1 : 0;
+        return true;
+    };
+    dataset.set_weighted_fit = [&session](bool weighted) -> bool {
+        session.model.config().weighted_fit = weighted;
+        return true;
+    };
+    dataset.scale_toa_errors = [&dataset, &session](double factor) -> bool {
+        if (!(factor > 0.0)) {
+            return false;
+        }
+        for (std::size_t i = 0; i < session.tim.toas.size(); ++i) {
+            phametron::ToaInput& toa = session.tim.toas[i];
+            toa.toa_uncertainty_us *= factor;
+            toa.parse_efac *= factor;
+            if (i < dataset.error_seconds.size()) {
+                dataset.error_seconds[i] *= factor;
+            }
+            if (i < dataset.error_us.size()) {
+                dataset.error_us[i] *= factor;
+            }
+        }
+        return true;
+    };
+    dataset.recompute_residuals = [&dataset, &session](const int32_t* deleted_override,
+                                                       uint32_t n_toas) -> bool {
+        const std::size_t n = session.tim.toas.size();
+        if (deleted_override != nullptr && n_toas != n) {
+            return false;
+        }
+        std::vector<char> saved_deleted(n, 0);
+        for (std::size_t i = 0; i < n; ++i) {
+            saved_deleted[i] = session.tim.toas[i].is_deleted ? 1 : 0;
+        }
+        auto restore_deleted = [&]() {
+            for (std::size_t i = 0; i < n; ++i) {
+                session.tim.toas[i].is_deleted = saved_deleted[i] != 0;
+            }
+        };
+        try {
+            if (deleted_override != nullptr) {
+                for (std::size_t i = 0; i < n; ++i) {
+                    session.tim.toas[i].is_deleted = deleted_override[i] != 0;
+                }
+            }
+            ensure_ephemeris(session);
+            session.caches = phametron::compute_residuals(session.model,
+                                                          session.tim.toas,
+                                                          session.ephemeris.get());
+            restore_deleted();
+            phametron::PluginDataset fresh = make_plugin_dataset(
+                session.model,
+                session.tim,
+                session.caches,
+                session.prefit_ready ? &session.prefit_residual_seconds : nullptr);
+            copy_snapshot_data(dataset, fresh);
+            session.residuals_ready = true;
+            return true;
+        } catch (...) {
+            restore_deleted();
+            return false;
+        }
+    };
+    dataset.get_source_paths = [&session](const char** par_out, const char** tim_out) {
+        if (par_out != nullptr) {
+            *par_out = session.par_path.empty() ? nullptr : session.par_path.c_str();
+        }
+        if (tim_out != nullptr) {
+            *tim_out = session.tim_path.empty() ? nullptr : session.tim_path.c_str();
+        }
+    };
     dataset.apply_dm_stride = [&session](const phametron::PluginDmRequest& request,
                                          phametron::PluginDmResult& out) -> bool {
         try {
